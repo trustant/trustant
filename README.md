@@ -284,20 +284,20 @@ All endpoints are JSON under `/api/*`, registered in [main.go](main/main.go):
 | `/api/credits`, `/api/topup` | credits.go | Credits & top-up (ai-proxy) |
 | `/api/sshkey` | — | SSH key handling |
 | `/api/redeploy`, `/api/activations/poll` | — | Deploy & activation polling |
-| `/mcp`, `GET/PUT /api/v1/token` | mcpserver.go | MCP entry point for external agents (bearer token) |
+| `/mcp`, `GET/PUT /api/v1/token`, `GET /api/v1/current` | mcpserver.go | MCP entry point for external agents (bearer token) |
 
 ### Connect an agent (MCP)
 
 Trustant is also an MCP server at `/mcp`: Claude Code, Claude Desktop or Codex can create, launch, edit, save, push and publish apps, use the app's own MCP servers (`openserverless__*`, `postgres__*`, ...) and read the OpenServerless build instructions. With Trustant running, from the repo root on your machine:
 
 ```bash
-./util/mcp.sh add        # macOS / Linux: token + Claude Code, Claude Desktop, Codex
-./util/mcp.sh show       # what is configured
-./util/mcp.sh refresh    # rotate the token
-.\util\mcp.ps1 add       # Windows
+python3 util/mcp.py            # token + Claude Code, Claude Desktop, Codex, then run the proxy on 127.0.0.1:8912
+python3 util/mcp.py show       # what is configured
+python3 util/mcp.py refresh    # rotate the token
+python3 util/mcp.py remove     # un-configure the agents
 ```
 
-The token is generated on your machine (`~/Library/Application Support/Trustant/token.mcp`), pushed to Trustant, and written into each agent's config. To watch the agent work, use the Claude desktop app and ask, for example, *"launch myapp with trustant and show it in your browser"*: Claude calls `ui_location` and opens a chrome-free page in its side browser with the app on top and the ACP chat below (`split.html`). Pass `--claude`, `--claude-desktop` or `--codex` to pick agents, `--url` for a non-default Trustant. See [spec/22-mcpserver.md](spec/22-mcpserver.md).
+The token is generated on your machine (`~/Library/Application Support/Trustant/token.mcp`) and pushed to Trustant. The agents are configured against the local proxy `http://127.0.0.1:8912/mcp`, which adds the token, so no agent config holds it. Keep the script running while you use the agents. The same port also serves the running app (Vite) to a browser, or the Trustant app list when no app is active. To watch the agent work, use the Claude desktop app and ask, for example, *"launch myapp with trustant and show it in your browser"*: Claude calls `ui_location` and opens a chrome-free page in its side browser with the app on top and the ACP chat below (`split.html`). Pass `--claude`, `--claude-desktop` or `--codex` to pick agents, `--url` for a non-default Trustant, `--port` for another local port. See [spec/22-mcpserver.md](spec/22-mcpserver.md).
 
 ### Publishing authorization
 

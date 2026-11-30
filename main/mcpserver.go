@@ -56,7 +56,7 @@ import (
 // ---------------------------------------------------------------------------
 
 // mcpTokenFileName is the server-side copy of the bearer token, in the
-// workspace root. util/mcp.sh owns the value (it generates it on the client
+// workspace root. util/mcp.py owns the value (it generates it on the client
 // and PUTs it to /api/v1/token); the server only stores it.
 const mcpTokenFileName = "token.mcp"
 
@@ -189,11 +189,11 @@ func requestBaseURL(r *http.Request) string {
 //     and the MCP URL (for the Configure page).
 //   - PUT {"token": "..."} replaces it and closes every MCP session.
 //
-// /api/v1/token is public in the auth middleware because util/mcp.sh cannot
+// /api/v1/token is public in the auth middleware because util/mcp.py cannot
 // hold a browser session. With local auth disabled (the default) it is as open
 // as every other trustant.<domain> API. With local auth enabled a PUT needs
 // either a UI session with a valid CSRF header, or the current token as bearer
-// (rotation by util/mcp.sh refresh).
+// (rotation by util/mcp.py refresh).
 func handleMCPToken(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -229,6 +229,30 @@ func handleMCPToken(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 	}
 }
+
+// handleMCPCurrent serves GET /api/v1/current for util/mcp.py, which routes
+// 127.0.0.1:8912 to the Vite app while one is active and to the app list
+// otherwise. Bearer-authenticated like /mcp (the proxy holds the token).
+// active means an app is current AND its dev server is listening.
+func handleMCPCurrent(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !validMCPBearer(r) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="trustant"`)
+		writeJSONStatus(w, http.StatusUnauthorized, map[string]any{"error": "missing or invalid bearer token (see util/mcp.py)"})
+		return
+	}
+	app, _ := readCurrentApp()
+	writeJSONStatus(w, http.StatusOK, map[string]any{
+		"app":    app,
+		"active": app != "" && currentDevServerListening(),
+	})
+}
+
+// currentDevServerListening is a test seam over the Vite port check.
+var currentDevServerListening = func() bool { return isPortListening(opsdevelPort) }
 
 // appAuth is the auth manager main() installed; nil in tests.
 var appAuth *authManager
@@ -290,7 +314,7 @@ func closeMCPSessions() {
 func handleMCP(w http.ResponseWriter, r *http.Request) {
 	if !validMCPBearer(r) {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="trustant"`)
-		writeJSONStatus(w, http.StatusUnauthorized, map[string]any{"error": "missing or invalid bearer token (see util/mcp.sh)"})
+		writeJSONStatus(w, http.StatusUnauthorized, map[string]any{"error": "missing or invalid bearer token (see util/mcp.py)"})
 		return
 	}
 	mcpBase.Store(requestBaseURL(r))

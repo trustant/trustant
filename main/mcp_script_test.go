@@ -21,51 +21,49 @@ import (
 	"testing"
 )
 
-// util/mcp.sh and util/mcp.ps1 configure local agents. The invariants that
-// are easy to regress: run from the repo root, push the token to the server
-// BEFORE writing any agent config (so client and server cannot drift), keep
-// the token on the user's machine (never in the repo or .env), and replace an
-// existing entry instead of duplicating it.
-func TestMCPClientScripts(t *testing.T) {
-	sh, err := os.ReadFile("../util/mcp.sh")
+// util/mcp.py configures local agents and proxies them to /mcp. The
+// invariants that are easy to regress: listen on loopback only and refuse
+// foreign Host headers (it injects the bearer with no check of its own), inject
+// the bearer only on /mcp, push the token BEFORE writing any agent config,
+// keep the token on the user's machine (never in the repo, .env or an agent
+// config), and replace an existing agent entry instead of duplicating it.
+// Behaviour is covered by util/mcp_test.py; this guards the source.
+func TestMCPClientScript(t *testing.T) {
+	data, err := os.ReadFile("../util/mcp.py")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ps, err := os.ReadFile("../util/mcp.ps1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, script := range map[string]string{"mcp.sh": string(sh), "mcp.ps1": string(ps)} {
-		for _, want := range []string{"/api/v1/token", "token.mcp", "mcp-remote", "--allow-http", "mcp_servers.", "--scope user", "--transport http"} {
-			if !strings.Contains(script, want) {
-				t.Errorf("%s must contain %q", name, want)
-			}
-		}
-		if strings.Contains(script, "TRUSTANT_TOKEN=") || strings.Contains(script, "main/.env") {
-			t.Errorf("%s must not read or write the token through .env", name)
+	py := string(data)
+	for _, want := range []string{
+		"/api/v1/token", "/api/v1/current", "token.mcp", "mcp-remote", "--allow-http", "mcp_servers.",
+		`"--scope", "user"`, `"--transport", "http"`, "DEFAULT_PORT = 8912",
+		`ThreadingHTTPServer(("127.0.0.1"`, "allowed_host", "Library/Application Support/Trustant",
+	} {
+		if !strings.Contains(py, want) {
+			t.Errorf("mcp.py must contain %q", want)
 		}
 	}
-	shs := string(sh)
-	if !strings.Contains(shs, `cd "$(dirname "$0")/.."`) {
-		t.Error("mcp.sh must cd to the repo root")
+	if strings.Contains(py, "TRUSTANT_TOKEN=") || strings.Contains(py, "main/.env") {
+		t.Error("mcp.py must not read or write the token through .env")
 	}
-	if !strings.Contains(string(ps), "Set-Location (Split-Path -Parent $PSScriptRoot)") {
-		t.Error("mcp.ps1 must cd to the repo root")
+	if strings.Contains(py, "0.0.0.0") {
+		t.Error("mcp.py must listen on 127.0.0.1 only")
 	}
-	if !strings.Contains(shs, "Library/Application Support/Trustant") {
-		t.Error("mcp.sh must keep the macOS token next to current.ip")
+	// The agents get the local proxy URL and no secret.
+	for _, fn := range []string{"def claude_add", "def desktop_add", "def codex_block"} {
+		body := py[strings.Index(py, fn):]
+		body = body[:strings.Index(body[1:], "\ndef ")+1]
+		if strings.Contains(body, "token") || strings.Contains(body, "Bearer") {
+			t.Errorf("%s must not put the token in the agent config", fn)
+		}
 	}
-	// add: save + PUT come before the agents are configured.
-	add := shs[strings.Index(shs, "\n  add)"):]
-	if put, cfg := strings.Index(add, "put_token"), strings.Index(add, "configure_all"); put < 0 || cfg < 0 || put > cfg {
-		t.Error("mcp.sh add must PUT the token before configuring agents")
+	// start: save + PUT come before the agents are configured.
+	start := py[strings.Index(py, "    # start\n"):]
+	if put, cfg := strings.Index(start, "put_token("), strings.Index(start, "configure(a"); put < 0 || cfg < 0 || put > cfg {
+		t.Error("mcp.py start must PUT the token before configuring agents")
 	}
 	// Idempotent: remove-then-add for Claude Code, strip-then-append for Codex.
-	if !strings.Contains(shs, `run claude mcp remove --scope user "$NAME"`) || !strings.Contains(shs, "codex_strip\n") {
-		t.Error("mcp.sh must replace existing entries, not duplicate them")
-	}
-	// macOS bash rejects {32,256} (repetition > 255).
-	if strings.Contains(shs, "{32,256}") {
-		t.Error("mcp.sh must not use a {32,256} bash regex: macOS caps repetition at 255")
+	if !strings.Contains(py, `run(["claude", "mcp", "remove", "--scope", "user", NAME]`) || !strings.Contains(py, "text = codex_strip_text(text)") {
+		t.Error("mcp.py must replace existing entries, not duplicate them")
 	}
 }

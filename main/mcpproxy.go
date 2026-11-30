@@ -19,6 +19,11 @@
 // server as an MCP client, and registers each remote tool as
 // <server>__<tool>. Credentials stay on this host: the external agent only
 // ever sees the tools.
+//
+// Tool names are stable: every tool a server ever exposed is remembered in a
+// catalog cache (mcpToolCachePath) and stays registered as a stub while no
+// app is active or its server is down, so clients that ignore
+// notifications/tools/list_changed (Codex) still see the same tool list.
 
 package main
 
@@ -49,16 +54,39 @@ type proxiedMCPServer struct {
 }
 
 type mcpProxyManager struct {
-	mu       sync.Mutex
-	app      string
-	mtime    time.Time
-	syncing  bool
-	servers  map[string]*proxiedMCPServer
-	status   map[string]string
-	register func(*mcp.Tool, mcp.ToolHandler) // test seam; default mcpServer.AddTool
-	remove   func(...string)
-	cfgPath  func(projectDir string) (string, error)
+	mu        sync.Mutex
+	app       string
+	mtime     time.Time
+	syncing   bool
+	stubbed   bool
+	servers   map[string]*proxiedMCPServer
+	status    map[string]string
+	register  func(*mcp.Tool, mcp.ToolHandler) // test seam; default mcpServer.AddTool
+	remove    func(...string)
+	cfgPath   func(projectDir string) (string, error)
+	cachePath func() (string, error) // test seam; default mcpToolCachePath
 }
+
+// cachedMCPTool is one tool of a proxied server as last seen live.
+type cachedMCPTool struct {
+	Name        string               `json:"name"`
+	Title       string               `json:"title,omitempty"`
+	Description string               `json:"description,omitempty"`
+	InputSchema any                  `json:"inputSchema,omitempty"`
+	Annotations *mcp.ToolAnnotations `json:"annotations,omitempty"`
+}
+
+// mcpToolCachePath is the tool catalog of every proxied server ever started,
+// next to the per-app private MCP configs. It holds only tool metadata.
+func mcpToolCachePath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".config", "trustant", "runtime", "mcp-tools.json"), nil
+}
+
+const mcpStubStatus = "stub (no app active)"
 
 var mcpProxies = &mcpProxyManager{}
 
@@ -88,6 +116,7 @@ func (m *mcpProxyManager) wantedState() (app string, mtime time.Time, cfg string
 // launch/stop, so nothing is spawned while no MCP client is connected. The
 // SDK emits notifications/tools/list_changed when the tool set changes.
 func (m *mcpProxyManager) maybeSync() {
+	m.ensureStubs()
 	app, mtime, cfg := m.wantedState()
 	m.mu.Lock()
 	if m.syncing || (app == m.app && mtime.Equal(m.mtime)) {
@@ -109,6 +138,7 @@ func (m *mcpProxyManager) maybeSync() {
 
 // syncNow is maybeSync without the goroutine (tests).
 func (m *mcpProxyManager) syncNow() {
+	m.ensureStubs()
 	app, mtime, cfg := m.wantedState()
 	m.mu.Lock()
 	m.app, m.mtime = app, mtime
@@ -147,7 +177,8 @@ func (m *mcpProxyManager) removeTools(names ...string) {
 	s.RemoveTools(names...)
 }
 
-// stopAll closes every proxied server and unregisters its tools.
+// stopAll closes every proxied server. Its tools are not removed: they are
+// re-registered as stubs, so the tool list stays the same while no app runs.
 func (m *mcpProxyManager) stopAll() {
 	m.mu.Lock()
 	servers := m.servers
@@ -155,8 +186,124 @@ func (m *mcpProxyManager) stopAll() {
 	m.status = nil
 	m.mu.Unlock()
 	for _, p := range servers {
-		m.removeTools(p.tools...)
 		p.close()
+	}
+	cache := m.loadCache()
+	for name, p := range servers {
+		if _, ok := cache[name]; !ok {
+			m.removeTools(p.tools...) // never cached (cache unwritable): nothing to stub
+		}
+	}
+	m.installStubs(cache)
+}
+
+// ensureStubs registers the cached tools once, before the first tools/list.
+func (m *mcpProxyManager) ensureStubs() {
+	m.mu.Lock()
+	if m.stubbed {
+		m.mu.Unlock()
+		return
+	}
+	m.stubbed = true
+	m.mu.Unlock()
+	m.installStubs(m.loadCache())
+}
+
+// installStubs registers every cached tool whose server is not live.
+func (m *mcpProxyManager) installStubs(cache map[string][]cachedMCPTool) {
+	for _, server := range sortedKeys(cache) {
+		m.mu.Lock()
+		_, live := m.servers[server]
+		if !live {
+			if m.status == nil {
+				m.status = map[string]string{}
+			}
+			if _, ok := m.status[server]; !ok {
+				m.status[server] = mcpStubStatus
+			}
+		}
+		m.mu.Unlock()
+		if live {
+			continue
+		}
+		for _, t := range cache[server] {
+			m.registerStubTool(server, t)
+		}
+	}
+}
+
+func (m *mcpProxyManager) registerStubTool(server string, t cachedMCPTool) {
+	name := proxyToolName(server, t.Name)
+	schema := t.InputSchema
+	if schema == nil {
+		schema = map[string]any{"type": "object"}
+	}
+	m.addTool(&mcp.Tool{Name: name, Title: t.Title, Description: "[" + server + "] " + t.Description, InputSchema: schema, Annotations: t.Annotations},
+		func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			m.mu.Lock()
+			app, status := m.app, m.status[server]
+			m.mu.Unlock()
+			if app == "" {
+				return mcpError("%s: no app is active: call apps_list, then app_launch (or app_create first)", name), nil
+			}
+			if status == "" || status == mcpStubStatus {
+				status = "starting, retry in a few seconds"
+			}
+			return mcpError("%s: the %s MCP server of app %s is not available (%s); see app_status", name, server, app, status), nil
+		})
+}
+
+func (m *mcpProxyManager) cacheFile() (string, error) {
+	if m.cachePath != nil {
+		return m.cachePath()
+	}
+	return mcpToolCachePath()
+}
+
+func (m *mcpProxyManager) loadCache() map[string][]cachedMCPTool {
+	path, err := m.cacheFile()
+	if err != nil {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var cache map[string][]cachedMCPTool
+	if err := json.Unmarshal(data, &cache); err != nil {
+		log.Printf("[mcp proxy] ignoring invalid %s: %s", path, err)
+		return nil
+	}
+	return cache
+}
+
+// saveCache records the tools a server exposes now. Tools it no longer
+// exposes stay in the cache, so a name once listed never disappears.
+func (m *mcpProxyManager) saveCache(server string, tools []*mcp.Tool) {
+	path, err := m.cacheFile()
+	if err != nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock() // serializes the read-modify-write between servers
+	cache := m.loadCache()
+	if cache == nil {
+		cache = map[string][]cachedMCPTool{}
+	}
+	seen := map[string]bool{}
+	var list []cachedMCPTool
+	for _, t := range tools {
+		seen[t.Name] = true
+		list = append(list, cachedMCPTool{Name: t.Name, Title: t.Title, Description: t.Description, InputSchema: t.InputSchema, Annotations: t.Annotations})
+	}
+	for _, old := range cache[server] {
+		if !seen[old.Name] {
+			list = append(list, old)
+		}
+	}
+	cache[server] = list
+	if err := writeJSONAtomic(path, cache, 0600); err != nil {
+		log.Printf("[mcp proxy] cannot write %s: %s", path, err)
 	}
 }
 
@@ -262,12 +409,18 @@ func (m *mcpProxyManager) startOne(app, projectDir, name string, entry mcpServer
 		return
 	}
 	p := &proxiedMCPServer{session: session, cmd: cmd}
+	var tools []*mcp.Tool
 	for tool, err := range session.Tools(ctx, nil) {
 		if err != nil {
 			p.close()
 			m.setStatus(name, "error listing tools: "+err.Error())
 			return
 		}
+		tools = append(tools, tool)
+	}
+	// Cache before registering: stopAll stubs exactly what the cache holds.
+	m.saveCache(name, tools)
+	for _, tool := range tools {
 		p.tools = append(p.tools, m.registerProxyTool(name, session, tool))
 	}
 
@@ -275,8 +428,8 @@ func (m *mcpProxyManager) startOne(app, projectDir, name string, entry mcpServer
 	// The app may have changed while this server was booting.
 	if m.app != app {
 		m.mu.Unlock()
-		m.removeTools(p.tools...)
 		p.close()
+		m.installStubs(map[string][]cachedMCPTool{name: m.loadCache()[name]})
 		return
 	}
 	if m.servers == nil {

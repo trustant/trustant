@@ -5,7 +5,7 @@ Claude Desktop, Codex, Pi on the user's machine) drive Trustant end to end:
 create apps from repos, launch them, edit the current app's files, use the
 app's own MCP servers, save, push and publish. Code: `main/mcpserver.go`
 (endpoint, token, tools, resources) and `main/mcpproxy.go` (proxied app MCP
-servers). Client setup: `util/mcp.sh` / `util/mcp.ps1`. Issue #252.
+servers). Client setup and local proxy: `util/mcp.py`. Issue #252.
 
 ## Endpoint
 
@@ -15,7 +15,7 @@ servers). Client setup: `util/mcp.sh` / `util/mcp.ps1`. Issue #252.
 - Every request needs `Authorization: Bearer <token>`. Missing or wrong: 401
   with `WWW-Authenticate: Bearer realm="trustant"`; the comparison is
   constant-time.
-- `/mcp` and `/api/v1/token` are public in the session middleware
+- `/mcp`, `/api/v1/token` and `/api/v1/current` are public in the session middleware
   (`publicAuthPath` in `auth.go`): they carry their own auth, and an agent
   cannot hold a browser session.
 - The SDK's localhost DNS-rebinding protection is disabled: the bearer token
@@ -26,10 +26,10 @@ servers). Client setup: `util/mcp.sh` / `util/mcp.ps1`. Issue #252.
 
 The **client owns the token**; the server only stores it.
 
-- Client side: `util/mcp.sh` keeps it in
+- Client side: `util/mcp.py` keeps it in
   `~/Library/Application Support/Trustant/token.mcp` (macOS, next to
   `current.ip`), `${XDG_CONFIG_HOME:-~/.config}/trustant/token.mcp` (Linux/WSL),
-  `%APPDATA%\Trustant\token.mcp` (`mcp.ps1`). Generated when missing (32 random
+  `%APPDATA%\Trustant\token.mcp` (Windows). Generated when missing (32 random
   bytes, hex), mode `0600`.
 - Server side: `$WORKSPACE_DIR/token.mcp`, one line, `0600`, written
   atomically. An installer may pre-seed it. It is re-read when its mtime
@@ -54,7 +54,14 @@ default) it is as open as every other `trustant.<domain>` API — whoever reache
 that host can already use the terminal and file APIs; the token protects
 `/mcp` only. With local login enabled a PUT needs either a UI session with a
 valid CSRF header, or `Authorization: Bearer <current token>` (that is how
-`util/mcp.sh refresh` rotates).
+`util/mcp.py refresh` rotates).
+
+### `GET /api/v1/current`
+
+Bearer-authenticated like `/mcp` (401 otherwise). Returns
+`{"app": "<current app or \"\">", "active": <bool>}`; `active` is true when an
+app is current (`WorkbenchDir/current`) **and** its Vite dev server (`:5173`)
+is listening. Used by `util/mcp.py` to route the local proxy.
 
 ## Initialize
 
@@ -196,8 +203,25 @@ react, postgres, redis, milvus, mongodb, s3, ...):
   manager compares the current app and the private config's mtime; on a change
   it restarts the proxies in the background. Nothing is spawned while no MCP
   client is connected. Tool changes emit `notifications/tools/list_changed`.
-- A server that fails to start is reported in `app_status.mcp_servers` and its
-  tools are omitted; the others keep working.
+  Stopping the proxies re-registers their tools as stubs instead of removing
+  them.
+- A server that fails to start is reported in `app_status.mcp_servers`; the
+  others keep working.
+- **Stable tool names (stubs).** Every server's tool list is cached on each
+  successful connect in `~/.config/trustant/runtime/mcp-tools.json` (`0600`,
+  metadata only: name, title, description, input schema, annotations — never
+  env or credentials). Tools a server stops exposing stay in the cache. On the
+  first `/mcp` request (before the first `tools/list`) and whenever the
+  proxies stop (no app current, app switch, config change), every cached tool
+  whose server is not live is registered as a **stub** under the same
+  `<server>__<tool>` name; a live connection replaces it. A stub call returns
+  an error: "no app is active: call apps_list, then app_launch (or app_create
+  first)" when no app is current, otherwise that the server of the current app
+  is not available (starting, or its error), see `app_status`. Stubbed servers
+  show `stub (no app active)` in `app_status.mcp_servers`. So the tool list
+  never shrinks during a Trustant run, and clients that ignore
+  `list_changed` (Codex) keep working. With no cache yet (never launched), the
+  tools appear after the first launch.
 
 ## Resources and prompt
 
@@ -216,50 +240,67 @@ plus the goal.
 ## Configure page
 
 An "MCP Server" card shows the MCP URL, the token fingerprint (from
-`GET /api/v1/token`) and the `util/mcp.sh add` / `mcp.ps1 add` /
-`mcp.sh refresh` commands. No token and no regenerate button: rotation is
-`util/mcp.sh refresh`.
+`GET /api/v1/token`) and the `python3 util/mcp.py` / `python3 util/mcp.py
+refresh` commands. No token and no regenerate button: rotation is
+`util/mcp.py refresh`.
 
-## `util/mcp.sh` and `util/mcp.ps1`
+## `util/mcp.py` (local proxy)
 
-`util/mcp.sh <add|remove|refresh|show> [--claude] [--claude-desktop] [--codex]
-[--url URL] [--token TOKEN] [--dry-run]`; `mcp.ps1` takes the same verbs with
-`-Claude -ClaudeDesktop -Codex -Url -Token -DryRun`. Both `cd` to the repo root
-first. Without agent flags every agent found (CLI on PATH or config dir present)
-is configured.
+`python3 util/mcp.py [start|remove|refresh|show] [--claude] [--claude-desktop]
+[--codex] [--url URL] [--token TOKEN] [--port PORT] [--no-configure]
+[--dry-run]`. Python standard library only, so the same script runs on macOS,
+Linux and Windows. Without agent flags every agent found (CLI on PATH or config
+dir present) is configured.
 
 - **URL**: `--url` (a trailing `/mcp` is accepted), else
   `http://trustant.<ip>.nip.io:8910` with `<ip>` from `current.ip` in the
-  support dir, else `127.0.0.1` (WSL localhost forwarding).
-- **add**: read the local token (or generate and save it; `--token` overrides
-  and is saved), `PUT <base>/api/v1/token` (bearer = the same token), and only
-  on success write the agents' config. Not answering → fail with a hint; 401 →
-  local login is enabled, explain how to rotate.
-- **refresh**: generate a new token, PUT it with the old one as bearer, save it,
-  reconfigure the agents.
+  support dir, else `127.0.0.1` (WSL localhost forwarding). The Vite upstream
+  is the same URL with the first label `trustant.` replaced by `vite.`.
+- **start** (default): read the local token (or generate and save it;
+  `--token` overrides and is saved), `PUT <base>/api/v1/token` (bearer = the
+  same token), and only on success configure the agents against
+  **`http://127.0.0.1:<port>/mcp`** (default port **8912**; 8911 is
+  `util/proxy.sh`'s nginx). Then serve that port until Ctrl-C:
+  - **`/mcp`** (and `/mcp/...`) → `<base>/mcp`, with any client
+    `Authorization` replaced by `Bearer <token>`. Responses are streamed
+    unbuffered (server-sent events); `Mcp-Session-Id` passes through.
+  - **every other path** → decided per request from `GET /api/v1/current`
+    (cached 1 s): app active → the Vite host; no app active → the Trustant host,
+    with `/` mapped to `/applist.html`, so the app list (list, create, launch
+    apps) shows on the same origin. While an app is active the Trustant UI is
+    reached at its own URL.
+  - Upstream `Host` is the target FQDN (`middleware.go` routes on the first
+    label). `Origin`/`Referer` of the proxy are rewritten to the upstream (CSRF
+    origin check), absolute `Location` headers pointing at either upstream back
+    to the proxy, `Domain=` is dropped from `Set-Cookie`, and HTML responses get
+    `Cache-Control: no-store` so a reload after launch/stop switches target.
+  - `Connection: Upgrade` requests (Vite HMR, `/api/terminal`) are relayed as a
+    raw byte tunnel.
+  - It listens on `127.0.0.1` only and answers 403 to any `Host` other than
+    `127.0.0.1:<port>` / `localhost:<port>` (DNS-rebinding guard: the token is
+    injected with no other check).
+- **refresh**: generate a new token, PUT it with the old one as bearer, save
+  it. The agents need no change; restart a running proxy.
 - **remove**: drop the `trustant` entry from the selected agents (the token
-  file is kept). **show**: URL, token file, local and server fingerprints, and
-  per-agent configured / not configured.
-- Agents (idempotent — an existing `trustant` entry is replaced):
+  file is kept). **show**: Trustant URL, local MCP URL, token file, local and
+  server fingerprints, and per-agent configured / not configured.
+- Agents (idempotent — an existing `trustant` entry is replaced), all pointing
+  at the local proxy and holding **no token**:
   - **Claude Code**: `claude mcp remove --scope user trustant`, then
-    `claude mcp add --scope user --transport http trustant <url>/mcp --header
-    "Authorization: Bearer <token>"`.
+    `claude mcp add --scope user --transport http trustant
+    http://127.0.0.1:8912/mcp`.
   - **Claude Desktop** (`~/Library/Application Support/Claude/` on macOS,
     `%APPDATA%\Claude\` on Windows, `~/.config/Claude/` on Linux):
-    `mcpServers.trustant = {command: "npx", args: ["-y", "mcp-remote", <url>,
-    "--header", "Authorization:${TRUSTANT_AUTH_HEADER}", "--allow-http"?],
-    env: {TRUSTANT_AUTH_HEADER: "Bearer <token>"}}` — Desktop's file only
-    launches local commands, and the header travels via env because launchers
-    mangle a space inside an argument. `--allow-http` only for an `http://`
-    URL. The file is backed up to `.bak`, other keys are kept; restart Desktop.
-  - **Codex** (`${CODEX_HOME:-~/.codex}/config.toml`): any earlier entry is
-    removed (the marked block, then `codex mcp remove trustant`, then stray
-    markers `codex` leaves behind), and a block is appended between
-    `# >>> trustant mcp >>>` / `# <<< trustant mcp <<<`:
-    `[mcp_servers.trustant]`, `url = "..."`,
-    `http_headers = { Authorization = "Bearer <token>" }`.
-- The token is written only into the agents' own config in the user's home,
-  never into the repo.
-- `mcp_script_test.go` guards: repo-root `cd`, PUT before configuring, no
-  `.env` token, replace-not-duplicate, no `{32,256}` bash regex (macOS caps
-  repetition at 255).
+    `mcpServers.trustant = {command: "npx", args: ["-y", "mcp-remote",
+    "http://127.0.0.1:8912/mcp", "--allow-http"]}` — Desktop's file only
+    launches local commands. The file is backed up to `.bak`, other keys are
+    kept; restart Desktop.
+  - **Codex** (`${CODEX_HOME:-~/.codex}/config.toml`): the marked block and any
+    other `[mcp_servers.trustant]` table are removed, then a block is appended
+    between `# >>> trustant mcp >>>` / `# <<< trustant mcp <<<`:
+    `[mcp_servers.trustant]`, `url = "http://127.0.0.1:8912/mcp"`.
+- Tests: `python3 -m unittest util/mcp_test.py` (routing, Host guard,
+  Location/Origin rewrite, Codex block, end-to-end through fake upstreams incl.
+  streaming and a WebSocket tunnel). `main/mcp_script_test.go` guards the
+  source: loopback-only, Host guard, port 8912, PUT before configuring, no
+  token in any agent config or `.env`, replace-not-duplicate.

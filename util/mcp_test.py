@@ -1,0 +1,269 @@
+# Copyright 2025-2026 Nuvolaris Inc
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published
+# by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Tests for util/mcp.py. Run: python3 -m unittest util/mcp_test.py"""
+
+import http.client
+import json
+import os
+import socket
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mcp  # noqa: E402
+
+BASE = "http://trustant.10.0.0.5.nip.io:8910"
+TOKEN = "t" * 40
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class RouterTest(unittest.TestCase):
+    def router(self, active):
+        return mcp.Router(BASE, TOKEN, 8912, current=lambda: {"app": "a", "active": active})
+
+    def test_vite_base(self):
+        self.assertEqual(mcp.vite_base(BASE), "http://vite.10.0.0.5.nip.io:8910")
+        with self.assertRaises(mcp.Fail):
+            mcp.vite_base("http://example.com")
+
+    def test_base_url_strips_mcp(self):
+        self.assertEqual(mcp.base_url("http://trustant.x.nip.io:8910/mcp/"), "http://trustant.x.nip.io:8910")
+
+    def test_mcp_always_to_trustant_with_bearer(self):
+        for active in (True, False):
+            self.assertEqual(self.router(active).route("/mcp"), (BASE, "/mcp", True))
+
+    def test_active_app_goes_to_vite(self):
+        r = self.router(True)
+        self.assertEqual(r.route("/"), ("http://vite.10.0.0.5.nip.io:8910", "/", False))
+        self.assertEqual(r.route("/api/x?y=1")[0], "http://vite.10.0.0.5.nip.io:8910")
+
+    def test_no_app_goes_to_app_list(self):
+        r = self.router(False)
+        self.assertEqual(r.route("/"), (BASE, "/applist.html", False))
+        self.assertEqual(r.route("/?a=1"), (BASE, "/applist.html?a=1", False))
+        self.assertEqual(r.route("/api/repo"), (BASE, "/api/repo", False))
+
+    def test_host_guard(self):
+        r = self.router(False)
+        self.assertTrue(r.allowed_host("127.0.0.1:8912"))
+        self.assertTrue(r.allowed_host("LOCALHOST:8912"))
+        for bad in ("evil.com", "127.0.0.1", "127.0.0.1:80", "", None):
+            self.assertFalse(r.allowed_host(bad), bad)
+
+    def test_location_and_origin_rewrite(self):
+        r = self.router(False)
+        self.assertEqual(r.rewrite_location(BASE + "/app.html?a=1"), "http://127.0.0.1:8912/app.html?a=1")
+        self.assertEqual(r.rewrite_location("http://vite.10.0.0.5.nip.io:8910/x"), "http://127.0.0.1:8912/x")
+        self.assertEqual(r.rewrite_location("https://github.com/login"), "https://github.com/login")
+        self.assertEqual(r.rewrite_origin("http://127.0.0.1:8912", BASE), BASE)
+        self.assertEqual(r.rewrite_origin("http://localhost:8912/applist.html", BASE), BASE + "/applist.html")
+
+    def test_cookie_domain_stripped(self):
+        self.assertEqual(mcp.strip_cookie_domain("s=1; Domain=trustant.x; Path=/; HttpOnly"), "s=1; Path=/; HttpOnly")
+
+    def test_token_validation(self):
+        self.assertTrue(mcp.valid_token(mcp.new_token()))
+        self.assertFalse(mcp.valid_token("short"))
+        self.assertFalse(mcp.valid_token("x" * 40 + " "))
+
+
+class CodexConfigTest(unittest.TestCase):
+    def test_strip_and_add_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.environ["CODEX_HOME"] = d
+            try:
+                path = mcp.codex_config()
+                with open(path, "w") as f:
+                    f.write('model = "x"\n\n[mcp_servers.trustant]\nurl = "old"\nhttp_headers = { A = "b" }\n'
+                            '\n[mcp_servers.other]\nurl = "keep"\n')
+                mcp.codex_add("http://127.0.0.1:8912/mcp", False)
+                mcp.codex_add("http://127.0.0.1:8912/mcp", False)
+                with open(path) as f:
+                    text = f.read()
+                self.assertEqual(text.count("[mcp_servers.trustant]"), 1)
+                self.assertNotIn("old", text)
+                self.assertNotIn("Bearer", text)
+                self.assertIn('[mcp_servers.other]\nurl = "keep"', text)
+                self.assertIn('model = "x"', text)
+                mcp.codex_remove(False)
+                with open(path) as f:
+                    self.assertNotIn("trustant", f.read())
+            finally:
+                del os.environ["CODEX_HOME"]
+
+
+class Upstream(BaseHTTPRequestHandler):
+    """Fake Trustant + Vite: echoes what it received."""
+    protocol_version = "HTTP/1.1"
+    name = "?"
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", self.server.base + "/app.html")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if self.path == "/sse":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()  # no length: close-delimited stream
+            self.wfile.write(b"data: one\n\ndata: two\n\n")
+            self.close_connection = True
+            return
+        self.reply()
+
+    def do_POST(self):
+        self.reply(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode())
+
+    def reply(self, body=""):
+        data = json.dumps({"server": self.server.name, "path": self.path, "host": self.headers.get("Host"),
+                           "auth": self.headers.get("Authorization"), "body": body}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Cache-Control", "max-age=600")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+class ProxyEndToEndTest(unittest.TestCase):
+    def setUp(self):
+        self.servers = []
+        self.trustant = self.upstream("trustant")
+        self.vite = self.upstream("vite")
+        self.state = {"app": "", "active": False}
+        self.port = free_port()
+        router = mcp.Router(self.trustant, TOKEN, self.port, current=lambda: self.state, ttl=0, vite=self.vite)
+        self.proxy = mcp.serve(router)
+        threading.Thread(target=self.proxy.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.proxy.shutdown()
+        self.proxy.server_close()
+        for s in self.servers:
+            s.shutdown()
+            s.server_close()
+
+    def upstream(self, name):
+        s = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+        s.daemon_threads = True
+        s.name = name
+        s.base = f"http://127.0.0.1:{s.server_address[1]}"
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.servers.append(s)
+        return s.base
+
+    def request(self, method, path, body=None, host=None, headers=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        h = dict(headers or {})
+        if host is not None:
+            c.putrequest(method, path, skip_host=True)
+            c.putheader("Host", host)
+            for k, v in h.items():
+                c.putheader(k, v)
+            c.endheaders()
+        else:
+            c.request(method, path, body=body, headers=h)
+        r = c.getresponse()
+        data = r.read().decode()
+        c.close()
+        return r, data
+
+    def test_mcp_gets_bearer(self):
+        r, data = self.request("POST", "/mcp", body='{"x":1}', headers={"Authorization": "Bearer forged"})
+        got = json.loads(data)
+        self.assertEqual((got["server"], got["auth"], got["body"]), ("trustant", f"Bearer {TOKEN}", '{"x":1}'))
+
+    def test_no_bearer_outside_mcp(self):
+        _, data = self.request("GET", "/api/repo")
+        self.assertIsNone(json.loads(data)["auth"])
+
+    def test_switches_between_app_list_and_vite(self):
+        r, data = self.request("GET", "/")
+        got = json.loads(data)
+        self.assertEqual((got["server"], got["path"]), ("trustant", "/applist.html"))
+        self.assertEqual(r.getheader("Cache-Control"), "no-store")
+        self.state = {"app": "a", "active": True}
+        _, data = self.request("GET", "/")
+        got = json.loads(data)
+        self.assertEqual((got["server"], got["path"]), ("vite", "/"))
+        self.assertEqual(got["host"], self.vite[len("http://"):])
+
+    def test_redirect_rewritten(self):
+        r, _ = self.request("GET", "/redirect")
+        self.assertEqual(r.getheader("Location"), f"http://127.0.0.1:{self.port}/app.html")
+
+    def test_streams_close_delimited_response(self):
+        r, data = self.request("GET", "/sse")
+        self.assertEqual(data, "data: one\n\ndata: two\n\n")
+
+    def test_websocket_tunnel(self):
+        # Raw upstream: answers the upgrade with 101, then echoes bytes.
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(1)
+        seen = {}
+
+        def serve_one():
+            conn, _ = srv.accept()
+            buf = b""
+            while b"\r\n\r\n" not in buf:
+                buf += conn.recv(4096)
+            seen["head"] = buf.decode()
+            conn.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+            data = conn.recv(4096)
+            conn.sendall(b"echo:" + data)
+            conn.close()
+
+        threading.Thread(target=serve_one, daemon=True).start()
+        self.proxy.RequestHandlerClass.router.vite = "http://127.0.0.1:%d" % srv.getsockname()[1]
+        self.state = {"app": "a", "active": True}
+        c = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        c.sendall(("GET /hmr HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n" % self.port).encode())
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            buf += c.recv(4096)
+        self.assertTrue(buf.startswith(b"HTTP/1.1 101"), buf)
+        c.sendall(b"ping")
+        rest = buf.split(b"\r\n\r\n", 1)[1]
+        while len(rest) < len(b"echo:ping"):
+            rest += c.recv(4096)
+        self.assertEqual(rest, b"echo:ping")
+        self.assertIn("GET /hmr HTTP/1.1", seen["head"])
+        self.assertIn("Upgrade: websocket", seen["head"])
+        c.close()
+        srv.close()
+
+    def test_foreign_host_refused(self):
+        r, _ = self.request("GET", "/mcp", host="evil.example.com")
+        self.assertEqual(r.status, 403)
+
+
+if __name__ == "__main__":
+    unittest.main()

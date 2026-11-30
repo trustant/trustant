@@ -73,6 +73,10 @@ func mcpTestEnv(t *testing.T) (app string, appDir string) {
 	if err := os.WriteFile(filepath.Join(WorkbenchDir, "current"), []byte(app), 0644); err != nil {
 		t.Fatal(err)
 	}
+	cache := filepath.Join(root, "mcp-tools.json")
+	savedCache := mcpProxies.cachePath
+	mcpProxies.cachePath = func() (string, error) { return cache, nil }
+	t.Cleanup(func() { mcpProxies.cachePath = savedCache })
 	savedTokens := mcpTokens
 	mcpTokens = &mcpTokenStore{}
 	t.Cleanup(func() { mcpTokens = savedTokens })
@@ -346,9 +350,11 @@ func TestMCPProxyReexposesAppServer(t *testing.T) {
 
 	var mu sync.Mutex
 	registered := map[string]mcp.ToolHandler{}
+	cache := filepath.Join(t.TempDir(), "mcp-tools.json")
 	m := &mcpProxyManager{
-		cfgPath:  func(string) (string, error) { return cfg, nil },
-		register: func(tool *mcp.Tool, h mcp.ToolHandler) { mu.Lock(); registered[tool.Name] = h; mu.Unlock() },
+		cfgPath:   func(string) (string, error) { return cfg, nil },
+		cachePath: func() (string, error) { return cache, nil },
+		register:  func(tool *mcp.Tool, h mcp.ToolHandler) { mu.Lock(); registered[tool.Name] = h; mu.Unlock() },
 		remove: func(names ...string) {
 			mu.Lock()
 			for _, n := range names {
@@ -360,26 +366,97 @@ func TestMCPProxyReexposesAppServer(t *testing.T) {
 	m.syncNow()
 	t.Cleanup(m.stopAll)
 
-	h := registered["fake__echo"]
-	if h == nil {
-		t.Fatalf("fake__echo not registered; status=%v", m.statusSnapshot())
+	call := func(name string) (string, bool) {
+		t.Helper()
+		mu.Lock()
+		h := registered[name]
+		mu.Unlock()
+		if h == nil {
+			t.Fatalf("%s not registered; status=%v", name, m.statusSnapshot())
+		}
+		args, _ := json.Marshal(map[string]string{"text": "hi"})
+		res, err := h(context.Background(), &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: name, Arguments: args}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Content[0].(*mcp.TextContent).Text, res.IsError
 	}
-	args, _ := json.Marshal(map[string]string{"text": "hi"})
-	res, err := h(context.Background(), &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: "fake__echo", Arguments: args}})
-	if err != nil || res.Content[0].(*mcp.TextContent).Text != "echo:hi:s3cr3t" {
-		t.Fatalf("proxied call: %v %v", res, err)
+	if text, isErr := call("fake__echo"); isErr || text != "echo:hi:s3cr3t" {
+		t.Fatalf("proxied call: %q %v", text, isErr)
 	}
 	if st := m.statusSnapshot(); !strings.HasPrefix(st["fake"], "ok") || !strings.HasPrefix(st["broken"], "error") {
 		t.Fatalf("status: %v (one broken server must not break the rest)", st)
 	}
+	// The catalog is cached, without any env/credential.
+	data, err := os.ReadFile(cache)
+	if err != nil || !strings.Contains(string(data), `"echo"`) || strings.Contains(string(data), "s3cr3t") {
+		t.Fatalf("tool cache: %s %v", data, err)
+	}
 
-	// Switching away from the app stops the proxies and removes their tools.
+	// No app active: the same name stays listed, as a stub that says so.
 	os.WriteFile(filepath.Join(WorkbenchDir, "current"), []byte(""), 0644)
 	m.syncNow()
-	if len(registered) != 0 {
-		t.Fatalf("tools left after the app changed: %v", registered)
+	if text, isErr := call("fake__echo"); !isErr || !strings.Contains(text, "no app is active") {
+		t.Fatalf("stub call: %q %v", text, isErr)
 	}
-	_ = app
+	if st := m.statusSnapshot(); st["fake"] != mcpStubStatus {
+		t.Fatalf("stub status: %v", st)
+	}
+
+	// A fresh manager (Trustant restarted, no app) lists the cached names at once.
+	fresh := &mcpProxyManager{
+		cfgPath:   func(string) (string, error) { return cfg, nil },
+		cachePath: func() (string, error) { return cache, nil },
+		register:  func(tool *mcp.Tool, h mcp.ToolHandler) { mu.Lock(); registered["fresh:"+tool.Name] = h; mu.Unlock() },
+	}
+	fresh.syncNow()
+	if _, ok := registered["fresh:fake__echo"]; !ok {
+		t.Fatalf("cached tools not stubbed at startup: %v", registered)
+	}
+
+	// Relaunch: the same name is live again.
+	os.WriteFile(filepath.Join(WorkbenchDir, "current"), []byte(app), 0644)
+	m.syncNow()
+	if text, isErr := call("fake__echo"); isErr || text != "echo:hi:s3cr3t" {
+		t.Fatalf("relaunched call: %q %v", text, isErr)
+	}
+}
+
+func TestMCPCurrentAPI(t *testing.T) {
+	app, _ := mcpTestEnv(t)
+	saved := currentDevServerListening
+	t.Cleanup(func() { currentDevServerListening = saved })
+
+	get := func(auth string) (int, map[string]any) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/current", nil)
+		if auth != "" {
+			req.Header.Set("Authorization", "Bearer "+auth)
+		}
+		rec := httptest.NewRecorder()
+		handleMCPCurrent(rec, req)
+		var body map[string]any
+		json.Unmarshal(rec.Body.Bytes(), &body)
+		return rec.Code, body
+	}
+	if code, _ := get(""); code != http.StatusUnauthorized {
+		t.Fatalf("no bearer: want 401, got %d", code)
+	}
+	currentDevServerListening = func() bool { return true }
+	if code, b := get(testMCPToken); code != 200 || b["app"] != app || b["active"] != true {
+		t.Fatalf("active: %d %v", code, b)
+	}
+	currentDevServerListening = func() bool { return false }
+	if _, b := get(testMCPToken); b["active"] != false {
+		t.Fatalf("dev server down must be inactive: %v", b)
+	}
+	os.Remove(filepath.Join(WorkbenchDir, "current"))
+	currentDevServerListening = func() bool { return true }
+	if _, b := get(testMCPToken); b["app"] != "" || b["active"] != false {
+		t.Fatalf("no current app must be inactive: %v", b)
+	}
+	if !publicAuthPath("/api/v1/current") {
+		t.Fatal("/api/v1/current must bypass the session middleware (bearer-authenticated)")
+	}
 }
 
 func TestProxyToolName(t *testing.T) {
