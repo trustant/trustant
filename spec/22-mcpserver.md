@@ -246,7 +246,7 @@ refresh` commands. No token and no regenerate button: rotation is
 
 ## `util/mcp.py` (local proxy)
 
-`python3 util/mcp.py [start|remove|refresh|show] [--claude] [--claude-desktop]
+`python3 util/mcp.py [start|stop|remove|refresh|show] [--claude] [--claude-desktop]
 [--codex] [--url URL] [--token TOKEN] [--port PORT] [--no-configure]
 [--dry-run]`. Python standard library only, so the same script runs on macOS,
 Linux and Windows. Without agent flags every agent found (CLI on PATH or config
@@ -256,11 +256,22 @@ dir present) is configured.
   `http://trustant.<ip>.nip.io:8910` with `<ip>` from `current.ip` in the
   support dir, else `127.0.0.1` (WSL localhost forwarding). The Vite upstream
   is the same URL with the first label `trustant.` replaced by `vite.`.
-- **start** (default): read the local token (or generate and save it;
-  `--token` overrides and is saved), `PUT <base>/api/v1/token` (bearer = the
-  same token), and only on success configure the agents against
-  **`http://127.0.0.1:<port>/mcp`** (default port **8912**; 8911 is
-  `util/proxy.sh`'s nginx). Then serve that port until Ctrl-C:
+- **start** (default): read the local token (or generate it; `--token`
+  overrides), **bind `127.0.0.1:<port>` first** (default port **8912**; 8911
+  is `util/proxy.sh`'s nginx), then save the token, `PUT <base>/api/v1/token`
+  (bearer = the same token), and only on success configure the agents against
+  **`http://127.0.0.1:<port>/mcp`**. A busy port therefore fails before the
+  token or any agent config changes.
+  - **Port in use**: if the holder is a previous `mcp.py` proxy — the pid in
+    `mcp.pid` in the support dir (`{"pid","port"}`, written after the bind,
+    removed on exit by its owner) when its command line says `mcp.py`, else the
+    listener reported by `lsof` when its command line says `mcp.py` — it is
+    sent `SIGTERM` and the bind is retried for up to 5 s (`✓ replaced the
+    running proxy (pid N)`). Any other holder: `✗ 127.0.0.1:<port> is already
+    in use by pid N (<cmd>); stop it or use --port`. A zombie counts as exited.
+    On Windows the command line is only the image name, so a `python` holder
+    recorded in `mcp.pid` is taken as the proxy.
+  - Then serve that port until Ctrl-C or `SIGTERM`:
   - **`/mcp`** (and `/mcp/...`) → `<base>/mcp`, with any client
     `Authorization` replaced by `Bearer <token>`. Responses are streamed
     unbuffered (server-sent events); `Mcp-Session-Id` passes through.
@@ -280,10 +291,13 @@ dir present) is configured.
     `127.0.0.1:<port>` / `localhost:<port>` (DNS-rebinding guard: the token is
     injected with no other check).
 - **refresh**: generate a new token, PUT it with the old one as bearer, save
-  it. The agents need no change; restart a running proxy.
+  it. The agents need no change; rerun `start`, which replaces the running
+  proxy. **stop**: `SIGTERM` the running proxy (found as above); no proxy is
+  not an error.
 - **remove**: drop the `trustant` entry from the selected agents (the token
   file is kept). **show**: Trustant URL, local MCP URL, token file, local and
-  server fingerprints, and per-agent configured / not configured.
+  server fingerprints, the proxy (running with its pid, or not running), and
+  per-agent configured / not configured.
 - Agents (idempotent — an existing `trustant` entry is replaced), all pointing
   at the local proxy and holding **no token**:
   - **Claude Code**: `claude mcp remove --scope user trustant`, then
@@ -301,6 +315,7 @@ dir present) is configured.
     `[mcp_servers.trustant]`, `url = "http://127.0.0.1:8912/mcp"`.
 - Tests: `python3 -m unittest util/mcp_test.py` (routing, Host guard,
   Location/Origin rewrite, Codex block, end-to-end through fake upstreams incl.
-  streaming and a WebSocket tunnel). `main/mcp_script_test.go` guards the
-  source: loopback-only, Host guard, port 8912, PUT before configuring, no
+  streaming and a WebSocket tunnel, port takeover from a previous proxy,
+  `stop`, a foreign port holder changing nothing). `main/mcp_script_test.go` guards the
+  source: loopback-only, Host guard, port 8912, bind before saving the token, PUT before configuring, no
   token in any agent config or `.env`, replace-not-duplicate.

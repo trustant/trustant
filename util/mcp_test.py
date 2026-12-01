@@ -19,9 +19,11 @@ import http.client
 import json
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -263,6 +265,90 @@ class ProxyEndToEndTest(unittest.TestCase):
     def test_foreign_host_refused(self):
         r, _ = self.request("GET", "/mcp", host="evil.example.com")
         self.assertEqual(r.status, 403)
+
+
+# A stand-in for an earlier proxy: a process whose command line says mcp.py.
+OLD_PROXY = """import socket, sys, time
+s = socket.socket(); s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen()
+time.sleep(60)
+"""
+
+
+class PortTakeoverTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.orig_support = mcp.support_dir
+        mcp.support_dir = lambda: self.tmp.name
+        self.port = free_port()
+        self.router = mcp.Router(BASE, TOKEN, self.port, current=lambda: {}, vite="http://x")
+        self.child = None
+
+    def tearDown(self):
+        mcp.support_dir = self.orig_support
+        if self.child and self.child.poll() is None:
+            self.child.kill()
+            self.child.wait()
+        self.tmp.cleanup()
+
+    def start_old_proxy(self):
+        script = os.path.join(self.tmp.name, "mcp.py")
+        with open(script, "w") as f:
+            f.write(OLD_PROXY)
+        self.child = subprocess.Popen([sys.executable, script, str(self.port)])
+        for _ in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", self.port), timeout=0.2).close()
+                return
+            except OSError:
+                time.sleep(0.05)
+        self.fail("old proxy did not listen")
+
+    def test_replaces_previous_proxy_from_pidfile(self):
+        self.start_old_proxy()
+        with open(mcp.pid_file(), "w") as f:
+            json.dump({"pid": self.child.pid, "port": self.port}, f)
+        self.assertEqual(mcp.previous_proxy(self.port), self.child.pid)
+        httpd = mcp.bind(self.router)
+        try:
+            self.assertIsNotNone(self.child.poll())  # terminated
+            self.assertEqual(httpd.server_address[1], self.port)
+        finally:
+            httpd.server_close()
+
+    def test_stop_command(self):
+        self.start_old_proxy()
+        with open(mcp.pid_file(), "w") as f:
+            json.dump({"pid": self.child.pid, "port": self.port}, f)
+        self.assertEqual(mcp.main(["stop", "--port", str(self.port), "--url", BASE]), 0)
+        self.assertIsNotNone(self.child.poll())
+
+    def test_foreign_holder_changes_nothing(self):
+        holder = socket.socket()
+        holder.bind(("127.0.0.1", self.port))
+        holder.listen()
+        calls = []
+        saved = {n: getattr(mcp, n) for n in ("save_token", "put_token", "configure")}
+        for n in saved:
+            setattr(mcp, n, lambda *a, n=n: calls.append(n))
+        try:
+            with self.assertRaises(mcp.Fail) as cm:
+                mcp.main(["--url", BASE, "--port", str(self.port), "--token", TOKEN])
+            self.assertIn("already in use", str(cm.exception))
+            self.assertEqual(calls, [])
+        finally:
+            for n, fn in saved.items():
+                setattr(mcp, n, fn)
+            holder.close()
+
+    def test_pid_file_cleared_only_by_owner(self):
+        mcp.write_pid_file(self.port)
+        self.assertEqual(mcp.read_pid_file(), (os.getpid(), self.port))
+        mcp.clear_pid_file()
+        self.assertEqual(mcp.read_pid_file(), (None, None))
+        with open(mcp.pid_file(), "w") as f:
+            json.dump({"pid": 1, "port": self.port}, f)
+        mcp.clear_pid_file()
+        self.assertEqual(mcp.read_pid_file(), (1, self.port))
 
 
 if __name__ == "__main__":

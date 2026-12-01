@@ -30,12 +30,14 @@ same script runs on macOS, Linux and Windows.
 """
 
 import argparse
+import errno
 import hashlib
 import http.client
 import json
 import os
 import secrets
 import shutil
+import signal
 import socket
 import ssl
 import subprocess
@@ -561,6 +563,135 @@ def serve(router):
     return httpd
 
 
+# --- A previous proxy on the same port ----------------------------------------
+
+ADDR_IN_USE = {errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", errno.EADDRINUSE)}
+
+
+def pid_file():
+    return os.path.join(support_dir(), "mcp.pid")
+
+
+def read_pid_file():
+    """(pid, port) of the proxy that last bound, or (None, None)."""
+    try:
+        with open(pid_file()) as f:
+            d = json.load(f)
+        return int(d["pid"]), int(d["port"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, None
+
+
+def write_pid_file(port):
+    os.makedirs(support_dir(), exist_ok=True)
+    with open(pid_file(), "w") as f:
+        json.dump({"pid": os.getpid(), "port": port}, f)
+
+
+def clear_pid_file():
+    if read_pid_file()[0] == os.getpid():
+        try:
+            os.remove(pid_file())
+        except OSError:
+            pass
+
+
+def process_command(pid):
+    """Command line of pid ('' when gone). Windows only reports the image name."""
+    if os.name == "nt":
+        cmd = ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"]
+    else:
+        cmd = ["ps", "-p", str(pid), "-o", "stat=", "-o", "command="]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if os.name == "nt":
+        return out if f'"{pid}"' in out else ""
+    stat, _, command = out.partition(" ")
+    return "" if not stat or stat.startswith("Z") else command.strip()  # a zombie has exited
+
+
+def is_proxy(cmd):
+    return "mcp.py" in cmd or (os.name == "nt" and "python" in cmd.lower())
+
+
+def port_holder(port):
+    """(pid, command) listening on 127.0.0.1:port, via lsof; (None, '') if unknown."""
+    if not shutil.which("lsof"):
+        return None, ""
+    try:
+        out = subprocess.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"],
+                             capture_output=True, text=True, timeout=5).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        return None, ""
+    if not out or not out[0].isdigit():
+        return None, ""
+    pid = int(out[0])
+    return pid, process_command(pid)
+
+
+def previous_proxy(port):
+    """pid of an mcp.py proxy serving port: the pidfile, else the listening process."""
+    pid, p = read_pid_file()
+    if pid and p == port and pid != os.getpid() and is_proxy(process_command(pid)):
+        return pid
+    pid, cmd = port_holder(port)
+    if pid and pid != os.getpid() and "mcp.py" in cmd:
+        return pid
+    return None
+
+
+def terminate(pid, wait=5.0):
+    """SIGTERM pid and wait for it to exit; True when it is gone."""
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return True
+    except OSError as e:
+        raise Fail(f"cannot stop the proxy (pid {pid}): {e}")
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        if not process_command(pid):
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def bind(router, wait=5.0):
+    """Listen on router.port, replacing a previous mcp.py proxy that holds it.
+
+    Called before anything is changed, so a busy port leaves the token and
+    the agent configs untouched."""
+    port = router.port
+    try:
+        return serve(router)
+    except OSError as e:
+        if e.errno not in ADDR_IN_USE:
+            raise Fail(f"cannot listen on 127.0.0.1:{port} ({e})")
+    pid = previous_proxy(port)
+    if not pid:
+        holder, cmd = port_holder(port)
+        who = f" by pid {holder} ({cmd})" if holder else ""
+        raise Fail(f"127.0.0.1:{port} is already in use{who}; stop it or use --port")
+    terminate(pid, wait)
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            httpd = serve(router)
+        except OSError as e:
+            if e.errno not in ADDR_IN_USE or time.monotonic() > deadline:
+                raise Fail(f"the running proxy (pid {pid}) did not release 127.0.0.1:{port} ({e})")
+            time.sleep(0.1)
+            continue
+        ok(f"replaced the running proxy (pid {pid})")
+        return httpd
+
+
+def _sigterm(signum, frame):
+    raise KeyboardInterrupt
+
+
 # --- Commands -----------------------------------------------------------------
 
 def parse_args(argv):
@@ -568,8 +699,10 @@ def parse_args(argv):
         prog="util/mcp.py",
         description="Local Trustant MCP proxy: configures Claude Code, Claude Desktop and Codex "
                     f"against http://127.0.0.1:{DEFAULT_PORT}/mcp and serves it.")
-    p.add_argument("command", nargs="?", default="start", choices=["start", "remove", "refresh", "show"],
-                   help="start (default): push the token, configure the agents, run the proxy; "
+    p.add_argument("command", nargs="?", default="start",
+                   choices=["start", "stop", "remove", "refresh", "show"],
+                   help="start (default): push the token, configure the agents, run the proxy "
+                        "(replacing a running one); stop: stop the running proxy; "
                         "remove: un-configure the agents; refresh: rotate the token; show: print the state")
     p.add_argument("--claude", action="store_true", help="Claude Code (user scope)")
     p.add_argument("--claude-desktop", action="store_true", help="Claude Desktop (via mcp-remote)")
@@ -628,6 +761,8 @@ def main(argv):
         except (OSError, ValueError):
             server = f"not answering at {base}"
         print(f"Server:       {server}")
+        pid = previous_proxy(a.port)
+        print(f"Proxy:        {f'running (pid {pid})' if pid else 'not running'} on 127.0.0.1:{a.port}")
         if has_claude():
             st = run(["claude", "mcp", "get", NAME], False, quiet=True)
             print(f"Claude Code:  {'configured' if st == 0 else 'not configured'}")
@@ -651,7 +786,20 @@ def main(argv):
             raise Fail("token must be 32-256 characters of [A-Za-z0-9_-]")
         put_token(base, tok, old or tok, a.dry_run)
         save_token(tok, a.dry_run)
-        ok("token rotated; agents need no change (they use the local proxy). Restart a running proxy.")
+        ok("token rotated; agents need no change (they use the local proxy). "
+           "Rerun util/mcp.py: it replaces the running proxy.")
+        return 0
+
+    if a.command == "stop":
+        pid = previous_proxy(a.port)
+        if not pid:
+            ok(f"no proxy running on 127.0.0.1:{a.port}")
+        elif a.dry_run:
+            print(f"[dry-run] stop the proxy (pid {pid})")
+        elif terminate(pid):
+            ok(f"stopped the proxy (pid {pid})")
+        else:
+            raise Fail(f"the proxy (pid {pid}) is still running")
         return 0
 
     # start
@@ -661,28 +809,33 @@ def main(argv):
         ok(f"generated a new token in {token_file()}")
     if not valid_token(tok):
         raise Fail("token must be 32-256 characters of [A-Za-z0-9_-]")
-    save_token(tok, a.dry_run)
-    put_token(base, tok, tok, a.dry_run)
-    if not a.no_configure:
-        configure(a, mcp_url)
     router = Router(base, tok, a.port)
-    if a.dry_run:
-        print(f"[dry-run] serve {local}: /mcp -> {base}/mcp, / -> {router.vite} or {base}/applist.html")
-        return 0
+    httpd = None
+    if not a.dry_run:
+        # Bind first: a busy port must fail before the token or any agent changes.
+        httpd = bind(router)
+        write_pid_file(a.port)
     try:
-        httpd = serve(router)
-    except OSError as e:
-        raise Fail(f"cannot listen on 127.0.0.1:{a.port} ({e}); use --port")
-    ok(f"proxy on {local}")
-    print(f"  MCP:  {mcp_url} -> {base}/mcp")
-    print(f"  App:  {local}/  -> {router.vite} when an app is active, else the app list")
-    print("  Ctrl-C to stop.", flush=True)
-    try:
-        httpd.serve_forever()
-    except KeyboardInterrupt:
-        print()
+        save_token(tok, a.dry_run)
+        put_token(base, tok, tok, a.dry_run)
+        if not a.no_configure:
+            configure(a, mcp_url)
+        if a.dry_run:
+            print(f"[dry-run] serve {local}: /mcp -> {base}/mcp, / -> {router.vite} or {base}/applist.html")
+            return 0
+        ok(f"proxy on {local}")
+        print(f"  MCP:  {mcp_url} -> {base}/mcp")
+        print(f"  App:  {local}/  -> {router.vite} when an app is active, else the app list")
+        print("  Ctrl-C (or util/mcp.py stop) to stop.", flush=True)
+        signal.signal(signal.SIGTERM, _sigterm)
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            print()
     finally:
-        httpd.server_close()
+        if httpd:
+            httpd.server_close()
+            clear_pid_file()
     return 0
 
 

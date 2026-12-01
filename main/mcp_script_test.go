@@ -62,6 +62,10 @@ func TestMCPClientScript(t *testing.T) {
 	if put, cfg := strings.Index(start, "put_token("), strings.Index(start, "configure(a"); put < 0 || cfg < 0 || put > cfg {
 		t.Error("mcp.py start must PUT the token before configuring agents")
 	}
+	// start: bind the port first, so a busy port changes neither token nor agents.
+	if bind, save := strings.Index(start, "bind(router)"), strings.Index(start, "save_token("); bind < 0 || save < 0 || bind > save {
+		t.Error("mcp.py start must bind the port before saving the token or configuring agents")
+	}
 	// Idempotent: remove-then-add for Claude Code, strip-then-append for Codex.
 	if !strings.Contains(py, `run(["claude", "mcp", "remove", "--scope", "user", NAME]`) || !strings.Contains(py, "text = codex_strip_text(text)") {
 		t.Error("mcp.py must replace existing entries, not duplicate them")

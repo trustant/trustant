@@ -292,6 +292,7 @@ Trustant is also an MCP server at `/mcp`: Claude Code, Claude Desktop or Codex c
 
 ```bash
 python3 util/mcp.py            # token + Claude Code, Claude Desktop, Codex, then run the proxy on 127.0.0.1:8912
+python3 util/mcp.py stop       # stop the running proxy (start also replaces it)
 python3 util/mcp.py show       # what is configured
 python3 util/mcp.py refresh    # rotate the token
 python3 util/mcp.py remove     # un-configure the agents
