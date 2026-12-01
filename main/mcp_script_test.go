@@ -38,6 +38,7 @@ func TestMCPClientScript(t *testing.T) {
 		"/api/v1/token", "/api/v1/current", "token.mcp", "mcp-remote", "--allow-http", "mcp_servers.",
 		`"--scope", "user"`, `"--transport", "http"`, "DEFAULT_PORT = 8912",
 		`ThreadingHTTPServer(("127.0.0.1"`, "allowed_host", "Library/Application Support/Trustant",
+		`"--dotmcp"`, `"--all"`, "unconfigure(a)",
 	} {
 		if !strings.Contains(py, want) {
 			t.Errorf("mcp.py must contain %q", want)
@@ -50,7 +51,7 @@ func TestMCPClientScript(t *testing.T) {
 		t.Error("mcp.py must listen on 127.0.0.1 only")
 	}
 	// The agents get the local proxy URL and no secret.
-	for _, fn := range []string{"def claude_add", "def desktop_add", "def codex_block"} {
+	for _, fn := range []string{"def claude_add", "def desktop_add", "def codex_block", "def dotmcp_add"} {
 		body := py[strings.Index(py, fn):]
 		body = body[:strings.Index(body[1:], "\ndef ")+1]
 		if strings.Contains(body, "token") || strings.Contains(body, "Bearer") {
@@ -62,8 +63,8 @@ func TestMCPClientScript(t *testing.T) {
 	if put, cfg := strings.Index(start, "put_token("), strings.Index(start, "configure(a"); put < 0 || cfg < 0 || put > cfg {
 		t.Error("mcp.py start must PUT the token before configuring agents")
 	}
-	// start: bind the port first, so a busy port changes neither token nor agents.
-	if bind, save := strings.Index(start, "bind(router)"), strings.Index(start, "save_token("); bind < 0 || save < 0 || bind > save {
+	// start (non-dry path): bind the port first, so a busy port changes neither token nor agents.
+	if bind, save := strings.Index(start, "bind(router)"), strings.Index(start, "save_token(tok, False)"); bind < 0 || save < 0 || bind > save {
 		t.Error("mcp.py start must bind the port before saving the token or configuring agents")
 	}
 	// Idempotent: remove-then-add for Claude Code, strip-then-append for Codex.

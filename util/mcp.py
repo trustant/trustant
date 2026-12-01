@@ -16,9 +16,10 @@
 
 """mcp.py - local Trustant MCP proxy (spec/22-mcpserver.md).
 
-`python3 util/mcp.py` (start) pushes the token to Trustant, configures the
-local agents (Claude Code, Claude Desktop, Codex) against
-http://127.0.0.1:8912/mcp, and then serves that port:
+`python3 util/mcp.py -c|-d|-x|-m|--all` (start) pushes the token to Trustant,
+configures the chosen targets (Claude Code, Claude Desktop, Codex, a .mcp.json
+in the current directory) against http://127.0.0.1:8912/mcp, and serves that
+port until Enter, Ctrl-C or `stop`, which also removes those configurations:
 
   /mcp        -> trustant.<ip>.nip.io:8910/mcp, Authorization: Bearer added
   any other   -> the current app's Vite (vite.<ip>.nip.io:8910) when an app
@@ -190,14 +191,6 @@ def has_claude():
     return shutil.which("claude") is not None
 
 
-def has_desktop():
-    return os.path.isdir(os.path.dirname(desktop_config()))
-
-
-def has_codex():
-    return shutil.which("codex") is not None or os.path.isdir(os.path.dirname(codex_config()))
-
-
 def run(cmd, dry, quiet=False):
     if dry:
         print("[dry-run] " + " ".join(cmd))
@@ -225,8 +218,8 @@ def claude_remove(dry):
             ok(f"Claude Code: {NAME} removed")
 
 
-def _edit_desktop(fn, dry, what):
-    path = desktop_config()
+def _edit_json(path, fn, dry, what):
+    """Read-modify-write a JSON config: other keys kept, previous file in .bak."""
     if dry:
         print(f"[dry-run] {what} in {path}")
         return False
@@ -252,15 +245,49 @@ def desktop_add(mcp_url, dry):
     def fn(cfg):
         cfg.setdefault("mcpServers", {})[NAME] = {"command": "npx", "args": args}
 
-    if _edit_desktop(fn, dry, f"set mcpServers.{NAME}: npx {' '.join(args)}"):
+    if _edit_json(desktop_config(), fn, dry, f"set mcpServers.{NAME}: npx {' '.join(args)}"):
         ok(f"Claude Desktop: {NAME} -> {mcp_url} (restart Claude Desktop)")
 
 
 def desktop_remove(dry):
     if not os.path.exists(desktop_config()):
         return
-    if _edit_desktop(lambda cfg: cfg.get("mcpServers", {}).pop(NAME, None), dry, f"delete mcpServers.{NAME}"):
+    if _edit_json(desktop_config(), lambda cfg: cfg.get("mcpServers", {}).pop(NAME, None), dry,
+                  f"delete mcpServers.{NAME}"):
         ok(f"Claude Desktop: {NAME} removed")
+
+
+def dotmcp_path():
+    """Project-scope .mcp.json in the current directory (Claude Code and others)."""
+    return os.path.join(os.getcwd(), ".mcp.json")
+
+
+def dotmcp_add(mcp_url, dry):
+    def fn(cfg):
+        cfg.setdefault("mcpServers", {})[NAME] = {"type": "http", "url": mcp_url}
+
+    if _edit_json(dotmcp_path(), fn, dry, f"set mcpServers.{NAME}: {mcp_url}"):
+        ok(f".mcp.json: {NAME} -> {mcp_url} ({dotmcp_path()})")
+
+
+def dotmcp_remove(dry):
+    path = dotmcp_path()
+    if not os.path.exists(path):
+        return
+    if dry:
+        print(f"[dry-run] delete mcpServers.{NAME} in {path}")
+        return
+    with open(path) as f:
+        cfg = json.load(f)
+    if NAME not in cfg.get("mcpServers", {}):
+        return
+    cfg["mcpServers"].pop(NAME)
+    if not cfg["mcpServers"] and set(cfg) == {"mcpServers"}:
+        os.remove(path)  # it held only trustant: leave no empty file behind
+        ok(f".mcp.json: removed {path}")
+        return
+    _edit_json(path, lambda c: c["mcpServers"].pop(NAME, None), dry, f"delete mcpServers.{NAME}")
+    ok(f".mcp.json: {NAME} removed")
 
 
 def codex_strip_text(text):
@@ -651,7 +678,7 @@ def previous_proxy(port):
     return None
 
 
-def terminate(pid, wait=5.0):
+def terminate(pid, wait=20.0):
     """SIGTERM pid and wait for it to exit; True when it is gone."""
     try:
         os.kill(pid, signal.SIGTERM)
@@ -667,7 +694,7 @@ def terminate(pid, wait=5.0):
     return False
 
 
-def bind(router, wait=5.0):
+def bind(router, wait=20.0):
     """Listen on router.port, replacing a previous mcp.py proxy that holds it.
 
     Called before anything is changed, so a busy port leaves the token and
@@ -717,33 +744,65 @@ def parse_args(argv):
                    help="start (default): push the token, configure the agents, run the proxy "
                         "(replacing a running one); stop: stop the running proxy; "
                         "remove: un-configure the agents; refresh: rotate the token; show: print the state")
-    p.add_argument("--claude", action="store_true", help="Claude Code (user scope)")
-    p.add_argument("--claude-desktop", action="store_true", help="Claude Desktop (via mcp-remote)")
-    p.add_argument("--codex", action="store_true", help="Codex (~/.codex/config.toml)")
+    t = p.add_argument_group("targets (start and remove need at least one)")
+    t.add_argument("-c", "--claude-code", dest="claude", action="store_true", help="Claude Code (user scope)")
+    t.add_argument("-d", "--claude-desktop", action="store_true", help="Claude Desktop (via mcp-remote)")
+    t.add_argument("-x", "--codex", action="store_true", help="Codex (~/.codex/config.toml)")
+    t.add_argument("-m", "--dotmcp", action="store_true", help=".mcp.json in the current directory")
+    t.add_argument("--all", action="store_true", help="all of the above")
     p.add_argument("--url", default="", help="Trustant base URL (default: http://trustant.<vm-ip>.nip.io:8910)")
     p.add_argument("--token", default="", help="use and save this token instead of the stored/generated one")
     p.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"local port (default {DEFAULT_PORT})")
-    p.add_argument("--no-configure", action="store_true", help="start: run the proxy without touching agent configs")
+    p.add_argument("--no-configure", action="store_true",
+                   help="start: run the proxy only, no target needed and none touched")
     p.add_argument("--dry-run", action="store_true", help="print what would be done, change nothing")
-    return p.parse_args(argv)
+    a = p.parse_args(argv)
+    needs_target = a.command == "remove" or (a.command == "start" and not a.no_configure)
+    if needs_target and not any(wanted_agents(a)):
+        p.error("pick the targets: -c|--claude-code, -d|--claude-desktop, -x|--codex, -m|--dotmcp or --all")
+    return a
 
 
 def wanted_agents(a):
-    if a.claude or a.claude_desktop or a.codex:
-        return a.claude, a.claude_desktop, a.codex
-    return has_claude(), has_desktop(), has_codex()
+    """(claude, desktop, codex, dotmcp): only what was asked for, never auto-detected."""
+    if a.all:
+        return True, True, True, True
+    return a.claude, a.claude_desktop, a.codex, a.dotmcp
 
 
 def configure(a, mcp_url):
-    claude, desktop, codex = wanted_agents(a)
-    if not (claude or desktop or codex):
-        warn("no agent found (claude, Claude Desktop, codex); pass --claude/--claude-desktop/--codex")
+    claude, desktop, codex, dotmcp = wanted_agents(a)
     if claude:
         claude_add(mcp_url, a.dry_run)
     if desktop:
         desktop_add(mcp_url, a.dry_run)
     if codex:
         codex_add(mcp_url, a.dry_run)
+    if dotmcp:
+        dotmcp_add(mcp_url, a.dry_run)
+
+
+def unconfigure(a):
+    claude, desktop, codex, dotmcp = wanted_agents(a)
+    for on, fn in ((claude, claude_remove), (desktop, desktop_remove), (codex, codex_remove),
+                   (dotmcp, dotmcp_remove)):
+        if on:
+            try:
+                fn(a.dry_run)
+            except (OSError, ValueError) as e:
+                warn(f"cleanup: {e}")
+
+
+def wait_for_stop():
+    """Block until Enter, Ctrl-C or SIGTERM (raised as KeyboardInterrupt)."""
+    try:
+        if sys.stdin and sys.stdin.isatty():
+            input()
+            return
+    except EOFError:
+        pass
+    while True:  # no terminal: only a signal stops it
+        time.sleep(1)
 
 
 def main(argv):
@@ -753,13 +812,7 @@ def main(argv):
     mcp_url = local + "/mcp"
 
     if a.command == "remove":
-        claude, desktop, codex = wanted_agents(a)
-        if claude:
-            claude_remove(a.dry_run)
-        if desktop:
-            desktop_remove(a.dry_run)
-        if codex:
-            codex_remove(a.dry_run)
+        unconfigure(a)
         return 0
 
     if a.command == "show":
@@ -790,6 +843,13 @@ def main(argv):
             with open(codex_config()) as f:
                 on = f"[mcp_servers.{NAME}]" in f.read()
             print(f"Codex:        {'configured' if on else 'not configured'}")
+        if os.path.exists(dotmcp_path()):
+            try:
+                with open(dotmcp_path()) as f:
+                    on = NAME in json.load(f).get("mcpServers", {})
+            except (OSError, ValueError):
+                on = False
+            print(f".mcp.json:    {'configured' if on else 'not configured'} ({dotmcp_path()})")
         return 0
 
     if a.command == "refresh":
@@ -823,32 +883,50 @@ def main(argv):
     if not valid_token(tok):
         raise Fail("token must be 32-256 characters of [A-Za-z0-9_-]")
     router = Router(base, tok, a.port)
-    httpd = None
-    if not a.dry_run:
-        # Bind first: a busy port must fail before the token or any agent changes.
-        httpd = bind(router)
-        write_pid_file(a.port)
-    try:
-        save_token(tok, a.dry_run)
-        put_token(base, tok, tok, a.dry_run)
+    if a.dry_run:
+        save_token(tok, True)
+        put_token(base, tok, tok, True)
         if not a.no_configure:
             configure(a, mcp_url)
-        if a.dry_run:
-            print(f"[dry-run] serve {local}: /mcp -> {base}/mcp, / -> {router.vite} or {base}/applist.html")
-            return 0
+        print(f"[dry-run] serve {local}: /mcp -> {base}/mcp, / -> {router.vite} or {base}/applist.html")
+        print("[dry-run] on Enter / Ctrl-C / stop: remove the configured targets")
+        return 0
+    # Bind first: a busy port must fail before the token or any agent changes.
+    httpd = bind(router)
+    write_pid_file(a.port)
+    signal.signal(signal.SIGTERM, _sigterm)  # `stop` and a takeover clean up like Ctrl-C
+    configured = False
+    server = None
+    try:
+        save_token(tok, False)
+        put_token(base, tok, tok, False)
+        if not a.no_configure:
+            configured = True  # a partial configure is cleaned up too
+            configure(a, mcp_url)
+        server = threading.Thread(target=httpd.serve_forever, daemon=True)
+        server.start()
         ok(f"proxy on {local}")
         print(f"  MCP:  {mcp_url} -> {base}/mcp")
         print(f"  App:  {local}/  -> {router.vite} when an app is active, else the app list")
-        print("  Ctrl-C (or util/mcp.py stop) to stop.", flush=True)
-        signal.signal(signal.SIGTERM, _sigterm)
+        what = "stop the proxy" + ("" if a.no_configure else " and remove the configuration")
+        print(f"  Press Enter or Ctrl-C to {what}.", flush=True)
         try:
-            httpd.serve_forever()
+            wait_for_stop()
         except KeyboardInterrupt:
             print()
+    except KeyboardInterrupt:
+        print()
     finally:
-        if httpd:
-            httpd.server_close()
-            clear_pid_file()
+        # A second Ctrl-C must not leave the configs half removed.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        if server:
+            httpd.shutdown()
+        httpd.server_close()
+        if configured:
+            unconfigure(a)
+        clear_pid_file()
+        ok("proxy stopped")
     return 0
 
 

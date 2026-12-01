@@ -246,11 +246,16 @@ refresh` commands. No token and no regenerate button: rotation is
 
 ## `util/mcp.py` (local proxy)
 
-`python3 util/mcp.py [start|stop|remove|refresh|show] [--claude] [--claude-desktop]
-[--codex] [--url URL] [--token TOKEN] [--port PORT] [--no-configure]
-[--dry-run]`. Python standard library only, so the same script runs on macOS,
-Linux and Windows. Without agent flags every agent found (CLI on PATH or config
-dir present) is configured.
+`python3 util/mcp.py [start|stop|remove|refresh|show] [-c|--claude-code]
+[-d|--claude-desktop] [-x|--codex] [-m|--dotmcp] [--all] [--url URL]
+[--token TOKEN] [--port PORT] [--no-configure] [--dry-run]`. Python standard
+library only, so the same script runs on macOS, Linux and Windows.
+
+**Targets are explicit**: `start` and `remove` need at least one of `-c`, `-d`,
+`-x`, `-m` or `--all` (all four), else a usage error (exit 2) before anything
+is touched; nothing is auto-detected. `start --no-configure` (proxy only),
+`stop`, `show` and `refresh` take none. `-c` without the `claude` CLI on PATH
+is skipped with a warning, so `--all` works without Claude Code.
 
 - **URL**: `--url` (a trailing `/mcp` is accepted), else
   `http://trustant.<ip>.nip.io:8910` with `<ip>` from `current.ip` in the
@@ -266,7 +271,7 @@ dir present) is configured.
     `mcp.pid` in the support dir (`{"pid","port"}`, written after the bind,
     removed on exit by its owner) when its command line says `mcp.py`, else the
     listener reported by `lsof` when its command line says `mcp.py` — it is
-    sent `SIGTERM` and the bind is retried for up to 5 s (`✓ replaced the
+    sent `SIGTERM` and the bind is retried for up to 20 s (`✓ replaced the
     running proxy (pid N)`). Any other holder: `✗ 127.0.0.1:<port> is already
     in use by pid N (<cmd>); stop it or use --port` (the command line cut to
     100 characters). VS Code's extension host (`Code Helper`, `Code.exe`, …)
@@ -274,7 +279,15 @@ dir present) is configured.
     that forward in the Ports view; VS Code is never killed. A zombie counts as exited.
     On Windows the command line is only the image name, so a `python` holder
     recorded in `mcp.pid` is taken as the proxy.
-  - Then serve that port until Ctrl-C or `SIGTERM`:
+  - Then serve that port until **Enter** (when stdin is a terminal),
+    **Ctrl-C** or **`SIGTERM`** (`stop`, or a newer `start` taking over). All
+    three stop the proxy **and remove the targets this run configured** (as
+    `remove` would; `--no-configure` removes nothing), remove `mcp.pid`, and
+    print `✓ proxy stopped`. Further Ctrl-C/`SIGTERM` are ignored during the
+    cleanup so it is never left half done; a configure that failed midway is
+    cleaned up the same way. A taking-over `start` waits up to 20 s for the old
+    proxy to finish its cleanup before it binds and configures, so the two never
+    race on the same config files.
   - **`/mcp`** (and `/mcp/...`) → `<base>/mcp`, with any client
     `Authorization` replaced by `Bearer <token>`. Responses are streamed
     unbuffered (server-sent events); `Mcp-Session-Id` passes through.
@@ -297,10 +310,11 @@ dir present) is configured.
   it. The agents need no change; rerun `start`, which replaces the running
   proxy. **stop**: `SIGTERM` the running proxy (found as above); no proxy is
   not an error.
-- **remove**: drop the `trustant` entry from the selected agents (the token
+- **remove**: drop the `trustant` entry from the selected targets (the token
   file is kept). **show**: Trustant URL, local MCP URL, token file, local and
   server fingerprints, the proxy (running with its pid, or not running), and
-  per-agent configured / not configured.
+  per-agent configured / not configured (`.mcp.json` only when one exists in
+  the current directory).
 - Agents (idempotent — an existing `trustant` entry is replaced), all pointing
   at the local proxy and holding **no token**:
   - **Claude Code**: `claude mcp remove --scope user trustant`, then
@@ -316,9 +330,15 @@ dir present) is configured.
     other `[mcp_servers.trustant]` table are removed, then a block is appended
     between `# >>> trustant mcp >>>` / `# <<< trustant mcp <<<`:
     `[mcp_servers.trustant]`, `url = "http://127.0.0.1:8912/mcp"`.
+  - **`.mcp.json`** (`-m`, project scope, **in the current directory**):
+    `mcpServers.trustant = {type: "http", url: "http://127.0.0.1:8912/mcp"}`;
+    other servers and keys kept, an existing file backed up to `.bak`. Removal
+    pops the entry and deletes the file when nothing else is left in it.
 - Tests: `python3 -m unittest util/mcp_test.py` (routing, Host guard,
   Location/Origin rewrite, Codex block, end-to-end through fake upstreams incl.
   streaming and a WebSocket tunnel, port takeover from a previous proxy,
-  `stop`, a foreign port holder changing nothing). `main/mcp_script_test.go` guards the
+  `stop`, a foreign port holder changing nothing, target flags, `.mcp.json`
+  add/remove, and `SIGTERM` removing the configuration). `main/mcp_script_test.go` guards the
   source: loopback-only, Host guard, port 8912, bind before saving the token, PUT before configuring, no
-  token in any agent config or `.env`, replace-not-duplicate.
+  token in any agent config (incl. `.mcp.json`) or `.env`, replace-not-duplicate,
+  the `--dotmcp`/`--all` flags and the cleanup on exit.

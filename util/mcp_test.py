@@ -332,7 +332,7 @@ class PortTakeoverTest(unittest.TestCase):
             setattr(mcp, n, lambda *a, n=n: calls.append(n))
         try:
             with self.assertRaises(mcp.Fail) as cm:
-                mcp.main(["--url", BASE, "--port", str(self.port), "--token", TOKEN])
+                mcp.main(["--all", "--url", BASE, "--port", str(self.port), "--token", TOKEN])
             self.assertIn("already in use", str(cm.exception))
             self.assertEqual(calls, [])
         finally:
@@ -356,6 +356,114 @@ class PortTakeoverTest(unittest.TestCase):
             json.dump({"pid": 1, "port": self.port}, f)
         mcp.clear_pid_file()
         self.assertEqual(mcp.read_pid_file(), (1, self.port))
+
+
+class TargetsTest(unittest.TestCase):
+    def parse(self, *argv):
+        with open(os.devnull, "w") as null:
+            err, sys.stderr = sys.stderr, null
+            try:
+                return mcp.parse_args(list(argv))
+            finally:
+                sys.stderr = err
+
+    def test_start_and_remove_need_a_target(self):
+        for argv in ([], ["start"], ["remove"]):
+            with self.assertRaises(SystemExit) as cm:
+                self.parse(*argv)
+            self.assertEqual(cm.exception.code, 2)
+        for argv in (["--no-configure"], ["show"], ["stop"], ["refresh"]):
+            self.parse(*argv)
+
+    def test_flags(self):
+        self.assertEqual(mcp.wanted_agents(self.parse("--all")), (True, True, True, True))
+        self.assertEqual(mcp.wanted_agents(self.parse("-c")), (True, False, False, False))
+        self.assertEqual(mcp.wanted_agents(self.parse("-d", "-x")), (False, True, True, False))
+        self.assertEqual(mcp.wanted_agents(self.parse("remove", "--dotmcp")), (False, False, False, True))
+        self.assertEqual(mcp.wanted_agents(self.parse("--claude-code", "-m")), (True, False, False, True))
+
+
+class DotMcpTest(unittest.TestCase):
+    URL = "http://127.0.0.1:8912/mcp"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cwd = os.getcwd()
+        os.chdir(self.tmp.name)
+
+    def tearDown(self):
+        os.chdir(self.cwd)
+        self.tmp.cleanup()
+
+    def load(self):
+        with open(".mcp.json") as f:
+            return json.load(f)
+
+    def test_add_remove_alone_deletes_file(self):
+        mcp.dotmcp_add(self.URL, False)
+        mcp.dotmcp_add(self.URL, False)  # idempotent
+        self.assertEqual(self.load(), {"mcpServers": {"trustant": {"type": "http", "url": self.URL}}})
+        self.assertNotIn(TOKEN[:8], json.dumps(self.load()))
+        mcp.dotmcp_remove(False)
+        self.assertFalse(os.path.exists(".mcp.json"))
+
+    def test_other_servers_kept(self):
+        with open(".mcp.json", "w") as f:
+            json.dump({"mcpServers": {"other": {"command": "x"}}}, f)
+        mcp.dotmcp_add(self.URL, False)
+        self.assertEqual(set(self.load()["mcpServers"]), {"other", "trustant"})
+        mcp.dotmcp_remove(False)
+        self.assertEqual(self.load(), {"mcpServers": {"other": {"command": "x"}}})
+
+
+class OK(BaseHTTPRequestHandler):
+    def _ok(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        body = b'{"fingerprint": "x", "app": "", "active": false}'
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    do_GET = do_PUT = _ok
+
+    def log_message(self, *a):
+        pass
+
+
+class LifecycleTest(unittest.TestCase):
+    """start -m writes .mcp.json; stop (SIGTERM) removes it, like Enter or Ctrl-C."""
+
+    def test_stop_removes_configuration(self):
+        up = ThreadingHTTPServer(("127.0.0.1", 0), OK)
+        threading.Thread(target=up.serve_forever, daemon=True).start()
+        tmp = tempfile.TemporaryDirectory()
+        port = free_port()
+        env = dict(os.environ, XDG_CONFIG_HOME=tmp.name)
+        url = f"http://trustant.127.0.0.1.nip.io:{up.server_address[1]}"
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp.py")
+        proc = subprocess.Popen([sys.executable, script, "-m", "--url", url, "--port", str(port)],
+                                cwd=tmp.name, env=env, stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        try:
+            dotmcp = os.path.join(tmp.name, ".mcp.json")
+            for _ in range(100):
+                if os.path.exists(dotmcp):
+                    break
+                time.sleep(0.05)
+            with open(dotmcp) as f:
+                self.assertIn("trustant", json.load(f)["mcpServers"])
+            proc.terminate()
+            out, _ = proc.communicate(timeout=10)
+            self.assertEqual(proc.returncode, 0, out)
+            self.assertFalse(os.path.exists(dotmcp), out)
+            self.assertIn("proxy stopped", out)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            up.shutdown()
+            up.server_close()
+            tmp.cleanup()
 
 
 if __name__ == "__main__":
