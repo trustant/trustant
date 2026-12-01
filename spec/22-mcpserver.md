@@ -268,7 +268,10 @@ dir present) is configured.
     listener reported by `lsof` when its command line says `mcp.py` — it is
     sent `SIGTERM` and the bind is retried for up to 5 s (`✓ replaced the
     running proxy (pid N)`). Any other holder: `✗ 127.0.0.1:<port> is already
-    in use by pid N (<cmd>); stop it or use --port`. A zombie counts as exited.
+    in use by pid N (<cmd>); stop it or use --port` (the command line cut to
+    100 characters). VS Code's extension host (`Code Helper`, `Code.exe`, …)
+    holding the port means a remote window forwards it: the error says to stop
+    that forward in the Ports view; VS Code is never killed. A zombie counts as exited.
     On Windows the command line is only the image name, so a `python` holder
     recorded in `mcp.pid` is taken as the proxy.
   - Then serve that port until Ctrl-C or `SIGTERM`:

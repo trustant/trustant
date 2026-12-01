@@ -616,6 +616,15 @@ def is_proxy(cmd):
     return "mcp.py" in cmd or (os.name == "nt" and "python" in cmd.lower())
 
 
+def is_vscode(cmd):
+    """VS Code's extension host, which listens for the ports a remote window forwards."""
+    return any(s in cmd for s in ("Code Helper", "Visual Studio Code", "vscode", "Code.exe", "/code "))
+
+
+def short_command(cmd, limit=100):
+    return cmd if len(cmd) <= limit else cmd[:limit] + "…"
+
+
 def port_holder(port):
     """(pid, command) listening on 127.0.0.1:port, via lsof; (None, '') if unknown."""
     if not shutil.which("lsof"):
@@ -672,7 +681,11 @@ def bind(router, wait=5.0):
     pid = previous_proxy(port)
     if not pid:
         holder, cmd = port_holder(port)
-        who = f" by pid {holder} ({cmd})" if holder else ""
+        if is_vscode(cmd):
+            # A remote window (SSH/WSL/Lima) forwards the port; killing VS Code is not an option.
+            raise Fail(f"127.0.0.1:{port} is held by a VS Code port forward (pid {holder}): in the remote "
+                       f"window's Ports view stop forwarding {port}, or use --port")
+        who = f" by pid {holder} ({short_command(cmd)})" if holder else ""
         raise Fail(f"127.0.0.1:{port} is already in use{who}; stop it or use --port")
     terminate(pid, wait)
     deadline = time.monotonic() + wait

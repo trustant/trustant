@@ -340,6 +340,13 @@ class PortTakeoverTest(unittest.TestCase):
                 setattr(mcp, n, fn)
             holder.close()
 
+    def test_vscode_holder_and_short_command(self):
+        self.assertTrue(mcp.is_vscode("/Applications/Visual Studio Code.app/Contents/Frameworks/"
+                                      "Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin) --type=utility"))
+        self.assertFalse(mcp.is_vscode("python3 ./util/mcp.py"))
+        self.assertEqual(mcp.short_command("x" * 150), "x" * 100 + "…")
+        self.assertEqual(mcp.short_command("nc -l 8912"), "nc -l 8912")
+
     def test_pid_file_cleared_only_by_owner(self):
         mcp.write_pid_file(self.port)
         self.assertEqual(mcp.read_pid_file(), (os.getpid(), self.port))
