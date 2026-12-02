@@ -306,25 +306,36 @@ shared with the Starter path.
 The GitHub datalist notice, the GitHub connect form and the SSH key fallback are
 **Starter-only**; a catalog application's repository is fixed and public.
 
+### Import from Lovable
+
+A secondary **Import from Lovable** button sits immediately before **Add App**
+(issue #258). It opens the same modal, titled "Import from Lovable", without the
+mode switch and the starter list: an inline explanation takes their place (the
+repository must be a Lovable project, Trustant converts it, the agent finishes
+on first launch, and later pushes are normal commits, never a force-push). The
+submit button reads **Import**. `/api/starters` is not requested, and a late
+response to an earlier Add App must not alter this form.
+
+The form is otherwise the "My Application Starter" one: name (default
+`lovableapp`), editable repository, GitHub datalist, connect form, SSH fallback
+and the same name checks. The repository is `username/repository`, or a GitHub
+URL, with an optional `@branch` (`https://github.com/user/my-app`,
+`user/my-app@dev`). Import sends `source: "lovable"`; the backend clones and
+converts the project ([21-lovable.md](21-lovable.md)). While it works the
+creating modal reads *"Cloning and converting the Lovable project..."*; on
+success it shows the applied changes and the flagged items from
+`report_summary`, and says the agent finishes the conversion on the first
+launch. A non-Lovable repository fails with a message suggesting "My Application
+Starter".
+
 ### New application (starter form)
 
 The starter form is starter-driven. Under the heading **"Choose a
 starter"** it shows a vertical radio list built from `GET /api/starters`
 ([15-starters.md](15-starters.md)): one row per starter with the **Name** as a
 link to `https://github.com/<repo>` (opens in a new tab and must not toggle the
-radio), followed by the **Description**. The last two rows are always **"Lovable
-project repo"** and then **"My Application Starter"**.
-
-**"Lovable project repo"** behaves like "My Application Starter" (editable
-repository, GitHub datalist, connect form, SSH fallback, default name
-`lovableapp`) but the repository may also be a GitHub URL and carry an optional
-`@branch` (`https://github.com/user/my-app`, `user/my-app@dev`). Create sends
-`source: "lovable"`; the backend clones and converts the project
-([21-lovable.md](21-lovable.md)). While it works the creating modal reads
-*"Cloning and converting the Lovable project..."*; on success it shows the
-applied changes and the flagged items from `report_summary`, and says the agent
-finishes the conversion on the first launch. A non-Lovable repository fails with
-a message suggesting "My Application Starter".
+radio), followed by the **Description**. The last row is always **"My
+Application Starter"**.
 
 The first row is preselected. When the starter list cannot be loaded the
 endpoint returns a warning, which is shown under the list; "My Application
@@ -344,10 +355,8 @@ generates one ([2-repo.md](2-repo.md)).
 
 with a button "Create" and "Cancel"
 
-Selecting **"Lovable project repo"** opens the same dialog with Lovable text
-instead: the repository must be a Lovable project, Trustant converts it and the
-agent finishes on first launch, and later pushes are normal commits, never a
-force-push.
+What the user types in the repository field is kept when a GitHub account is
+connected; it is cleared only when leaving a starter that had filled it in.
 
 Selecting **"My Application Starter"** opens a warning dialog:
 
@@ -386,7 +395,7 @@ When the selected starter carries a `templates` value it is sent to
 notebook/templates repository.
 
 The managed GitHub datalist and the SSH key notice described below apply **only
-in "My Application Starter" mode**, where the user supplies the repository;
+in "My Application Starter" and Import from Lovable**, where the user supplies the repository;
 both are hidden while a starter is selected, since the repository is then fixed
 and public. Note the boundary with starter discovery: the datalist uses the
 authenticated managed-GitHub listing because it suggests the user's own,
