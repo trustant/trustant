@@ -65,6 +65,10 @@
                     class="nu-btn nu-btn-secondary">
                     Configure
                 </a>
+                <button onclick="showAddModal('lovable')" title="Import a Lovable project from GitHub and convert it to run in Trustant"
+                    class="nu-btn nu-btn-secondary">
+                    Import from Lovable
+                </button>
                 <button onclick="showAddModal()" title="Create a new application or import one from a repository"
                     class="nu-btn nu-btn-primary">
                     Add App
@@ -229,7 +233,16 @@
                 </form>
             </div>
             <form id="addAppForm" class="space-y-4" data-pane="starter">
-                <div>
+                <!-- Lovable mode replaces the starter list with this explanation. -->
+                <p id="lovableStarterIntro" class="text-sm text-[color:var(--nu-muted)] hidden">
+                    The repository must be a Lovable project (TanStack Start). Trustant clones it,
+                    converts the build to a plain Vite app and commits the change; on the first
+                    launch the agent finishes the conversion (routing, Supabase to OpenServerless
+                    actions, validation) and writes LOVABLE_CONVERSION.md. Pushing later adds normal
+                    commits to the Lovable branch, never a force-push. Connect your GitHub account
+                    if the repository is private.
+                </p>
+                <div id="starterChooser">
                     <p class="block text-sm font-medium text-[color:var(--nu-ink)] mb-2">Choose a starter</p>
                     <div id="starterList" class="space-y-2 max-h-56 overflow-y-auto pr-1">
                         <p id="starterLoading" class="text-xs text-[color:var(--nu-muted)]">Loading application starters...</p>
@@ -296,7 +309,7 @@
                         class="nu-btn nu-btn-secondary flex-1">
                         Cancel
                     </button>
-                    <button type="submit"
+                    <button type="submit" id="addAppSubmit"
                         class="nu-btn nu-btn-primary flex-1">
                         Create
                     </button>
@@ -309,15 +322,7 @@
     <div id="ownStarterModal" class="fixed inset-0 nu-modal-scrim hidden items-center justify-center z-[60]">
         <div class="nu-modal p-6 w-full max-w-md mx-4">
             <h3 class="text-lg font-medium mb-3">Warning</h3>
-            <p id="lovableStarterIntro" class="text-sm text-[color:var(--nu-muted)] mb-4 hidden">
-                The repository must be a Lovable project (TanStack Start). Trustant clones it,
-                converts the build to a plain Vite app and commits the change; on the first
-                launch the agent finishes the conversion (routing, Supabase to OpenServerless
-                actions, validation) and writes LOVABLE_CONVERSION.md. Pushing later adds normal
-                commits to the Lovable branch, never a force-push. Connect your GitHub account
-                below if the repository is private.
-            </p>
-            <p id="ownStarterIntro" class="text-sm text-[color:var(--nu-muted)] mb-4">
+            <p class="text-sm text-[color:var(--nu-muted)] mb-4">
                 If you use your own starter, it must be derived by a standard application
                 starter or be compatible with
                 <a href="https://github.com/orgs/trustant/discussions/198"
@@ -890,10 +895,9 @@
         // OWN_STARTER is the sentinel radio value for "My Application Starter".
         const OWN_STARTER = '__own__';
         const OWN_STARTER_DEFAULT_NAME = 'myapp';
-        // LOVABLE_STARTER clones a Lovable project and converts it to run in
+        // Lovable mode clones a Lovable project and converts it to run in
         // Trustant (spec/21-lovable.md). It takes a repository like the own
         // starter, but also accepts a GitHub URL and an optional @branch.
-        const LOVABLE_STARTER = '__lovable__';
         const LOVABLE_DEFAULT_NAME = 'lovableapp';
         const REPO_PATTERN = '[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+';
         const LOVABLE_REPO_PATTERN = '\\s*((https?://)?(www\\.)?github\\.com/|git@github\\.com:)?[a-zA-Z0-9_.\\-]+/[a-zA-Z0-9_.\\-]+(/tree/[A-Za-z0-9._\\/\\-]+)?/?(@[A-Za-z0-9._\\/\\-]+)?\\s*';
@@ -901,7 +905,8 @@
         // The grouped application catalog from GET /api/starters, keyed by group.
         let applicationGroups = {};
         // 'new' creates an application from a starter, 'template' copies a
-        // ready-made application from the catalog.
+        // ready-made application from the catalog, 'lovable' imports a Lovable
+        // project (opened by its own button, not by the mode switch).
         let addAppMode = 'new';
         // The catalog group shown in template mode.
         let activeAddAppGroup = '';
@@ -911,10 +916,10 @@
         let appNameTouched = false;
 
         function selectedStarter() {
+            if (addAppMode === 'lovable') return { own: true, lovable: true };
             const checked = document.querySelector('input[name="starterChoice"]:checked');
             if (!checked) return null;
             if (checked.value === OWN_STARTER) return { own: true };
-            if (checked.value === LOVABLE_STARTER) return { own: true, lovable: true };
             return starters.find(s => s.repo === checked.value) || null;
         }
 
@@ -928,20 +933,23 @@
             const lovable = !!(choice && choice.lovable);
 
             repoField.pattern = lovable ? LOVABLE_REPO_PATTERN : REPO_PATTERN;
-            repoField.placeholder = lovable ? 'https://github.com/user/my-app or user/my-app@branch' : 'org/repo';
+            repoField.placeholder = lovable ? 'username/repository' : 'org/repo';
             repoField.title = lovable
-                ? 'A Lovable project repository: org/repo or a GitHub URL, optionally with @branch'
+                ? 'A Lovable project repository: username/repository or a GitHub URL, optionally with @branch'
                 : 'Format: org/repo (e.g., nuvolaris/trustant-workspace)';
             document.getElementById('appRepoHint').textContent = lovable
-                ? 'Lovable repository: org/repo or GitHub URL, optional @branch. It is cloned and converted to run in Trustant.'
+                ? 'Lovable repository: username/repository or GitHub URL, optional @branch. It is cloned and converted to run in Trustant.'
                 : 'Format: org/repo';
 
+            // Clear only a repository a starter filled in: this also runs when
+            // a GitHub account is connected, and must keep what the user typed.
+            const wasLocked = repoField.readOnly;
             repoField.readOnly = !own;
             repoField.classList.toggle('opacity-60', !own);
             repoField.classList.toggle('cursor-not-allowed', !own);
             if (own) {
                 repoField.setAttribute('list', 'githubRepoOptions');
-                repoField.value = '';
+                if (wasLocked) repoField.value = '';
             } else {
                 repoField.removeAttribute('list');
                 repoField.value = choice.repo;
@@ -974,15 +982,13 @@
 
         function onStarterChoice(value) {
             applyStarterSelection();
-            if (value === OWN_STARTER || value === LOVABLE_STARTER) showOwnStarterModal(value === LOVABLE_STARTER);
+            if (value === OWN_STARTER) showOwnStarterModal();
         }
 
         // Connecting an account here is what grants access to the user's own
         // private starter repo, so the connect form is offered in the modal
         // itself; the SSH key stays as the collapsed fallback beneath it.
-        async function showOwnStarterModal(lovable) {
-            document.getElementById('lovableStarterIntro').classList.toggle('hidden', !lovable);
-            document.getElementById('ownStarterIntro').classList.toggle('hidden', !!lovable);
+        async function showOwnStarterModal() {
             const modal = document.getElementById('ownStarterModal');
             modal.classList.remove('hidden');
             modal.classList.add('flex');
@@ -1053,25 +1059,6 @@
                 list.appendChild(row);
             }
 
-            // "Lovable project repo" sits right before "My Application Starter".
-            const lovableRow = document.createElement('label');
-            lovableRow.className = 'flex items-start gap-2 text-sm cursor-pointer';
-            const lovableInput = document.createElement('input');
-            lovableInput.type = 'radio';
-            lovableInput.name = 'starterChoice';
-            lovableInput.value = LOVABLE_STARTER;
-            lovableInput.className = 'mt-1';
-            lovableInput.addEventListener('change', () => onStarterChoice(LOVABLE_STARTER));
-            const lovableText = document.createElement('span');
-            const lovableLabel = document.createElement('span');
-            lovableLabel.className = 'font-medium';
-            lovableLabel.textContent = 'Lovable project repo';
-            lovableText.appendChild(lovableLabel);
-            lovableText.appendChild(document.createTextNode(' — clone a Lovable app and convert it to run in Trustant'));
-            lovableRow.appendChild(lovableInput);
-            lovableRow.appendChild(lovableText);
-            list.appendChild(lovableRow);
-
             const ownRow = document.createElement('label');
             ownRow.className = 'flex items-start gap-2 text-sm cursor-pointer';
             const ownInput = document.createElement('input');
@@ -1100,7 +1087,9 @@
             const first = document.querySelector('input[name="starterChoice"]');
             if (first) {
                 first.checked = true;
-                applyStarterSelection();
+                // A response to an earlier Add App may land in Lovable mode,
+                // whose fields do not follow the starter list.
+                if (addAppMode !== 'lovable') applyStarterSelection();
             }
         }
 
@@ -1124,7 +1113,10 @@
             template: {
                 title: 'Application from Template',
                 hint: 'Copy an EXISTING working application, then run and customize it as your own.'
-            }
+            },
+            // No hint: the mode switch that shows it is hidden here, and
+            // lovableStarterIntro explains the import instead.
+            lovable: { title: 'Import from Lovable', hint: '' }
         };
 
         // The mode switch exists only when there is a catalog to copy from;
@@ -1135,7 +1127,7 @@
                 selectAddAppMode('new');
                 return;
             }
-            document.getElementById('addAppModes').classList.toggle('hidden', groups.length === 0);
+            document.getElementById('addAppModes').classList.toggle('hidden', groups.length === 0 || addAppMode === 'lovable');
             document.querySelectorAll('[data-add-app-mode]').forEach(btn => {
                 const active = btn.dataset.addAppMode === addAppMode;
                 btn.classList.toggle('nu-btn-primary', active);
@@ -1172,6 +1164,10 @@
         function selectAddAppMode(mode) {
             addAppMode = mode;
             const onTemplate = mode === 'template';
+            const onLovable = mode === 'lovable';
+            document.getElementById('lovableStarterIntro').classList.toggle('hidden', !onLovable);
+            document.getElementById('starterChooser').classList.toggle('hidden', onLovable);
+            document.getElementById('addAppSubmit').textContent = onLovable ? 'Import' : 'Create';
             document.getElementById('addAppForm').classList.toggle('hidden', onTemplate);
             document.getElementById('addAppApplicationPane').classList.toggle('hidden', !onTemplate);
             // The catalog needs room for a full-width application; the starter
@@ -1351,7 +1347,7 @@
             document.getElementById('appNameError').classList.add('hidden');
         }
 
-        function showAddModal() {
+        function showAddModal(mode = 'new') {
             document.getElementById('addModal').classList.remove('hidden');
             document.getElementById('addModal').classList.add('flex');
             const reveal = document.getElementById('sshKeyReveal');
@@ -1360,15 +1356,24 @@
             if (copied) copied.classList.add('hidden');
             appNameTouched = false;
             hideAppNameError();
-            // Always reopen on New application, the catalog back at its first group.
+            // Add App always reopens on New application, the catalog back at its
+            // first group; Import from Lovable opens straight in its own mode.
             activeAddAppGroup = '';
-            selectAddAppMode('new');
+            selectAddAppMode(mode);
             document.getElementById('starterList').innerHTML =
                 '<p class="text-xs text-[color:var(--nu-muted)]">Loading application starters...</p>';
             refreshAddAppSshKeyNotice();
-            refreshGitHubRepositories(true);
-            loadStarters();
-            document.getElementById('appName').focus();
+            const githubRefreshed = refreshGitHubRepositories(true);
+            if (mode === 'lovable') {
+                applyStarterSelection();
+                // No starter list arrives later to re-apply the GitHub state.
+                githubRefreshed.then(() => {
+                    if (addAppMode === 'lovable') applyStarterSelection();
+                });
+            } else {
+                loadStarters();
+            }
+            document.getElementById(mode === 'lovable' ? 'appRepo' : 'appName').focus();
         }
 
         function hideAddModal() {
@@ -1455,7 +1460,7 @@
             if (key) {
                 sshKeyAvailable = true;
                 textarea.value = key;
-                // Shown only in "My Application Starter" mode, and only as the
+                // Shown only for "My Application Starter" and Lovable, and only as the
                 // fallback when no GitHub account is connected; the warning
                 // dialog carries its own copy of the key.
                 const choice = selectedStarter();
