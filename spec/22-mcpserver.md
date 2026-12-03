@@ -350,5 +350,6 @@ The binary will ship in the Trustant bundle (packaging is not in this repo).
 On the host, always `--port 8910`. No arguments: the MCP Inspector (pinned) on
 `go run . --port 8910`. `-c`, `-d`, `-x` (combinable): build
 `~/.local/bin/trumcp` and register it.
+`-k`: stop every `trumcp` of this user (SIGTERM), also the ones agents launched.
 
 Tests: `cd cmd/trumcp && go test -race ./...`.
