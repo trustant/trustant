@@ -295,6 +295,7 @@ trumcp --all            # register in Claude Code, Claude Desktop and Codex (or 
 trumcp --clean          # deregister (all, or only the ones given)
 ./util/mcptest.sh       # development (port 8910): open the MCP Inspector
 ./util/mcptest.sh -c    # development: build trumcp, register it with --port 8910 (-c, -d, -x)
+./util/mcptest.sh -u    # deregister (all, or with -c, -d, -x)
 ```
 
 `trumcp` finds the VM from `current.ip`, connects to port 80 (`--port 8910` in development), manages the bearer token (`token.mcp` next to `current.ip`; no agent config holds it), and reports clearly when the VM is not available. For the length of a session it also serves, on a free `127.0.0.1` port, the running app or the Trustant app list; the `trustant_status` tool gives the URL. To watch the agent work, use the Claude desktop app and ask, for example, *"launch myapp with trustant and show it in your browser"*. See [spec/22-mcpserver.md](spec/22-mcpserver.md).

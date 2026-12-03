@@ -349,7 +349,8 @@ The binary will ship in the Trustant bundle (packaging is not in this repo).
 
 On the host, always `--port 8910`. No arguments: the MCP Inspector (pinned) on
 `go run . --port 8910`. `-c`, `-d`, `-x` (combinable): build
-`~/.local/bin/trumcp` and register it.
+`~/.local/bin/trumcp` and register it. `-u` deregisters (`trumcp --clean`) from
+all three, or only the ones given.
 Inspector mode first stops a running test and restarts it. It
 saves the Inspector's pid in `tmp/mcptest.pid`; Ctrl-C (or TERM/HUP) stops the
 whole process tree, `trumcp` included, and removes the file. `-k` stops a running

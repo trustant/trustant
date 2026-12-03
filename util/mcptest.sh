@@ -28,17 +28,16 @@ INSPECTOR="@modelcontextprotocol/inspector@2.17.0"
 
 usage() {
   cat <<USAGE
-Usage: ./util/mcptest.sh [-c] [-d] [-x] | -k
+Usage: ./util/mcptest.sh [-u] [-c] [-d] [-x] | -k
 
   (no arguments)        open the MCP Inspector on trumcp --port $PORT, replacing a
                         running test; Ctrl-C stops it all
   -c, --claude-code     build $BIN and register it in Claude Code
   -d, --claude-desktop  same, in Claude Desktop
   -x, --codex           same, in Codex
+  -u, --unregister      deregister from all, or only from the ones given
   -k, --kill            stop the running test
   -h, --help            this help
-
-Undo a registration with: $BIN --clean
 USAGE
 }
 
@@ -84,9 +83,11 @@ stop_test() {
 }
 
 TARGETS=()
+UNREGISTER=false
 while test $# -gt 0; do
   case "$1" in
     -c|--claude-code|-d|--claude-desktop|-x|--codex) TARGETS+=("$1") ;;
+    -u|--unregister) UNREGISTER=true ;;
     -k|--kill) stop_test || echo "no test running"; exit 0 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "✗ unknown argument: $1" >&2; usage >&2; exit 2 ;;
@@ -95,6 +96,10 @@ while test $# -gt 0; do
 done
 
 need go
+if $UNREGISTER; then
+  cd cmd/trumcp   # needs no installed binary
+  exec go run . --clean ${TARGETS[@]+"${TARGETS[@]}"}
+fi
 if test ${#TARGETS[@]} -gt 0; then
   mkdir -p "$(dirname "$BIN")"
   (cd cmd/trumcp && go build -o "$BIN" .)
