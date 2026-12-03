@@ -1198,6 +1198,7 @@ func handleLaunchGet(w http.ResponseWriter, r *http.Request, app string) {
 	// lifecycle lock. Reuse its healthy process group instead of redeploying the
 	// same app and treating the legitimate :4096 listener as a port collision.
 	if managedRuntimeHealthyForApp(app, truacpPort, opsdevelPort) {
+		writeLastApp(app)
 		log.Printf("Runtime for %s is already healthy; reusing ports %d and %d", app, truacpPort, opsdevelPort)
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"left":         truacpPort,
@@ -1712,6 +1713,7 @@ func handleLaunchGet(w http.ResponseWriter, r *http.Request, app string) {
 		return
 	}
 
+	writeLastApp(app)
 	log.Printf("Services for %s started - truacp on port %d, opsdevel on port %d", app, leftPort, rightPort)
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"left":         leftPort,
@@ -2067,6 +2069,10 @@ func handleLaunch(w http.ResponseWriter, r *http.Request) {
 		}
 		unlock := lockRuntimeLifecycle("launch " + app)
 		defer unlock()
+		if other := keepRunningApp(r.Context()); other != "" {
+			writeJSONStatus(w, http.StatusOK, map[string]string{"running": other})
+			return
+		}
 		handleLaunchGet(w, r, app)
 	case http.MethodDelete:
 		unlock := lockRuntimeLifecycle("stop")

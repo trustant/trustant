@@ -44,7 +44,7 @@ where `<templates>` and `<source>` are optional. The only `<source>` value is
 
 ## Performs the checks:
 
-- `<name>` is alphanumericic, starts with a letter and is 6-20 letter log
+- `<name>` is alphanumericic, starts with a letter and is 5-20 letter log
 - `<repo>` is in format `<user>/<path>`
 - `<templates>`, when present, normalizes as an `<owner>/<repository>` notebook
   source with the same rules as `notebook.repository` ([2a-config.md](2a-config.md)).

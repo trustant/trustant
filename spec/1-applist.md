@@ -293,7 +293,7 @@ occupying all 20 characters is trimmed to leave room for the digits rather than
 producing a name the pattern would reject.
 
 The prefill is a starting point, not a constraint: the field is freely editable,
-and the same `[a-zA-Z][a-zA-Z0-9]{5,19}` and duplicate-name checks the starter
+and the same `[a-zA-Z][a-zA-Z0-9]{4,19}` and duplicate-name checks the starter
 form applies on Create run here on Confirm, rendering failures in the same inline
 style.
 
@@ -372,7 +372,7 @@ dialog is dismissed with "Understood".
 
 On **Create** the browser checks, before calling the backend:
 
-- the name matches `[a-zA-Z][a-zA-Z0-9]{5,19}` (6-20 alphanumeric characters
+- the name matches `[a-zA-Z][a-zA-Z0-9]{4,19}` (5-20 alphanumeric characters
   starting with a letter);
 - no application with that name already exists — compared case-insensitively
   against the loaded list and re-checked against `GET /api/repo`, since a

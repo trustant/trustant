@@ -119,7 +119,7 @@ func readUntil(ctx context.Context, conn *websocket.Conn, substring string, dead
 func TestTerminalRejectsInvalidName(t *testing.T) {
 	server := newTerminalTestServer(t, "goodapp")
 
-	// "bad" fails namePattern (needs 6-20 chars starting with a letter).
+	// "bad" fails namePattern (needs 5-20 chars starting with a letter).
 	response, err := http.Get(server.URL + "/api/terminal/bad")
 	if err != nil {
 		t.Fatalf("get: %v", err)

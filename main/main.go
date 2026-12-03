@@ -156,6 +156,7 @@ func main() {
 	http.HandleFunc("/mcp", handleMCP)
 	http.HandleFunc("/api/v1/token", handleMCPToken)
 	http.HandleFunc("/api/v1/current", handleMCPCurrent)
+	http.HandleFunc("/api/v1/autostart", handleMCPAutostart)
 	http.HandleFunc("/api/v1/location", handleUILocation)
 	auth.registerRoutes(http.DefaultServeMux)
 

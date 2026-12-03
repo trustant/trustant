@@ -15,7 +15,7 @@ servers). Client side: `trumcp` (`cmd/trumcp/`). Issue #252.
 - Every request needs `Authorization: Bearer <token>`. Missing or wrong: 401
   with `WWW-Authenticate: Bearer realm="trustant"`; the comparison is
   constant-time.
-- `/mcp`, `/api/v1/token` and `/api/v1/current` are public in the session middleware
+- `/mcp`, `/api/v1/token`, `/api/v1/current` and `/api/v1/autostart` are public in the session middleware
   (`publicAuthPath` in `auth.go`): they carry their own auth, and an agent
   cannot hold a browser session.
 - The SDK's localhost DNS-rebinding protection is disabled: the bearer token
@@ -62,6 +62,24 @@ Bearer-authenticated like `/mcp` (401 otherwise). Returns
 `{"app": "<current app or \"\">", "active": <bool>}`; `active` is true when an
 app is current (`WorkbenchDir/current`) **and** its Vite dev server (`:5173`)
 is listening. Used by `trumcp` to route its browser proxy.
+
+### `/api/v1/autostart`
+
+Bearer-authenticated like `/mcp`. `POST` (202) makes sure an app is running, in
+the background and detached from the request (30 min limit); concurrent calls
+join. `GET` reports `{state, app, message, error}`, `state` being `idle`,
+`creating`, `launching`, `ready` or `failed`. Code: `main/mcpautostart.go`.
+
+1. After any launch in progress ends, a healthy running app is kept; the launch
+   itself re-checks this under the lifecycle lock, so it never replaces an app
+   started meanwhile.
+2. Else `last-app` ([4-launch.md](4-launch.md)), if it still exists.
+3. Else the most recently modified app.
+4. Else it creates `myapp` from `trustable-ai/trureact` (templates
+   `trustable-ai/trureact-templates`) with `POST /api/repo`.
+
+Failures (including `missing_env`, with the names) are reported, never retried,
+and never replaced by another app.
 
 ## Initialize
 
@@ -294,8 +312,12 @@ file to `$WORKSPACE_DIR/token.mcp`. No token in agent configs, argv or logs.
 - A request is repeated only when the server reports the session missing (so it
   was not processed). A connection lost midway says it may or may not have
   completed.
+- **Autostart**: `POST /api/v1/autostart` once per process, on the first
+  connection (also a late one, repeated only until Trustant accepts it), not on
+  reconnects: an `app_stop` lasts until the next agent start. A server without
+  it is tolerated. It never delays `initialize`.
 - Local tool **`trustant_status`**: availability and error, VM address, URL,
-  current app, `proxy_url`. The instructions also carry the proxy URL.
+  current app, `autostart`, `proxy_url`. The instructions also carry the proxy URL.
 
 ### Browser proxy
 

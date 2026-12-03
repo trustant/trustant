@@ -211,10 +211,10 @@
                     <div>
                         <label for="applicationName" class="block text-sm font-medium text-[color:var(--nu-ink)] mb-1">Application Name</label>
                         <input type="text" id="applicationName" required
-                            pattern="[a-zA-Z][a-zA-Z0-9]{5,19}"
-                            title="Must start with a letter, contain only alphanumeric characters, and be 6-20 characters long"
+                            pattern="[a-zA-Z][a-zA-Z0-9]{4,19}"
+                            title="Must start with a letter, contain only alphanumeric characters, and be 5-20 characters long"
                             class="nu-input w-full px-3 py-2">
-                        <p class="text-xs text-[color:var(--nu-muted)] mt-1">6-20 alphanumeric characters, starting with a letter</p>
+                        <p class="text-xs text-[color:var(--nu-muted)] mt-1">5-20 alphanumeric characters, starting with a letter</p>
                         <p id="applicationNameError" class="text-xs mt-1 hidden"></p>
                     </div>
                     <div class="flex gap-3">
@@ -240,10 +240,10 @@
                 <div>
                     <label for="appName" class="block text-sm font-medium text-[color:var(--nu-ink)] mb-1">Application Name</label>
                     <input type="text" id="appName" required
-                        pattern="[a-zA-Z][a-zA-Z0-9]{5,19}"
-                        title="Must start with a letter, contain only alphanumeric characters, and be 6-20 characters long"
+                        pattern="[a-zA-Z][a-zA-Z0-9]{4,19}"
+                        title="Must start with a letter, contain only alphanumeric characters, and be 5-20 characters long"
                         class="nu-input w-full px-3 py-2">
-                    <p class="text-xs text-[color:var(--nu-muted)] mt-1">6-20 alphanumeric characters, starting with a letter</p>
+                    <p class="text-xs text-[color:var(--nu-muted)] mt-1">5-20 alphanumeric characters, starting with a letter</p>
                     <p id="appNameError" class="text-xs mt-1 hidden"></p>
                 </div>
                 <div>
@@ -2663,8 +2663,8 @@
             const name = document.getElementById('appName').value.trim();
             const repo = document.getElementById('appRepo').value.trim();
 
-            if (!/^[a-zA-Z][a-zA-Z0-9]{5,19}$/.test(name)) {
-                showAppNameError('The name must be 6-20 alphanumeric characters and start with a letter.');
+            if (!/^[a-zA-Z][a-zA-Z0-9]{4,19}$/.test(name)) {
+                showAppNameError('The name must be 5-20 alphanumeric characters and start with a letter.');
                 return;
             }
             if (await applicationNameTaken(name)) {
@@ -2693,8 +2693,8 @@
             if (!selectedApplication) return;
             const name = document.getElementById('applicationName').value.trim();
 
-            if (!/^[a-zA-Z][a-zA-Z0-9]{5,19}$/.test(name)) {
-                showApplicationNameError('The name must be 6-20 alphanumeric characters and start with a letter.');
+            if (!/^[a-zA-Z][a-zA-Z0-9]{4,19}$/.test(name)) {
+                showApplicationNameError('The name must be 5-20 alphanumeric characters and start with a letter.');
                 return;
             }
             if (await applicationNameTaken(name)) {

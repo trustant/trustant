@@ -336,6 +336,9 @@ func currentMCPBase() string {
 
 const mcpInstructions = `Trustant hosts full-stack OpenServerless apps and controls them for you.
 
+When an agent starts, Trustant makes sure an app is running: the running one, else the last one run,
+else a new one called myapp. It may still be starting (a few minutes): app_status shows the current app.
+
 Workflow:
 1. apps_list to see the apps; app_create to add one from a GitHub repo (owner/repo).
 2. app_launch to check it out into the workbench and start its dev server. Launch makes the app "current".

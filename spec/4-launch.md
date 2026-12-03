@@ -947,6 +947,10 @@ Write the process group in `<workbenchdir>/pgid`
 
 Write the app name in `<workbenchdir>/current`
 
+A successful launch (or reuse of a healthy runtime) also records the app in
+`$WORKSPACE_DIR/.trustant/last-app`, kept on stop and server restart and removed
+when that app is deleted. The MCP autostart uses it ([22-mcpserver.md](22-mcpserver.md)).
+
 Execute `ops ide devel` in <directory> using the same process group as truacp.
 Mirror stdout and stderr to the normal Trustant console and the private,
 two-generation bounded watcher log declared by the manifest.

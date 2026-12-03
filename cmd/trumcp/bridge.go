@@ -41,6 +41,7 @@ const (
 	initialWait    = 5 * time.Second
 	maxFailures    = 3
 	rejectedCode   = -32005 // the SDK's "rejected by transport": a failed POST, not a reply
+	autostartPath  = "/api/v1/autostart"
 	statusTool     = "trustant_status"
 
 	offlineInstructions = `Trustant hosts full-stack OpenServerless apps and controls them for you.
@@ -53,8 +54,11 @@ var retryInterval = 10 * time.Second // test seam
 
 // bridge mirrors Trustant's MCP server on the stdio one.
 type bridge struct {
-	v      *vm
-	proxy  *browserProxy
+	v     *vm
+	proxy *browserProxy
+
+	autostarted bool // only maintain touches it
+
 	server *mcp.Server
 
 	connMu   sync.Mutex // one connect at a time; guards failures
@@ -142,7 +146,7 @@ func (b *bridge) newServer(instructions string) {
 		&mcp.ServerOptions{Instructions: instructions, Capabilities: caps, Logger: quietLogger()})
 	b.server.AddTool(&mcp.Tool{
 		Name:        statusTool,
-		Description: "Whether the Trustant VM is available (and what to do if not), the current app, and the URL of the local browser proxy that shows the app or the app list.",
+		Description: "Whether the Trustant VM is available (and what to do if not), the current app and whether one is being started, and the URL of the local browser proxy that shows the app or the app list.",
 		InputSchema: map[string]any{"type": "object"},
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, b.status)
@@ -159,6 +163,9 @@ func (b *bridge) status(ctx context.Context, _ *mcp.CallToolRequest) (*mcp.CallT
 		if cur, err = b.v.current(ctx); err == nil {
 			out["app"], out["app_active"] = cur.App, cur.Active
 		}
+	}
+	if code, body, e := b.v.authed(ctx, http.MethodGet, autostartPath); err == nil && e == nil && code == http.StatusOK && json.Valid(body) {
+		out["autostart"] = json.RawMessage(body)
 	}
 	if err != nil {
 		out["available"], out["error"] = false, err.Error()
@@ -266,17 +273,35 @@ func (b *bridge) askRefresh() {
 func (b *bridge) maintain(ctx context.Context) {
 	tick := time.NewTicker(retryInterval)
 	defer tick.Stop()
+	b.autostart(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
 			b.session(ctx)
+			b.autostart(ctx)
 		case <-b.refresh:
 			if s := b.live(); s != nil {
 				b.mirror(ctx, s)
 			}
 		}
+	}
+}
+
+// autostart asks Trustant, once per process, to make sure an app is running. It
+// is repeated only until Trustant takes it, so a later app_stop is respected.
+func (b *bridge) autostart(ctx context.Context) {
+	if b.autostarted || b.live() == nil {
+		return
+	}
+	code, _, err := b.v.authed(ctx, http.MethodPost, autostartPath)
+	if err != nil || code == http.StatusUnauthorized || code >= 500 {
+		return
+	}
+	b.autostarted = true
+	if code >= 400 {
+		log.Printf("this Trustant cannot start an app by itself (HTTP %d)", code)
 	}
 }
 

@@ -46,6 +46,8 @@ type fake struct {
 	refuse bool
 	puts   atomic.Int32
 	calls  atomic.Int32
+	starts atomic.Int32
+	noAuto bool
 	mcps   atomic.Pointer[http.Handler]
 	ln     net.Listener
 }
@@ -115,6 +117,19 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		fmt.Fprintf(w, `{"app":"a","active":%t}`, active)
+	case r.URL.Path == "/api/v1/autostart":
+		if f.noAuto {
+			w.WriteHeader(404)
+			return
+		}
+		if !authed {
+			w.WriteHeader(401)
+			return
+		}
+		if r.Method == "POST" {
+			f.starts.Add(1)
+		}
+		w.Write([]byte(`{"state":"launching","app":"myapp"}`))
 	case r.URL.Path == "/mcp":
 		if !authed {
 			w.WriteHeader(401)
@@ -577,6 +592,41 @@ func TestRegister(t *testing.T) {
 	}
 	if !isGoRun("/tmp/go-build123/b001/exe/trumcp") || isGoRun("/usr/local/bin/trumcp") {
 		t.Error("isGoRun")
+	}
+}
+
+func TestAutostartOnce(t *testing.T) {
+	old := retryInterval
+	retryInterval = 20 * time.Millisecond
+	t.Cleanup(func() { retryInterval = old })
+	f, v := startFake(t)
+	ipFile := filepath.Join(v.dir, "current.ip")
+	os.Remove(ipFile)
+	s := agent(t, v, nil)
+	if f.starts.Load() != 0 {
+		t.Fatal("started while offline")
+	}
+	os.WriteFile(ipFile, []byte("127.0.0.1"), 0644)
+	for end := time.Now().Add(5 * time.Second); f.starts.Load() == 0 && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	f.newMCP() // reconnect
+	call(t, s, "echo")
+	time.Sleep(150 * time.Millisecond)
+	if n := f.starts.Load(); n != 1 {
+		t.Errorf("%d autostarts, want 1", n)
+	}
+	if _, text := call(t, s, statusTool); !strings.Contains(text, `"state": "launching"`) {
+		t.Error(text)
+	}
+}
+
+func TestAutostartMissingOnServer(t *testing.T) {
+	f, v := startFake(t)
+	f.noAuto = true
+	s := agent(t, v, nil)
+	if _, text := call(t, s, statusTool); !strings.Contains(text, `"available": true`) || strings.Contains(text, "autostart") {
+		t.Error(text)
 	}
 }
 

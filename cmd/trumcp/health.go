@@ -220,31 +220,30 @@ type currentApp struct {
 	Active bool   `json:"active"`
 }
 
-func (v *vm) current(ctx context.Context) (currentApp, error) {
-	var cur currentApp
+// authed does one bearer API call, syncing the token and retrying on a 401.
+func (v *vm) authed(ctx context.Context, method, path string) (int, []byte, error) {
 	for attempt := 0; ; attempt++ {
 		tok := v.bearer()
-		if tok == "" {
+		if tok == "" || attempt > 0 {
 			if err := v.check(ctx); err != nil {
-				return cur, err
+				return 0, nil, err
 			}
 			tok = v.bearer()
 		}
-		code, body, err := v.request(ctx, http.MethodGet, "/api/v1/current", tok, nil)
-		if err != nil {
-			return cur, err
+		code, body, err := v.request(ctx, method, path, tok, nil)
+		if err != nil || code != http.StatusUnauthorized || attempt > 0 {
+			return code, body, err
 		}
-		if code == http.StatusUnauthorized && attempt == 0 {
-			if err := v.check(ctx); err != nil {
-				return cur, err
-			}
-			continue
-		}
-		if code != http.StatusOK || json.Unmarshal(body, &cur) != nil {
-			return cur, &unavailable{msg: fmt.Sprintf("Trustant answered HTTP %d to /api/v1/current", code)}
-		}
-		return cur, nil
 	}
+}
+
+func (v *vm) current(ctx context.Context) (currentApp, error) {
+	var cur currentApp
+	code, body, err := v.authed(ctx, http.MethodGet, "/api/v1/current")
+	if err == nil && (code != http.StatusOK || json.Unmarshal(body, &cur) != nil) {
+		err = &unavailable{msg: fmt.Sprintf("Trustant answered HTTP %d to /api/v1/current", code)}
+	}
+	return cur, err
 }
 
 // authTransport adds the bearer; on a 401 (token changed on the server) it

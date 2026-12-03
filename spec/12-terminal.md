@@ -61,7 +61,7 @@ name check:
   path: a missing `WORKBENCH_DIR` is a real error and must 404 rather than
   dropping the shell somewhere else.
 - The session key is the reserved string `<global workbench>`. `namePattern`
-  requires a leading letter and 6-20 alphanumerics, so the spaces and angle
+  requires a leading letter and 5-20 alphanumerics, so the spaces and angle
   brackets make it **unreachable as an application name** — a crafted request
   cannot evict the app-list shell, nor an app terminal be evicted by it. The
   one-terminal-per-key rule then applies to the global shell exactly as it does

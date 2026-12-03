@@ -240,7 +240,7 @@ func developmentApplicationURL(appName string) string {
 
 // Validation patterns
 var (
-	namePattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9]{5,19}$`)
+	namePattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9]{4,19}$`)
 	repoPattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`)
 )
 
@@ -429,9 +429,9 @@ func handlePostRepo(w http.ResponseWriter, r *http.Request) {
 		req.Templates = ""
 	}
 
-	// Validate name: alphanumeric, starts with letter, 6-20 characters
+	// Validate name: alphanumeric, starts with letter, 5-20 characters
 	if !namePattern.MatchString(req.Name) {
-		http.Error(w, "Name must be alphanumeric, start with a letter, and be 6-20 characters long", http.StatusBadRequest)
+		http.Error(w, "Name must be alphanumeric, start with a letter, and be 5-20 characters long", http.StatusBadRequest)
 		return
 	}
 
@@ -736,6 +736,8 @@ func handleDeleteRepo(w http.ResponseWriter, r *http.Request) {
 	if err := os.RemoveAll(workbenchPath); err != nil {
 		log.Printf("Warning: failed to remove workbench folder: %s", err)
 	}
+
+	forgetLastApp(req.Name)
 
 	// Remove app entry from workspace config, along with everything the app
 	// shared. The pool is append-only otherwise, so without the prune the app's
