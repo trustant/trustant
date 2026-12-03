@@ -288,18 +288,16 @@ All endpoints are JSON under `/api/*`, registered in [main.go](main/main.go):
 
 ### Connect an agent (MCP)
 
-Trustant is also an MCP server at `/mcp`: Claude Code, Claude Desktop or Codex can create, launch, edit, save, push and publish apps, use the app's own MCP servers (`openserverless__*`, `postgres__*`, ...) and read the OpenServerless build instructions. With Trustant running, from the repo root on your machine:
+Trustant is also an MCP server at `/mcp`: Claude Code, Claude Desktop or Codex can create, launch, edit, save, push and publish apps, use the app's own MCP servers (`openserverless__*`, `postgres__*`, ...) and read the OpenServerless build instructions. Agents launch `trumcp` ([cmd/trumcp](cmd/trumcp/)) on your machine, outside the VM:
 
 ```bash
-python3 util/mcp.py --all      # token + Claude Code, Claude Desktop, Codex, ./.mcp.json, then run the proxy on 127.0.0.1:8912
-                               # Enter or Ctrl-C stops it and removes those configurations
-python3 util/mcp.py stop       # same, from another terminal (start also replaces a running proxy)
-python3 util/mcp.py show       # what is configured
-python3 util/mcp.py refresh    # rotate the token
-python3 util/mcp.py remove --all  # un-configure the agents (e.g. after a crash)
+trumcp --all            # register in Claude Code, Claude Desktop and Codex (or pick: -c, -d, -x)
+trumcp --clean          # deregister (all, or only the ones given)
+./util/mcptest.sh       # development (port 8910): open the MCP Inspector
+./util/mcptest.sh -c    # development: build trumcp, register it with --port 8910 (-c, -d, -x)
 ```
 
-The token is generated on your machine (`~/Library/Application Support/Trustant/token.mcp`) and pushed to Trustant. The agents are configured against the local proxy `http://127.0.0.1:8912/mcp`, which adds the token, so no agent config holds it. Keep the script running while you use the agents. The same port also serves the running app (Vite) to a browser, or the Trustant app list when no app is active. To watch the agent work, use the Claude desktop app and ask, for example, *"launch myapp with trustant and show it in your browser"*: Claude calls `ui_location` and opens a chrome-free page in its side browser with the app on top and the ACP chat below (`split.html`). Instead of `--all` pick targets with `-c|--claude-code`, `-d|--claude-desktop`, `-x|--codex` or `-m|--dotmcp` (a `.mcp.json` in the current directory); one is required, `--url` for a non-default Trustant, `--port` for another local port. See [spec/22-mcpserver.md](spec/22-mcpserver.md).
+`trumcp` finds the VM from `current.ip`, connects to port 80 (`--port 8910` in development), manages the bearer token (`token.mcp` next to `current.ip`; no agent config holds it), and reports clearly when the VM is not available. For the length of a session it also serves, on a free `127.0.0.1` port, the running app or the Trustant app list; the `trustant_status` tool gives the URL. To watch the agent work, use the Claude desktop app and ask, for example, *"launch myapp with trustant and show it in your browser"*. See [spec/22-mcpserver.md](spec/22-mcpserver.md).
 
 ### Publishing authorization
 

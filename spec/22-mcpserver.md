@@ -5,7 +5,7 @@ Claude Desktop, Codex, Pi on the user's machine) drive Trustant end to end:
 create apps from repos, launch them, edit the current app's files, use the
 app's own MCP servers, save, push and publish. Code: `main/mcpserver.go`
 (endpoint, token, tools, resources) and `main/mcpproxy.go` (proxied app MCP
-servers). Client setup and local proxy: `util/mcp.py`. Issue #252.
+servers). Client side: `trumcp` (`cmd/trumcp/`). Issue #252.
 
 ## Endpoint
 
@@ -26,7 +26,7 @@ servers). Client setup and local proxy: `util/mcp.py`. Issue #252.
 
 The **client owns the token**; the server only stores it.
 
-- Client side: `util/mcp.py` keeps it in
+- Client side: `trumcp` keeps it in
   `~/Library/Application Support/Trustant/token.mcp` (macOS, next to
   `current.ip`), `${XDG_CONFIG_HOME:-~/.config}/trustant/token.mcp` (Linux/WSL),
   `%APPDATA%\Trustant\token.mcp` (Windows). Generated when missing (32 random
@@ -54,14 +54,14 @@ default) it is as open as every other `trustant.<domain>` API — whoever reache
 that host can already use the terminal and file APIs; the token protects
 `/mcp` only. With local login enabled a PUT needs either a UI session with a
 valid CSRF header, or `Authorization: Bearer <current token>` (that is how
-`util/mcp.py refresh` rotates).
+`trumcp` pushes its own).
 
 ### `GET /api/v1/current`
 
 Bearer-authenticated like `/mcp` (401 otherwise). Returns
 `{"app": "<current app or \"\">", "active": <bool>}`; `active` is true when an
 app is current (`WorkbenchDir/current`) **and** its Vite dev server (`:5173`)
-is listening. Used by `util/mcp.py` to route the local proxy.
+is listening. Used by `trumcp` to route its browser proxy.
 
 ## Initialize
 
@@ -240,105 +240,93 @@ plus the goal.
 ## Configure page
 
 An "MCP Server" card shows the MCP URL, the token fingerprint (from
-`GET /api/v1/token`) and the `python3 util/mcp.py` / `python3 util/mcp.py
-refresh` commands. No token and no regenerate button: rotation is
-`util/mcp.py refresh`.
+`GET /api/v1/token`) and the `trumcp --all` / `trumcp --clean` commands. No
+token and no regenerate button.
 
-## `util/mcp.py` (local proxy)
+## `trumcp` (stdio server, `cmd/trumcp/`)
 
-`python3 util/mcp.py [start|stop|remove|refresh|show] [-c|--claude-code]
-[-d|--claude-desktop] [-x|--codex] [-m|--dotmcp] [--all] [--url URL]
-[--token TOKEN] [--port PORT] [--no-configure] [--dry-run]`. Python standard
-library only, so the same script runs on macOS, Linux and Windows.
+A Go command the agents launch over stdio, on the host (outside the VM). Own
+module, pure Go (darwin/linux/windows), one direct dependency (`go-sdk`, pinned
+as in `main/go.mod`, checked by a test, so `legal/deps.sh` already covers it).
 
-**Targets are explicit**: `start` and `remove` need at least one of `-c`, `-d`,
-`-x`, `-m` or `--all` (all four), else a usage error (exit 2) before anything
-is touched; nothing is auto-detected. `start --no-configure` (proxy only),
-`stop`, `show` and `refresh` take none. `-c` without the `claude` CLI on PATH
-is skipped with a warning, so `--all` works without Claude Code.
+`trumcp [--port N] [-c|--claude-code] [-d|--claude-desktop] [-x|--codex] [--all] [--clean]`
 
-- **URL**: `--url` (a trailing `/mcp` is accepted), else
-  `http://trustant.<ip>.nip.io:8910` with `<ip>` from `current.ip` in the
-  support dir, else `127.0.0.1` (WSL localhost forwarding). The Vite upstream
-  is the same URL with the first label `trustant.` replaced by `vite.`.
-- **start** (default): read the local token (or generate it; `--token`
-  overrides), **bind `127.0.0.1:<port>` first** (default port **8912**; 8911
-  is `util/proxy.sh`'s nginx), then save the token, `PUT <base>/api/v1/token`
-  (bearer = the same token), and only on success configure the agents against
-  **`http://127.0.0.1:<port>/mcp`**. A busy port therefore fails before the
-  token or any agent config changes.
-  - **Port in use**: if the holder is a previous `mcp.py` proxy — the pid in
-    `mcp.pid` in the support dir (`{"pid","port"}`, written after the bind,
-    removed on exit by its owner) when its command line says `mcp.py`, else the
-    listener reported by `lsof` when its command line says `mcp.py` — it is
-    sent `SIGTERM` and the bind is retried for up to 20 s (`✓ replaced the
-    running proxy (pid N)`). Any other holder: `✗ 127.0.0.1:<port> is already
-    in use by pid N (<cmd>); stop it or use --port` (the command line cut to
-    100 characters). VS Code's extension host (`Code Helper`, `Code.exe`, …)
-    holding the port means a remote window forwards it: the error says to stop
-    that forward in the Ports view; VS Code is never killed. A zombie counts as exited.
-    On Windows the command line is only the image name, so a `python` holder
-    recorded in `mcp.pid` is taken as the proxy.
-  - Then serve that port until **Enter** (when stdin is a terminal),
-    **Ctrl-C** or **`SIGTERM`** (`stop`, or a newer `start` taking over). All
-    three stop the proxy **and remove the targets this run configured** (as
-    `remove` would; `--no-configure` removes nothing), remove `mcp.pid`, and
-    print `✓ proxy stopped`. Further Ctrl-C/`SIGTERM` are ignored during the
-    cleanup so it is never left half done; a configure that failed midway is
-    cleaned up the same way. A taking-over `start` waits up to 20 s for the old
-    proxy to finish its cleanup before it binds and configures, so the two never
-    race on the same config files.
-  - **`/mcp`** (and `/mcp/...`) → `<base>/mcp`, with any client
-    `Authorization` replaced by `Bearer <token>`. Responses are streamed
-    unbuffered (server-sent events); `Mcp-Session-Id` passes through.
-  - **every other path** → decided per request from `GET /api/v1/current`
-    (cached 1 s): app active → the Vite host; no app active → the Trustant host,
-    with `/` mapped to `/applist.html`, so the app list (list, create, launch
-    apps) shows on the same origin. While an app is active the Trustant UI is
-    reached at its own URL.
-  - Upstream `Host` is the target FQDN (`middleware.go` routes on the first
-    label). `Origin`/`Referer` of the proxy are rewritten to the upstream (CSRF
-    origin check), absolute `Location` headers pointing at either upstream back
-    to the proxy, `Domain=` is dropped from `Set-Cookie`, and HTML responses get
-    `Cache-Control: no-store` so a reload after launch/stop switches target.
-  - `Connection: Upgrade` requests (Vite HMR, `/api/terminal`) are relayed as a
-    raw byte tunnel.
-  - It listens on `127.0.0.1` only and answers 403 to any `Host` other than
-    `127.0.0.1:<port>` / `localhost:<port>` (DNS-rebinding guard: the token is
-    injected with no other check).
-- **refresh**: generate a new token, PUT it with the old one as bearer, save
-  it. The agents need no change; rerun `start`, which replaces the running
-  proxy. **stop**: `SIGTERM` the running proxy (found as above); no proxy is
-  not an error.
-- **remove**: drop the `trustant` entry from the selected targets (the token
-  file is kept). **show**: Trustant URL, local MCP URL, token file, local and
-  server fingerprints, the proxy (running with its pid, or not running), and
-  per-agent configured / not configured (`.mcp.json` only when one exists in
-  the current directory).
-- Agents (idempotent — an existing `trustant` entry is replaced), all pointing
-  at the local proxy and holding **no token**:
-  - **Claude Code**: `claude mcp remove --scope user trustant`, then
-    `claude mcp add --scope user --transport http trustant
-    http://127.0.0.1:8912/mcp`.
-  - **Claude Desktop** (`~/Library/Application Support/Claude/` on macOS,
-    `%APPDATA%\Claude\` on Windows, `~/.config/Claude/` on Linux):
-    `mcpServers.trustant = {command: "npx", args: ["-y", "mcp-remote",
-    "http://127.0.0.1:8912/mcp", "--allow-http"]}` — Desktop's file only
-    launches local commands. The file is backed up to `.bak`, other keys are
-    kept; restart Desktop.
-  - **Codex** (`${CODEX_HOME:-~/.codex}/config.toml`): the marked block and any
-    other `[mcp_servers.trustant]` table are removed, then a block is appended
-    between `# >>> trustant mcp >>>` / `# <<< trustant mcp <<<`:
-    `[mcp_servers.trustant]`, `url = "http://127.0.0.1:8912/mcp"`.
-  - **`.mcp.json`** (`-m`, project scope, **in the current directory**):
-    `mcpServers.trustant = {type: "http", url: "http://127.0.0.1:8912/mcp"}`;
-    other servers and keys kept, an existing file backed up to `.bak`. Removal
-    pops the entry and deletes the file when nothing else is left in it.
-- Tests: `python3 -m unittest util/mcp_test.py` (routing, Host guard,
-  Location/Origin rewrite, Codex block, end-to-end through fake upstreams incl.
-  streaming and a WebSocket tunnel, port takeover from a previous proxy,
-  `stop`, a foreign port holder changing nothing, target flags, `.mcp.json`
-  add/remove, and `SIGTERM` removing the configuration). `main/mcp_script_test.go` guards the
-  source: loopback-only, Host guard, port 8912, bind before saving the token, PUT before configuring, no
-  token in any agent config (incl. `.mcp.json`) or `.env`, replace-not-duplicate,
-  the `--dotmcp`/`--all` flags and the cleanup on exit.
+- No registration flag: MCP server on stdin/stdout. stdout carries the protocol
+  only; logs go to stderr. Started from a terminal it prints the usage (exit 2).
+- **`--port`**: Trustant port, default **80** (production); development is
+  **8910**.
+
+### Finding Trustant
+
+- Support dir: `~/Library/Application Support/Trustant` (macOS),
+  `%APPDATA%\Trustant` (Windows), `${XDG_CONFIG_HOME:-~/.config}/trustant`
+  (Linux/WSL). `current.ip` is re-read on every connection. Windows only: when
+  it is missing, `127.0.0.1` (WSL localhost forwarding; `start.ps1` writes it
+  inside WSL).
+- Host names are always `trustant.miniops.me` and `vite.miniops.me` (`:port`
+  omitted for 80). They are never resolved: `trumcp` dials
+  `<current.ip>:<port>` and sends them as `Host`. URLs returned by the server
+  (`ui_location`, `split.html`) use the same names, so a browser needs the port
+  forwarded to localhost (Lima does, while Trustant listens).
+- Distinct errors, each saying what to do: `current.ip` missing / not an IP, VM
+  unreachable, nothing on the port (suggests the other port), answering but not
+  the Trustant MCP API (not deployed, starting or too old), token refused.
+
+### Token
+
+`token.mcp` in the support dir is created with an exclusive link, so agents
+starting together agree on one; a malformed file is an error, never replaced.
+Before forwarding, `GET /api/v1/token` is compared and the token is **PUT only
+when the fingerprint differs**, because a PUT closes every MCP session. A 401
+re-syncs and retries once. With local login on, a refused PUT asks to copy the
+file to `$WORKSPACE_DIR/token.mcp`. No token in agent configs, argv or logs.
+
+### Bridge
+
+- `initialize` is always answered: one connection attempt (5 s), then offline.
+  It retries every 10 s; a new VM IP reconnects.
+- Tools, resources, resource templates and prompts are mirrored and refreshed on
+  `list_changed`; calls, results, protocol errors, cancellation and progress
+  pass through.
+- The last tool list is kept in `mcp-tools-client.json` (support dir, `0600`,
+  metadata only) and served offline; those calls return `isError` with the
+  error above. Resources and prompts appear once connected.
+- A request is repeated only when the server reports the session missing (so it
+  was not processed). A connection lost midway says it may or may not have
+  completed.
+- Local tool **`trustant_status`**: availability and error, VM address, URL,
+  current app, `proxy_url`. The instructions also carry the proxy URL.
+
+### Browser proxy
+
+- `127.0.0.1` on a free port per process, for as long as the agent session
+  (ends on stdin EOF, SIGINT, SIGTERM). 502 with the error above while Trustant
+  is not available.
+- Routed per request from `GET /api/v1/current` (cached 1 s): app active → Vite;
+  otherwise → Trustant, with `/` mapped to `/applist.html`.
+- Upstream `Host`; `Origin`/`Referer`/`Location` rewritten; `Set-Cookie`
+  `Domain` dropped; HTML `no-store`; unbuffered; `Upgrade` tunnelled (Vite HMR).
+- 403 for any `Host` but `127.0.0.1:<port>`/`localhost:<port>` (DNS rebinding),
+  and for `/mcp`. No credentials are injected.
+
+### Registration
+
+Needs no running VM; stores the absolute path of the executable (refused for a
+`go run` binary) plus `--port N` when not 80. Replaces any existing `trustant`
+entry, `--clean` removes it from all agents or only those given.
+
+- **Claude Code**: `claude mcp remove`/`add --scope user trustant -- <path>`.
+  No `claude` on PATH: error with `-c`, warning otherwise.
+- **Claude Desktop**: `mcpServers.trustant = {command, args}`; other keys kept,
+  `.bak` backup, invalid JSON left untouched. Restart Desktop.
+- **Codex**: marked block in `${CODEX_HOME:-~/.codex}/config.toml`, `.bak` backup.
+
+The binary will ship in the Trustant bundle (packaging is not in this repo).
+
+### `util/mcptest.sh` (development)
+
+On the host, always `--port 8910`. No arguments: the MCP Inspector (pinned) on
+`go run . --port 8910`. `-c`, `-d`, `-x` (combinable): build
+`~/.local/bin/trumcp` and register it.
+
+Tests: `cd cmd/trumcp && go test -race ./...`.

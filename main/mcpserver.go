@@ -56,7 +56,7 @@ import (
 // ---------------------------------------------------------------------------
 
 // mcpTokenFileName is the server-side copy of the bearer token, in the
-// workspace root. util/mcp.py owns the value (it generates it on the client
+// workspace root. trumcp owns the value (it generates it on the client
 // and PUTs it to /api/v1/token); the server only stores it.
 const mcpTokenFileName = "token.mcp"
 
@@ -189,11 +189,11 @@ func requestBaseURL(r *http.Request) string {
 //     and the MCP URL (for the Configure page).
 //   - PUT {"token": "..."} replaces it and closes every MCP session.
 //
-// /api/v1/token is public in the auth middleware because util/mcp.py cannot
+// /api/v1/token is public in the auth middleware because trumcp cannot
 // hold a browser session. With local auth disabled (the default) it is as open
 // as every other trustant.<domain> API. With local auth enabled a PUT needs
 // either a UI session with a valid CSRF header, or the current token as bearer
-// (rotation by util/mcp.py refresh).
+// (trumcp sends it).
 func handleMCPToken(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -230,8 +230,8 @@ func handleMCPToken(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleMCPCurrent serves GET /api/v1/current for util/mcp.py, which routes
-// 127.0.0.1:8912 to the Vite app while one is active and to the app list
+// handleMCPCurrent serves GET /api/v1/current for trumcp, which routes
+// its browser proxy to the Vite app while one is active and to the app list
 // otherwise. Bearer-authenticated like /mcp (the proxy holds the token).
 // active means an app is current AND its dev server is listening.
 func handleMCPCurrent(w http.ResponseWriter, r *http.Request) {
@@ -241,7 +241,7 @@ func handleMCPCurrent(w http.ResponseWriter, r *http.Request) {
 	}
 	if !validMCPBearer(r) {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="trustant"`)
-		writeJSONStatus(w, http.StatusUnauthorized, map[string]any{"error": "missing or invalid bearer token (see util/mcp.py)"})
+		writeJSONStatus(w, http.StatusUnauthorized, map[string]any{"error": "missing or invalid bearer token (see trumcp)"})
 		return
 	}
 	app, _ := readCurrentApp()
@@ -314,7 +314,7 @@ func closeMCPSessions() {
 func handleMCP(w http.ResponseWriter, r *http.Request) {
 	if !validMCPBearer(r) {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="trustant"`)
-		writeJSONStatus(w, http.StatusUnauthorized, map[string]any{"error": "missing or invalid bearer token (see util/mcp.py)"})
+		writeJSONStatus(w, http.StatusUnauthorized, map[string]any{"error": "missing or invalid bearer token (see trumcp)"})
 		return
 	}
 	mcpBase.Store(requestBaseURL(r))

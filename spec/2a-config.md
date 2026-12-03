@@ -1102,8 +1102,7 @@ behavior while restyling.
 ## MCP Server card
 
 The Configure page shows an "MCP Server" card filled from `GET /api/v1/token`:
-the MCP URL, the token fingerprint, and the `python3 util/mcp.py --all` /
-`python3 util/mcp.py refresh` commands (the script configures the agents and
-runs the local proxy on `127.0.0.1:8912`). It never shows the token and has no
-regenerate button: the token is owned by `util/mcp.py`. See
+the MCP URL, the token fingerprint, and the `trumcp --all` / `trumcp --clean`
+commands. It never shows the token and has no regenerate button: the token is
+owned by `trumcp`. See
 [22-mcpserver.md](22-mcpserver.md).
