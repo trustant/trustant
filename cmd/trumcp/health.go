@@ -36,7 +36,6 @@ import (
 
 const (
 	trustantHost = "trustant.miniops.me"
-	viteHost     = "vite.miniops.me"
 	probeTimeout = 4 * time.Second
 )
 
@@ -70,8 +69,7 @@ func (v *vm) authority(host string) string {
 	return host + ":" + strconv.Itoa(v.port)
 }
 
-func (v *vm) base() string     { return "http://" + v.authority(trustantHost) }
-func (v *vm) viteBase() string { return "http://" + v.authority(viteHost) }
+func (v *vm) base() string { return "http://" + v.authority(trustantHost) }
 
 // unavailable is an error whose text tells the user what to do. reached is
 // false when the request certainly never got to Trustant.

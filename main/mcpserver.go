@@ -230,9 +230,8 @@ func handleMCPToken(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleMCPCurrent serves GET /api/v1/current for trumcp, which routes
-// its browser proxy to the Vite app while one is active and to the app list
-// otherwise. Bearer-authenticated like /mcp (the proxy holds the token).
+// handleMCPCurrent serves GET /api/v1/current for trumcp's trustant_status.
+// Bearer-authenticated like /mcp (trumcp holds the token).
 // active means an app is current AND its dev server is listening.
 func handleMCPCurrent(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
@@ -344,10 +343,11 @@ Workflow:
 2. app_launch to check it out into the workbench and start its dev server. Launch makes the app "current".
 3. Edit the current app with files_list / files_read / files_write / files_delete / files_search.
    The dev server reloads on save.
-4. Show the app. Call ui_location to see what the user is looking at (app list or an app, and its
-   route) and get the URLs. Open urls.split in your browser pane: the app on top, the ACP chat below,
-   without the Trustant frame (urls.split_app / urls.split_acp for one pane, urls.app / urls.acp for
-   the bare pages). After app_launch or files_write, reload it and check the result yourself.
+4. Show the app with app_show: it bundles the frontend into one page and displays it to the user as
+   an MCP App (full screen); the app's calls to its own /api go through Trustant. Call app_show again
+   after every change to the frontend (sources, package.json, dependencies) to show the new version.
+   With a browser pane you can also call ui_location to see what the user is looking at and open
+   urls.split (app on top, ACP chat below) or urls.app / urls.acp.
 5. Use the app's own MCP servers through the proxied tools named <server>__<tool>
    (openserverless__*, react__*, postgres__*, ...). They appear after a launch.
 6. app_save commits the work; app_push pushes it to GitHub; app_deploy / app_publish deploy it.
@@ -362,11 +362,12 @@ func newTrustantMCPServer() *mcp.Server {
 		version = "dev"
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "trustant", Title: "Trustant", Version: version},
-		&mcp.ServerOptions{Instructions: mcpInstructions})
+		&mcp.ServerOptions{Instructions: mcpInstructions, SubscribeHandler: mcpAppSubscribe, UnsubscribeHandler: mcpAppUnsubscribe})
 	registerMCPLifecycleTools(s)
 	registerMCPFileTools(s)
 	registerMCPResources(s)
 	registerMCPLocationTool(s)
+	registerMCPAppTools(s)
 	return s
 }
 
@@ -731,7 +732,7 @@ func registerMCPLifecycleTools(s *mcp.Server) {
 			if bad != nil {
 				return bad, nil, nil
 			}
-			status := map[string]any{"current": app, "urls": currentAppURLs(app), "mcp_servers": mcpProxies.statusSnapshot()}
+			status := map[string]any{"current": app, "urls": currentAppURLs(app), "mcp_servers": mcpProxies.statusSnapshot(), "bundle": bundleStatus(app)}
 			if r, err := callAPI(ctx, req, http.MethodGet, "/api/git/status/"+app, nil, false); err == nil {
 				status["git"] = r.Body
 			}
@@ -1073,7 +1074,7 @@ func registerMCPFileTools(s *mcp.Server) {
 			if err := os.WriteFile(target, []byte(content), mode); err != nil {
 				return mcpError("%s", err), nil, nil
 			}
-			return mcpText(fmt.Sprintf("wrote %s (%d bytes)", a.Path, len(content))), nil, nil
+			return mcpText(withAppReminder(fmt.Sprintf("wrote %s (%d bytes)", a.Path, len(content)), a.Path)), nil, nil
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "files_delete", Description: "Delete a file (or, with recursive, a folder) of the current app."},
@@ -1102,7 +1103,7 @@ func registerMCPFileTools(s *mcp.Server) {
 			if err != nil {
 				return mcpError("%s", err), nil, nil
 			}
-			return mcpText("deleted " + a.Path), nil, nil
+			return mcpText(withAppReminder("deleted "+a.Path, a.Path)), nil, nil
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "files_search", Description: "Search the current app's text files; returns path:line: text matches (max 200)."},

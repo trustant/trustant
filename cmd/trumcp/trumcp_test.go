@@ -50,11 +50,30 @@ type fake struct {
 	noAuto bool
 	mcps   atomic.Pointer[http.Handler]
 	ln     net.Listener
+	srv    atomic.Pointer[mcp.Server]
+	subs   chan string
 }
 
 func (f *fake) newMCP() {
-	s := mcp.NewServer(&mcp.Implementation{Name: "fake", Version: "1"}, &mcp.ServerOptions{Instructions: "fake instructions"})
 	schema := map[string]any{"type": "object"}
+	s := mcp.NewServer(&mcp.Implementation{Name: "fake", Version: "1"}, &mcp.ServerOptions{Instructions: "fake instructions",
+		SubscribeHandler: func(_ context.Context, r *mcp.SubscribeRequest) error {
+			select {
+			case f.subs <- r.Params.URI:
+			default:
+			}
+			return nil
+		},
+		UnsubscribeHandler: func(context.Context, *mcp.UnsubscribeRequest) error { return nil }})
+	f.srv.Store(s)
+	s.AddTool(&mcp.Tool{Name: "show", InputSchema: schema, Meta: mcp.Meta{"ui": map[string]any{"resourceUri": "ui://t/app.html"}}},
+		func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "shown"}}}, nil
+		})
+	s.AddResource(&mcp.Resource{URI: "ui://t/app.html", Name: "view", MIMEType: "text/html;profile=mcp-app"},
+		func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+			return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: "ui://t/app.html", MIMEType: "text/html;profile=mcp-app", Text: "<html>"}}}, nil
+		})
 	s.AddTool(&mcp.Tool{Name: "echo", InputSchema: schema}, func(ctx context.Context, r *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		f.calls.Add(1)
 		if tok := r.Params.GetProgressToken(); tok != nil {
@@ -84,16 +103,6 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	authed := r.Header.Get("Authorization") == "Bearer "+token
 	host, _, _ := strings.Cut(r.Host, ":")
 	switch {
-	case host == viteHost && r.Header.Get("Upgrade") != "":
-		c, rw, _ := w.(http.Hijacker).Hijack()
-		defer c.Close()
-		fmt.Fprint(c, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
-		line, _ := rw.ReadString('\n')
-		fmt.Fprint(c, "echo "+line)
-	case host == viteHost:
-		w.Header().Set("Content-Type", "text/html")
-		w.Header().Set("Set-Cookie", "a=b; Domain=miniops.me; Path=/")
-		fmt.Fprintf(w, "vite %s origin=%s auth=%s", r.URL.Path, r.Header.Get("Origin"), r.Header.Get("Authorization"))
 	case host != trustantHost:
 		http.Error(w, "bad host "+r.Host, 400)
 	case r.URL.Path == "/api/v1/token" && r.Method == "PUT":
@@ -145,7 +154,7 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func startFake(t *testing.T) (*fake, *vm) {
 	t.Helper()
-	f := &fake{token: strings.Repeat("s", 40)}
+	f := &fake{token: strings.Repeat("s", 40), subs: make(chan string, 4)}
 	f.newMCP()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -220,9 +229,6 @@ func TestArgs(t *testing.T) {
 		}
 	}
 	if got := newVM(80).base(); got != "http://trustant.miniops.me" {
-		t.Error(got)
-	}
-	if got := newVM(8910).viteBase(); got != "http://vite.miniops.me:8910" {
 		t.Error(got)
 	}
 }
@@ -305,7 +311,7 @@ func TestBridgeForwards(t *testing.T) {
 	s := agent(t, v, &mcp.ClientOptions{ProgressNotificationHandler: func(_ context.Context, r *mcp.ProgressNotificationClientRequest) {
 		progress <- fmt.Sprint(r.Params.ProgressToken, r.Params.Message)
 	}})
-	if in := s.InitializeResult().Instructions; !strings.Contains(in, "fake instructions") || !strings.Contains(in, "http://127.0.0.1:") {
+	if in := s.InitializeResult().Instructions; in != "fake instructions" {
 		t.Errorf("instructions %q", in)
 	}
 	p := &mcp.CallToolParams{Name: "echo", Arguments: map[string]any{"k": 1}}
@@ -424,86 +430,6 @@ func TestNoRetryWhenMaybeProcessed(t *testing.T) {
 	res, text := call(t, s, "echo")
 	if res == nil || !res.IsError || !strings.Contains(text, "may or may not") || hits.Load() != 1 {
 		t.Errorf("hits %d: %s", hits.Load(), text)
-	}
-}
-
-func TestProxy(t *testing.T) {
-	f, v := startFake(t)
-	p, err := newBrowserProxy(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(p.ln.Addr().String(), "127.0.0.1:") {
-		t.Fatal("must listen on loopback only")
-	}
-	srv := &http.Server{Handler: p}
-	go srv.Serve(p.ln)
-	defer srv.Close()
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	get := func(path, host string) (*http.Response, string) {
-		t.Helper()
-		req, _ := http.NewRequest("GET", p.url()+path, nil)
-		req.Host = host
-		req.Header.Set("Origin", p.url())
-		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		return resp, strings.TrimSpace(string(b))
-	}
-	if _, b := get("/", ""); b != "trustant /applist.html" {
-		t.Error(b)
-	}
-	if r, _ := get("/redirect", ""); r.Header.Get("Location") != p.url()+"/next" {
-		t.Error(r.Header.Get("Location"))
-	}
-	for _, path := range []string{"/mcp", "/mcp/x"} {
-		if r, _ := get(path, ""); r.StatusCode != 403 {
-			t.Errorf("%s: %d", path, r.StatusCode)
-		}
-	}
-	if r, _ := get("/", "evil.example:"+p.port); r.StatusCode != 403 {
-		t.Errorf("foreign host: %d", r.StatusCode)
-	}
-	f.mu.Lock()
-	f.active = true
-	f.mu.Unlock()
-	p.mu.Lock()
-	p.at = time.Time{}
-	p.mu.Unlock()
-	r, b := get("/x", "")
-	if b != "vite /x origin="+v.viteBase()+" auth=" {
-		t.Error(b)
-	}
-	if r.Header.Get("Cache-Control") != "no-store" || r.Header.Get("Set-Cookie") != "a=b; Path=/" {
-		t.Error(r.Header)
-	}
-	c, err := net.Dial("tcp", p.ln.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
-	c.SetDeadline(time.Now().Add(5 * time.Second))
-	fmt.Fprintf(c, "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:%s\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n", p.port)
-	buf := make([]byte, 4096)
-	n, _ := c.Read(buf)
-	if !strings.HasPrefix(string(buf[:n]), "HTTP/1.1 101") {
-		t.Fatalf("%s", buf[:n])
-	}
-	fmt.Fprint(c, "hi\n")
-	n, _ = c.Read(buf)
-	if string(buf[:n]) != "echo hi\n" {
-		t.Errorf("tunnel: %q", buf[:n])
-	}
-	os.Remove(filepath.Join(v.dir, "current.ip"))
-	v.http.CloseIdleConnections()
-	p.mu.Lock()
-	p.at = time.Time{}
-	p.mu.Unlock()
-	if r, b := get("/", ""); r.StatusCode != 502 || !strings.Contains(b, "never started") {
-		t.Errorf("%d %s", r.StatusCode, b)
 	}
 }
 
@@ -651,5 +577,53 @@ func TestModulesMatchMain(t *testing.T) {
 		if main[k] != v {
 			t.Errorf("%s: %s here, %q in main/go.mod", k, v, main[k])
 		}
+	}
+}
+
+func TestBridgeAppView(t *testing.T) {
+	f, v := startFake(t)
+	updated := make(chan string, 1)
+	s := agent(t, v, &mcp.ClientOptions{ResourceUpdatedHandler: func(_ context.Context, r *mcp.ResourceUpdatedNotificationRequest) {
+		updated <- r.Params.URI
+	}})
+	ctx := context.Background()
+	var meta any
+	for tool, err := range s.Tools(ctx, nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tool.Name == "show" {
+			meta = tool.Meta["ui"]
+		}
+	}
+	if m, _ := meta.(map[string]any); m["resourceUri"] != "ui://t/app.html" {
+		t.Fatalf("tool _meta not passed through: %v", meta)
+	}
+	res, err := s.ReadResource(ctx, &mcp.ReadResourceParams{URI: "ui://t/app.html"})
+	if err != nil || res.Contents[0].MIMEType != "text/html;profile=mcp-app" {
+		t.Fatalf("%v %+v", err, res)
+	}
+	if !s.InitializeResult().Capabilities.Resources.Subscribe {
+		t.Fatal("subscribe not advertised")
+	}
+	if err := s.Subscribe(ctx, &mcp.SubscribeParams{URI: "ui://t/app.html"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case u := <-f.subs:
+		if u != "ui://t/app.html" {
+			t.Fatal(u)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("not subscribed upstream")
+	}
+	f.srv.Load().ResourceUpdated(ctx, &mcp.ResourceUpdatedNotificationParams{URI: "ui://t/app.html"})
+	select {
+	case u := <-updated:
+		if u != "ui://t/app.html" {
+			t.Fatal(u)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("resources/updated not relayed")
 	}
 }

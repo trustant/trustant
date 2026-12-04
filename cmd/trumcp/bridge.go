@@ -54,8 +54,7 @@ var retryInterval = 10 * time.Second // test seam
 
 // bridge mirrors Trustant's MCP server on the stdio one.
 type bridge struct {
-	v     *vm
-	proxy *browserProxy
+	v *vm
 
 	autostarted bool // only maintain touches it
 
@@ -74,6 +73,9 @@ type bridge struct {
 	resources map[string]*mcp.Resource
 	templates map[string]*mcp.ResourceTemplate
 
+	subMu sync.Mutex
+	subs  map[string]bool // resources the client subscribed to
+
 	progressID atomic.Int64
 	progress   sync.Map // upstream token -> func(*mcp.ProgressNotificationParams)
 	refresh    chan struct{}
@@ -88,17 +90,8 @@ func serve(ctx context.Context, v *vm) error {
 func serveOn(ctx context.Context, v *vm, t mcp.Transport) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	proxy, err := newBrowserProxy(v)
-	if err != nil {
-		return err
-	}
-	hs := &http.Server{Handler: proxy, ReadHeaderTimeout: 30 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
-	go hs.Serve(proxy.ln)
-	defer hs.Close()
-	log.Printf("browser proxy on %s", proxy.url())
-
 	b := &bridge{
-		v: v, proxy: proxy, refresh: make(chan struct{}, 1),
+		v: v, refresh: make(chan struct{}, 1), subs: map[string]bool{},
 		tools: map[string]*mcp.Tool{}, prompts: map[string]*mcp.Prompt{},
 		resources: map[string]*mcp.Resource{}, templates: map[string]*mcp.ResourceTemplate{},
 	}
@@ -111,6 +104,7 @@ func serveOn(ctx context.Context, v *vm, t mcp.Transport) error {
 		_, err := b.session(ctx)
 		first <- err
 	}()
+	var err error
 	select {
 	case err = <-first:
 	case <-time.After(initialWait):
@@ -127,7 +121,7 @@ func serveOn(ctx context.Context, v *vm, t mcp.Transport) error {
 	if instr == "" {
 		instr = offlineInstructions
 	}
-	b.newServer(instr + "\n\n" + proxy.describe() + " " + statusTool + " reports it.")
+	b.newServer(instr)
 	b.mirrorTools(b.loadCache(), false)
 	if s := b.live(); s != nil {
 		b.mirror(ctx, s)
@@ -140,20 +134,21 @@ func (b *bridge) newServer(instructions string) {
 	caps := &mcp.ServerCapabilities{
 		Tools:     &mcp.ToolCapabilities{ListChanged: true},
 		Prompts:   &mcp.PromptCapabilities{ListChanged: true},
-		Resources: &mcp.ResourceCapabilities{ListChanged: true},
+		Resources: &mcp.ResourceCapabilities{ListChanged: true, Subscribe: true},
 	}
 	b.server = mcp.NewServer(&mcp.Implementation{Name: serverName, Title: "Trustant", Version: "1.0.0"},
-		&mcp.ServerOptions{Instructions: instructions, Capabilities: caps, Logger: quietLogger()})
+		&mcp.ServerOptions{Instructions: instructions, Capabilities: caps, Logger: quietLogger(),
+			SubscribeHandler: b.subscribe, UnsubscribeHandler: b.unsubscribe})
 	b.server.AddTool(&mcp.Tool{
 		Name:        statusTool,
-		Description: "Whether the Trustant VM is available (and what to do if not), the current app and whether one is being started, and the URL of the local browser proxy that shows the app or the app list.",
+		Description: "Whether the Trustant VM is available (and what to do if not), the current app and whether one is being started.",
 		InputSchema: map[string]any{"type": "object"},
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, b.status)
 }
 
 func (b *bridge) status(ctx context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	out := map[string]any{"url": b.v.base(), "proxy_url": b.proxy.url(), "available": true}
+	out := map[string]any{"url": b.v.base(), "available": true}
 	if ip, err := b.v.ip(); err == nil {
 		out["vm"] = ip + ":" + strconv.Itoa(b.v.port)
 	}
@@ -231,6 +226,7 @@ func (b *bridge) session(ctx context.Context) (*mcp.ClientSession, error) {
 		PromptListChangedHandler:    func(context.Context, *mcp.PromptListChangedRequest) { b.askRefresh() },
 		ResourceListChangedHandler:  func(context.Context, *mcp.ResourceListChangedRequest) { b.askRefresh() },
 		ProgressNotificationHandler: b.onProgress,
+		ResourceUpdatedHandler:      b.onResourceUpdated,
 	})
 	// The timeout bounds the handshake only: the session must outlive it.
 	cctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
@@ -253,6 +249,7 @@ func (b *bridge) session(ctx context.Context) (*mcp.ClientSession, error) {
 		b.instr = r.Instructions
 	}
 	b.mu.Unlock()
+	go b.resubscribe(s)
 	go func() {
 		s.Wait()
 		cancel()
@@ -260,6 +257,53 @@ func (b *bridge) session(ctx context.Context) (*mcp.ClientSession, error) {
 	}()
 	b.askRefresh()
 	return s, nil
+}
+
+// --- Resource subscriptions (the app view's resources/updated) -----------------
+
+func (b *bridge) subscribe(ctx context.Context, req *mcp.SubscribeRequest) error {
+	b.subMu.Lock()
+	b.subs[req.Params.URI] = true
+	b.subMu.Unlock()
+	if s := b.live(); s != nil {
+		if err := s.Subscribe(ctx, &mcp.SubscribeParams{URI: req.Params.URI}); err != nil {
+			log.Printf("subscribing to %s: %v", req.Params.URI, err)
+		}
+	}
+	return nil
+}
+
+func (b *bridge) unsubscribe(ctx context.Context, req *mcp.UnsubscribeRequest) error {
+	b.subMu.Lock()
+	delete(b.subs, req.Params.URI)
+	b.subMu.Unlock()
+	if s := b.live(); s != nil {
+		s.Unsubscribe(ctx, &mcp.UnsubscribeParams{URI: req.Params.URI})
+	}
+	return nil
+}
+
+// resubscribe renews the client's subscriptions on a new upstream session.
+func (b *bridge) resubscribe(s *mcp.ClientSession) {
+	b.subMu.Lock()
+	uris := make([]string, 0, len(b.subs))
+	for u := range b.subs {
+		uris = append(uris, u)
+	}
+	b.subMu.Unlock()
+	for _, u := range uris {
+		ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+		if err := s.Subscribe(ctx, &mcp.SubscribeParams{URI: u}); err != nil {
+			log.Printf("subscribing to %s: %v", u, err)
+		}
+		cancel()
+	}
+}
+
+func (b *bridge) onResourceUpdated(ctx context.Context, req *mcp.ResourceUpdatedNotificationRequest) {
+	if srv := b.server; srv != nil && req.Params != nil {
+		srv.ResourceUpdated(ctx, &mcp.ResourceUpdatedNotificationParams{URI: req.Params.URI})
+	}
 }
 
 func (b *bridge) askRefresh() {

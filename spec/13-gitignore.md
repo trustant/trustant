@@ -35,6 +35,7 @@ CLAUDE.md.removed
 .claude
 .claude.removed
 .openserverless-contract.md
+.trustant/
 # >>> end trustant managed <<<
 ```
 

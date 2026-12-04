@@ -61,7 +61,7 @@ valid CSRF header, or `Authorization: Bearer <current token>` (that is how
 Bearer-authenticated like `/mcp` (401 otherwise). Returns
 `{"app": "<current app or \"\">", "active": <bool>}`; `active` is true when an
 app is current (`WorkbenchDir/current`) **and** its Vite dev server (`:5173`)
-is listening. Used by `trumcp` to route its browser proxy.
+is listening. Used by `trumcp`'s `trustant_status`.
 
 ### `/api/v1/autostart`
 
@@ -85,9 +85,9 @@ and never replaced by another app.
 
 The `initialize` result carries `instructions`: what Trustant is, the
 workflow (apps_list → app_create → app_launch → files_* → app_save →
-app_push/app_deploy/app_publish), that the agent calls `ui_location` and opens
-`urls.split` (app on top, ACP below) in its browser pane and reloads it after
-changes, and which resources to read first.
+app_push/app_deploy/app_publish), that the agent shows the app with `app_show`
+and calls it again after every frontend change (with a browser pane it may also
+use `ui_location` and `urls.split`), and which resources to read first.
 
 ## Tools
 
@@ -109,7 +109,8 @@ licensed:` pass through verbatim).
 | `app_create` `{name, repo, templates?, source?}` | new app from GitHub `owner/repo` (`source: "lovable"` converts a Lovable repo) | `POST /api/repo` |
 | `app_launch` `{name}` | launch; app becomes current; returns result, output, URLs | `GET /api/launch/<name>` (SSE) |
 | `app_stop` | stop the running app | `DELETE /api/launch` |
-| `app_status` | current app, git status, URLs, proxied server status | `GET /api/git/status/<name>` |
+| `app_status` | current app, git status, URLs, proxied server status, `bundle {version, stale, error?}` | `GET /api/git/status/<name>` |
+| `app_show` | bundle the frontend into one page and show it as an MCP App (below) | `vite build` in the workbench |
 | `app_view` | URLs + HTTP status and `<title>` of the dev server home page | probes `127.0.0.1:5173` |
 | `app_logs` `{lines?}` | tail (default 200, max 2000) of `ops-ide-devel.log` | `opsDevelLogPath` |
 | `app_save` `{message?, name?}` | commit the workbench | `POST /api/git/save` |
@@ -119,11 +120,109 @@ licensed:` pass through verbatim).
 
 `name` defaults to the current app where optional.
 
-**Seeing the app.** The server takes no screenshots and adds no browser
+**Seeing the app.** `app_show` displays the frontend inside the agent as an
+MCP App (next section). The server takes no screenshots and adds no browser
 runtime (setup.sh forbids browser runtimes). `ui_location`, `app_view`,
-`app_status` and `app_launch` return `urls` (below); the agent opens them in its
-own browser pane (e.g. the Claude desktop app's side browser) to look at or
-screenshot the app, and reloads after `app_launch` / `files_write`.
+`app_status` and `app_launch` also return `urls` (below) for an agent with its
+own browser pane.
+
+## The frontend as an MCP App: `app_show`
+
+Agents cannot open URLs of the VM, so the app is shown inside the agent with the
+MCP Apps extension (`io.modelcontextprotocol/ui`, `@modelcontextprotocol/ext-apps`
+protocol `2026-01-26`): a tool whose `_meta.ui.resourceUri` names a `ui://`
+HTML resource that the host renders in a sandboxed iframe and talks to with
+JSON-RPC over `postMessage`. Code: `main/mcpapp.go`, `main/mcpapp-shim.js`,
+`main/mcpapp-vite.config.mjs` (both embedded).
+
+| Tool / resource | Visibility | Does |
+|---|---|---|
+| `app_show` | model | `_meta.ui.resourceUri` (and the legacy `ui/resourceUri`) = `ui://trustant/app.html`; builds when stale; returns `{app, version, bytes, build_time, warnings?}` or the build error (`isError`) |
+| `ui://trustant/app.html` | — | `text/html;profile=mcp-app`; the current bundle (built if stale), or a placeholder page when there is no app or the build failed |
+| `app_version` | app | `{app, version, stale, error?}`; starts a background rebuild when stale |
+| `app_bundle` | app | the bundled page as text (live reload) |
+| `app_fetch` `{method?, path, headers?, body?}` | app | one HTTP request to the dev server (below) |
+
+`visibility: ["app"]` (`_meta.ui.visibility`) keeps the last three for the view.
+
+**Bundling into one file.**
+1. `app_show` (or a stale resource read) writes `.trustant/vite.mcpapp.config.mjs`
+   and runs `node_modules/.bin/vite build --config <it> --mode development` in
+   the workbench (5 min limit, one build at a time). The config loads the app's
+   own `vite.config.*` (`loadConfigFromFile`) and merges: `base: "./"`, `outDir:
+   .trustant/mcpapp/dist`, `assetsInlineLimit` 1 GiB (imported images and fonts
+   become `data:` URIs), `cssCodeSplit: false`, `modulePreload: false`,
+   `copyPublicDir: false`, one chunk (`inlineDynamicImports`, `manualChunks`
+   removed). The app's config and `package.json` are untouched; no npm package
+   is added.
+2. Go inlines `index.html`'s local `<script src>` (as `<script type="module">`,
+   `</script` escaped) and `<link rel="stylesheet">` (as `<style>`), drops
+   `modulepreload` links, and warns about any other file left in `dist`.
+3. Quoted `"/x"`, `'./x'`, `` `/x` `` and `url(/x)` references to files of
+   `public/` (Vite copies those verbatim, so they are never inlined) become
+   `data:` URIs: 2 MiB per file, 10 MiB in all, otherwise a warning.
+4. The **version** is the SHA-256 (16 hex) of that page; the shim, carrying the
+   version, goes first in `<head>`. The result is `.trustant/mcpapp/app.html`
+   (`.trustant/` is in the managed `.gitignore` block). A failed build keeps
+   the last good bundle and reports the error with it; an unchanged tree is not
+   rebuilt just to fail again.
+
+**Staleness.** The bundle is stale when anything under the app is newer than
+the newest source time the build saw, skipping `.git`, `.trustant`, `dist`,
+`.acp-data`, every `node_modules` and the app root's own mtime (it moves when
+`.trustant/` is created). The root `node_modules` is checked shallowly:
+`node_modules/.package-lock.json` (npm rewrites it on every install) and the
+top-level entries (not the dot ones: `.vite` is written by the dev server).
+
+**Telling the client.**
+- After a build with a new version the server sends `notifications/resources/updated`
+  for `ui://trustant/app.html` to subscribed sessions (`resources/subscribe` is
+  supported; other URIs are accepted and never notified). A subscription starts
+  a watcher that, while any MCP session is open, checks every 2 s and rebuilds
+  a shown bundle once its sources have been quiet for 1 s.
+- Every `app_show` returns a new tool result, so the host renders a fresh view.
+- The instructions and the `app_show` description tell the agent to call it
+  after every frontend change; `files_write`/`files_delete` results end with
+  `Frontend changed: call app_show to update the view.` unless the path is under
+  `dist`, `.trustant`, `.git`, `.acp-data` or `packages` (functions).
+  `package.json`, lockfiles and `node_modules` count.
+
+**The shim** (classic script, first in `<head>`, inert outside an iframe):
+- Sends `ui/initialize` (`appCapabilities.availableDisplayModes: [inline,
+  fullscreen]`), then `ui/notifications/initialized`, then
+  `ui/request-display-mode {mode: "fullscreen"}` (a host that refuses keeps it
+  inline). Answers host requests (`ping`, `ui/resource-teardown`) with `{}`,
+  reports `ui/notifications/size-changed` every 500 ms when the size changes.
+- Hosts sandbox the view without `allow-same-origin`, so `location.origin` is
+  `"null"` and `location.href` `about:srcdoc`, an invalid URL base on which
+  React Router throws. With a `null` origin `URL` (and `URL.canParse`/`parse`) is
+  wrapped to use `http://app.invalid/` instead of an `about:` or `null` base.
+  Hash routers work; a `BrowserRouter` sees the path `srcdoc`.
+- **`fetch`** to a relative or same-origin URL becomes `tools/call app_fetch`
+  (method, path+query, headers, body as base64; `Request` objects, strings,
+  `FormData`, `Blob`, `URLSearchParams` bodies); the result becomes a `Response`
+  (status, statusText, headers, body). Other URLs use the real `fetch`. Errors
+  reject with `TypeError` like `fetch`. `XMLHttpRequest`, WebSockets and
+  `EventSource` are not routed.
+- **Live reload**: every 2 s `app_version`; on a new version `app_bundle` and
+  `document.open/write/close`. The window survives, but `document.open` erases
+  its listeners, so the new page's shim re-attaches the message listener and
+  the timers (`__trustant.attach`). If that fails it shows a bar "The app
+  changed: ask the agent to run app_show".
+
+**`app_fetch`.** `path` must start with a single `/`; the request goes to
+`devServerAddr` (`127.0.0.1:5173`) with `Host: vite.<domain>`, so Vite serves it
+and proxies `/api/my` to OpenServerless exactly as in the browser. Hop-by-hop
+headers, `Host`, `Content-Length` and `Accept-Encoding` are dropped (the
+transport decompresses); 60 s limit; responses over 8 MiB are an error. Result
+`{status, statusText, headers (lower-case, joined with ", "), body (base64)}` as
+text and `structuredContent`. No app running → an error naming `app_launch`.
+
+Verified: unit tests, a real `vite build` of `trureact` (one 3.2 MB file, its
+`public/` images inlined), and the shim in headless Chrome inside a fake host
+with an `allow-scripts`-only sandbox (handshake, full screen, a POST through
+`app_fetch`, live reload followed by another fetch). Not yet verified in Claude
+itself.
 
 ## Where the user is: `ui_location`
 
@@ -317,19 +416,11 @@ file to `$WORKSPACE_DIR/token.mcp`. No token in agent configs, argv or logs.
   reconnects: an `app_stop` lasts until the next agent start. A server without
   it is tolerated. It never delays `initialize`.
 - Local tool **`trustant_status`**: availability and error, VM address, URL,
-  current app, `autostart`, `proxy_url`. The instructions also carry the proxy URL.
-
-### Browser proxy
-
-- `127.0.0.1` on a free port per process, for as long as the agent session
-  (ends on stdin EOF, SIGINT, SIGTERM). 502 with the error above while Trustant
-  is not available.
-- Routed per request from `GET /api/v1/current` (cached 1 s): app active → Vite;
-  otherwise → Trustant, with `/` mapped to `/applist.html`.
-- Upstream `Host`; `Origin`/`Referer`/`Location` rewritten; `Set-Cookie`
-  `Domain` dropped; HTML `no-store`; unbuffered; `Upgrade` tunnelled (Vite HMR).
-- 403 for any `Host` but `127.0.0.1:<port>`/`localhost:<port>` (DNS rebinding),
-  and for `/mcp`. No credentials are injected.
+  current app (`GET /api/v1/current`), `autostart`.
+- **Subscriptions**: `resources/subscribe` is advertised; the URIs the client
+  subscribes to are subscribed upstream (again on every new upstream session)
+  and `notifications/resources/updated` is relayed. Tool `_meta` (MCP App
+  `ui.resourceUri`, `visibility`) and resource MIME types pass through unchanged.
 
 ### Registration
 

@@ -15,7 +15,7 @@
 
 // trumcp is the Trustant MCP server agents launch over stdio
 // (spec/22-mcpserver.md). It forwards to the /mcp endpoint of the Trustant VM,
-// owns the bearer token, and serves a loopback browser proxy. stdout carries
+// and owns the bearer token. stdout carries
 // the MCP protocol only; everything else goes to stderr.
 package main
 
