@@ -446,7 +446,9 @@ Just before the final step (VM, existing-VM and native paths alike, also with
 `-n`/`-v`), `start.sh` runs `ensure_mcp`: it builds `trumcp` **in the VM**
 (`util/trumcp-build.sh`, so the host needs no Go), installs it as
 `~/.local/bin/trumcp`, registers it in Claude Code, Claude Desktop and Codex when
-found on the host, and says which agents got it and that they must be restarted.
+found on the host, and prints a report: each agent registered (with the config
+file it wrote), failed or not found, that they must be restarted, and that
+`./start.sh -c` removes it.
 `start.ps1` does the same for the Windows agents (`Register-Mcp`, built in the WSL
 distro) and runs `start.sh` with `TRUSTANT_SKIP_MCP=1`. Failures are warnings
 (see [22-mcpserver.md](22-mcpserver.md)).
