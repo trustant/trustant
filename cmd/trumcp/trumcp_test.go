@@ -627,3 +627,45 @@ func TestBridgeAppView(t *testing.T) {
 		}
 	}
 }
+
+func TestDesktopConfigsWindows(t *testing.T) {
+	root := t.TempDir()
+	appData, local := filepath.Join(root, "Roaming"), filepath.Join(root, "Local")
+	name := "claude_desktop_config.json"
+	// Nothing installed: the classic location.
+	if got := desktopConfigsFor("windows", root, appData, local, ""); len(got) != 1 || got[0] != filepath.Join(appData, "Claude", name) {
+		t.Errorf("none: %v", got)
+	}
+	// MSIX only: its virtualized AppData, not %APPDATA%.
+	msix := filepath.Join(local, "Packages", "Claude_abc123", "LocalCache", "Roaming", "Claude")
+	os.MkdirAll(msix, 0755)
+	if got := desktopConfigsFor("windows", root, appData, local, ""); len(got) != 1 || got[0] != filepath.Join(msix, name) {
+		t.Errorf("msix: %v", got)
+	}
+	// Both: both.
+	os.MkdirAll(filepath.Join(appData, "Claude"), 0755)
+	if got := desktopConfigsFor("windows", root, appData, local, ""); len(got) != 2 {
+		t.Errorf("both: %v", got)
+	}
+	if got := desktopConfigsFor("darwin", "/h", "", "", ""); len(got) != 1 || got[0] != "/h/Library/Application Support/Claude/"+name {
+		t.Errorf("darwin: %v", got)
+	}
+}
+
+func TestClaudeBinFallback(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix layout")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", t.TempDir())
+	if _, err := claudeBin(); err == nil {
+		t.Error("no claude anywhere must fail")
+	}
+	bin := filepath.Join(home, ".local", "bin", "claude")
+	os.MkdirAll(filepath.Dir(bin), 0755)
+	os.WriteFile(bin, []byte("#!/bin/sh\n"), 0755)
+	if got, err := claudeBin(); err != nil || got != bin {
+		t.Errorf("fallback: %q %v", got, err)
+	}
+}

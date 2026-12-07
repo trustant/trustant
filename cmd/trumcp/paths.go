@@ -16,7 +16,9 @@
 package main
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -41,15 +43,60 @@ func supportDirFor(goos, home, appData, xdg string) string {
 	return filepath.Join(configHome(home, xdg), "trustant")
 }
 
-func desktopConfig() string {
+func desktopConfig() string { return desktopConfigs()[0] }
+
+// desktopConfigs lists every Claude Desktop config to register in.
+func desktopConfigs() []string {
 	home, _ := os.UserHomeDir()
-	switch runtime.GOOS {
+	return desktopConfigsFor(runtime.GOOS, home, os.Getenv("APPDATA"), os.Getenv("LOCALAPPDATA"), os.Getenv("XDG_CONFIG_HOME"))
+}
+
+// desktopConfigsFor: on Windows the MSIX (Store / current installer) Claude
+// Desktop reads its config from the package's virtualized AppData,
+// %LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude, and never sees
+// %APPDATA%\Claude. Every MSIX one found is returned, plus the classic
+// %APPDATA%\Claude when it exists; with neither, %APPDATA%\Claude (issue #279).
+func desktopConfigsFor(goos, home, appData, localAppData, xdg string) []string {
+	const name = "claude_desktop_config.json"
+	switch goos {
 	case "darwin":
-		return filepath.Join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json")
+		return []string{filepath.Join(home, "Library", "Application Support", "Claude", name)}
 	case "windows":
-		return filepath.Join(os.Getenv("APPDATA"), "Claude", "claude_desktop_config.json")
+		classic := filepath.Join(appData, "Claude")
+		var out []string
+		if localAppData != "" {
+			pkgs, _ := filepath.Glob(filepath.Join(localAppData, "Packages", "Claude_*"))
+			for _, p := range pkgs {
+				dir := filepath.Join(p, "LocalCache", "Roaming", "Claude")
+				if st, err := os.Stat(dir); err == nil && st.IsDir() {
+					out = append(out, filepath.Join(dir, name))
+				}
+			}
+		}
+		if st, err := os.Stat(classic); (err == nil && st.IsDir()) || len(out) == 0 {
+			out = append(out, filepath.Join(classic, name))
+		}
+		return out
 	}
-	return filepath.Join(configHome(home, os.Getenv("XDG_CONFIG_HOME")), "Claude", "claude_desktop_config.json")
+	return []string{filepath.Join(configHome(home, xdg), "Claude", name)}
+}
+
+// claudeBin finds the Claude Code CLI: on PATH, else where the native
+// installer puts it (~/.local/bin), which is often not on PATH on Windows.
+func claudeBin() (string, error) {
+	if p, err := exec.LookPath("claude"); err == nil {
+		return p, nil
+	}
+	home, _ := os.UserHomeDir()
+	name := "claude"
+	if runtime.GOOS == "windows" {
+		name = "claude.exe"
+	}
+	p := filepath.Join(home, ".local", "bin", name)
+	if st, err := os.Stat(p); err == nil && !st.IsDir() {
+		return p, nil
+	}
+	return "", errors.New("the claude command is not on PATH nor in ~/.local/bin")
 }
 
 func codexConfig() string {

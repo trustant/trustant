@@ -43,15 +43,16 @@ The agents launch it over stdio on the host. It is pure Go (darwin, linux, windo
 - **Init.** It sends `POST /api/v1/init` once per process, on the first successful connection (§3). It never delays `initialize`.
 - **`trustant_status`**: a local tool reporting availability, the error if any, the VM address, the URL and the init state.
 - **Registration** works without a running VM. It stores the absolute path of the binary, plus `--port` when it is not 80.
-  - Claude Code: `claude mcp add --scope user`.
-  - Claude Desktop: `mcpServers.trustant` in its config, with a `.bak` backup; invalid JSON is left untouched.
+  - Claude Code: `claude mcp add --scope user`, with `claude` from PATH or else `~/.local/bin/claude[.exe]` (the native installer's location, often not on PATH on Windows).
+  - Claude Desktop: `mcpServers.trustant` in its config, with a `.bak` backup; invalid JSON is left untouched. On Windows the MSIX app (Store / current installer) reads `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude\claude_desktop_config.json` and never `%APPDATA%\Claude`: every such existing dir gets the entry, plus `%APPDATA%\Claude` when it exists; with neither, `%APPDATA%\Claude` (#279).
+  - Each line it prints names the config file (or the `claude` binary) it changed.
   - Codex: a marked block in `config.toml`, with a `.bak` backup.
   - `--clean` removes the entry.
 - **Installed by `start.sh` / `start.ps1`** (issue #277; there is no `mcp.sh`). Just before the final step (`run.sh`, VS Code, or none with `-n`), on every start:
-  - **Detect** the agents on the host, where they run: Claude Code (`claude` on PATH), Claude Desktop (macOS `/Applications/Claude.app` or `~/Library/Application Support/Claude`; Linux `$XDG_CONFIG_HOME/Claude`; Windows `%APPDATA%\Claude` or `%LOCALAPPDATA%\AnthropicClaude`), Codex (`codex` on PATH or `$CODEX_HOME`/`~/.codex`). None found: a warning, nothing registered.
+  - **Detect** the agents on the host, where they run: Claude Code (`claude` on PATH or `~/.local/bin/claude[.exe]`), Claude Desktop (macOS `/Applications/Claude.app` or `~/Library/Application Support/Claude`; Linux `$XDG_CONFIG_HOME/Claude`; Windows `%APPDATA%\Claude`, `%LOCALAPPDATA%\AnthropicClaude` or the MSIX `%LOCALAPPDATA%\Packages\Claude_*`; an MSIX package never started yet gets a warning to start it once), Codex (`codex` on PATH or `$CODEX_HOME`/`~/.codex`). None found: a warning, nothing registered.
   - **Build in the VM, never with a host Go.** `util/trumcp-build.sh GOOS GOARCH` runs inside the Lima VM (`GOOS=darwin`) or the WSL distro (`GOOS=windows`), loads the toolchain `setup.sh` installed, and writes `dist/trumcp-<goos>-<goarch>[.exe]` on the shared mount (`CGO_ENABLED=0`). Native Linux has no VM and runs it directly. The host copies it to `~/.local/bin/trumcp` (Windows: `%USERPROFILE%\.local\bin\trumcp.exe`).
   - **Register** each detected agent with `trumcp -c|-d|-x --port 8910` (the dev server). No reachability check: registration works without a running server.
-  - **Notify**: `MCP server "trustant" registered in: <agents>`, then `restart <agents> to see it`, and how to remove it.
+  - **Report**, right before the final step (where run.sh prints how to connect): a `=== MCP server "trustant" ===` block with the binary and port, one line per agent (registered, naming the config file or `claude` binary; failed; or `not found, skipped`), `registered in: <agents>`, `restart <agents> to see it`, and `to remove it from every agent: ./start.sh -c` (`.\start.ps1 -c`).
   - **Remove**: `./start.sh -c` (`.\start.ps1 -c`) runs `trumcp --clean` (all agents) and deletes the binary.
   - Every failure is a warning; start goes on.
   - On Windows `start.ps1` runs `start.sh` with `TRUSTANT_SKIP_MCP=1` (the WSL agents are not the user's) and registers the Windows agents itself. trumcp there reaches the dev server on `127.0.0.1:8910` through WSL localhost forwarding (its default when `current.ip` is absent).
