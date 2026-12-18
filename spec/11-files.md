@@ -225,7 +225,7 @@ real sanitizer.
 ## Themes
 
 The Code tab, files and editor, has its own colours, independent of the
-workbench's light/dark button. **Editor theme** opens a window
+workbench. **Editor theme** opens a window
 (`#codeThemeModal`) with one card per theme, drawn in its colours. Clicking a card
 only marks it; **Save** applies it, stores it in
 `localStorage['trustant-code-theme']` and closes the window. The X, Escape or a
@@ -233,8 +233,9 @@ click outside close it with nothing changed.
 
 | Id | Name | Inspired by |
 |---|---|---|
-| `basic-light` (default) | Basic Light | the workbench in light mode |
-| `basic-dark` | Basic Dark | the workbench in dark mode |
+| `terracotta` (default) | Terracotta | the workbench: the trustant.ai palette |
+| `basic-light` | Basic Light | a plain light theme |
+| `basic-dark` | Basic Dark | a plain dark theme |
 | `usualalteration` | Usualalteration | `usualalteration/usualalteration-vscode-theme` |
 | `hack-the-box` | Hack The Box | the Hack The Box VS Code theme |
 | `monokai-dark` | Monokai Dark | Monokai, on a darker background |
@@ -244,4 +245,4 @@ click outside close it with nothing changed.
 A theme is a `[data-code-theme="<id>"]` block of `--ct-*` variables in
 `trustant-ui.css` plus an entry of `CODE_THEMES` in `code-tab.js`. Some colours
 are darker or lighter than the originals, for legibility. The New file and theme
-windows (`.code-dialog`) follow the workbench theme.
+windows (`.code-dialog`) wear the workbench's dark surface.

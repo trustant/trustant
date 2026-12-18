@@ -1347,15 +1347,6 @@
                     next: 'Next'
                 },
                 {
-                    id: 'theme',
-                    page: 'app',
-                    target: '#themeBtn',
-                    title: 'Light and dark',
-                    text: 'This button switches the workbench between light and dark mode, ' +
-                        'chat and data browsers included. Your choice is remembered.',
-                    next: 'Next'
-                },
-                {
                     id: 'back',
                     page: 'app',
                     target: '#backBtn',

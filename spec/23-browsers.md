@@ -88,7 +88,7 @@ Apps `ui/*` JSON-RPC of the bridge over `postMessage`, and only from its own
 frame:
 
 - `ui/initialize` → protocol `2026-01-26`, host `trustant-workbench`,
-  `displayMode: inline`, `theme` (the workbench's light/dark mode);
+  `displayMode: inline`, `theme` (always `dark` in the workbench, issue #327);
 - `tools/call` → `POST /api/browse/call` with the `app` given to `mount` —
   the name `app.html` fixed at load, never the `NAME` cookie, which opening
   another app in a second tab rewrites; an HTTP error becomes a JSON-RPC error;
@@ -96,7 +96,7 @@ frame:
 - other requests are refused (`-32601`); notifications are ignored.
 
 The view URL also carries `?theme=<mode>` for the first paint, and
-`TrustantViewHost.setTheme(mode)` (called by the workbench's theme toggle)
+`TrustantViewHost.setTheme(mode)` (called once by the workbench at load)
 sends `ui/notifications/host-context-changed` with `{theme}` to every view
 still in the page.
 
@@ -105,7 +105,8 @@ still in the page.
 and from `host-context-changed`, so the views also follow MCP clients that send
 a theme (Claude Desktop…). The PostgreSQL, Redis, Milvus and bucket views keep
 their colours in CSS variables, with `html[data-theme="light"|"dark"]` blocks
-in the azure, blue, yellow and orange palette of [3-app.md](3-app.md) "Theme"
+in their own azure, blue, yellow and orange palette (the views are not
+restyled to the trustant.ai look: issue #327 covers the web UI only)
 (Redis type badges: string azure, hash yellow, list blue, set orange, zset
 indigo blue, stream grey — red is never a type colour). Azure is the main
 colour: primary buttons, selection, the active tab, and hovered buttons and

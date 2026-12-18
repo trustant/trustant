@@ -332,20 +332,20 @@ test('files start at a third, and the layout is remembered', () => {
     const broken = panel({ 'trustant.code': '{"split":"x"', 'trustant-code-theme': 'gone' });
     broken.context.showCodeTab(true);
     assert.equal(broken.$('codeFiles').style.flex, `${1 / 3} 1 0px`);
-    assert.equal(broken.$('codeView').dataset.codeTheme, 'basic-light');
+    assert.equal(broken.$('codeView').dataset.codeTheme, 'terracotta');
 });
 
 test('a theme is applied by Save only, which also closes the window', () => {
     const { $, context, stored } = panel();
     context.showCodeTab(true);
     context.showCodeThemeModal();
-    $('codeThemeList').children[3].onclick();
-    assert.equal($('codeView').dataset.codeTheme, 'basic-light');
+    $('codeThemeList').children[4].onclick();
+    assert.equal($('codeView').dataset.codeTheme, 'terracotta');
     context.hideCodeModal('codeThemeModal');
     assert.equal(stored['trustant-code-theme'], undefined);
 
     context.showCodeThemeModal();
-    $('codeThemeList').children[3].onclick();
+    $('codeThemeList').children[4].onclick();
     context.saveCodeTheme();
     assert.equal($('codeView').dataset.codeTheme, 'hack-the-box');
     assert.equal(stored['trustant-code-theme'], 'hack-the-box');

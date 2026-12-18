@@ -139,11 +139,9 @@ then **SQL** (PostgreSQL), **Cache** (Redis), **VectorDB** (Milvus), **Web** and
 files and the editor of [11-files.md](11-files.md). Each tab shows a 14px icon
 left of its label, the same icons as the MCP workbench view (a speech bubble
 for Chat).
-The strip wears the chat header's colour in the workbench theme (see
-"Theme"): white with black labels (`#191919`) in light, `#222222` with white
-labels in dark, with a 1px rule under it. The active tab is underlined in the
-theme's azure (`#0369a1` light, `#38bdf8` dark), and a hovered tab turns
-azure; inactive tabs are dimmed. It
+The strip wears the surface colour (see "Theme"), with light labels and a 1px
+rule under it. The active tab is underlined in terracotta (`#e2703a`), and a
+hovered tab turns terracotta; inactive tabs are dimmed. It
 does not follow `prefers-color-scheme`. Below it, `#chatBody` holds `#leftFrame`, `#codeView` and the browser views. Clicking a tab
 shows that view in place of the chat; clicking **Chat** goes back to the
 assistant. The active tab is underlined and saved as `tab` in
@@ -159,8 +157,8 @@ assistant. The active tab is underlined and saved as `tab` in
   Chat tab is shown. Until the status answers, browser tabs are disabled
   ("Checking the service…"), so a saved browser tab never mounts a view whose
   service may be gone; a failed status check leaves them enabled.
-- The browser frame's own background follows the theme (`#fff` / `#1c1c1c`),
-  so a view loading in dark mode does not flash white.
+- The browser frame's own background is the ground (`#100c0a`), so a view
+  loading does not flash white.
 - Panel state is saved in `localStorage` inside a `try`: a storage failure
   (private mode, full quota) never stops the layout from updating.
 - The strip scrolls sideways when the panel is narrow.
@@ -192,58 +190,42 @@ Each item triggers the same behavior documented in the "Redeploy", "Clean",
 
 ## Theme
 
-The workbench has a **light** (default) and a **dark** mode. Their accents are
-one harmonic palette of **azure**, **blue**, **yellow** and **orange**;
-**red** is kept for errors and destructive actions only. **Azure is the main
-colour**: hovered icons, clicked/active icons, buttons, focus rings, the active
-tab, and the chat's provider/model pickers on hover and focus. The **theme** button (`#themeBtn`, moon in light, sun in
-dark, tooltip "Dark mode" / "Light mode", `aria-pressed` in dark) is the last
-button of the left rail, right after the Tutorial icon.
+The workbench is **dark only**, in the trustant.ai palette like every other
+page (issue #327; [1-applist.md](1-applist.md) "Shared Trustant visual
+system"). There is no theme button. **Terracotta** `#e2703a` is the main
+colour: hovered icons, clicked/active icons, primary buttons, focus rings, the
+active tab; **sage** `#8fb996` means clean/success; **red** is kept for errors
+and destructive actions only.
 
-- **State**: `data-theme="light|dark"` on `<html>`, saved in `localStorage` as
-  `trustant-theme` and in a `trustant-theme` cookie (path `/`, one year). The
-  cookie is the fallback when `localStorage` has no value (another port of the
-  same host, storage blocked), so leaving the workbench and coming back keeps
-  the choice. An inline script in `<head>` sets it before the first
-  paint, so the page never flashes the other theme.
-- **Scope**: the colours are in `trustant-ui.css` ("Workbench theme"). Dark
-  mode redefines the `--nu-*` tokens only inside the frame bars (`#topStrip`,
-  `#bottomStrip`, both `.nu-rail`), the windows of the Code tab (`.code-dialog`) and
-  `#workbenchBody`, so the rules there recolour themselves; the other modals and
-  pages are unchanged.
+- **State**: an inline script in `<head>` sets `data-theme="dark"` on `<html>`
+  before the first paint. It no longer reads `localStorage`/the
+  `trustant-theme` cookie; the attribute exists so the chat and the data
+  browsers, which theme themselves, are told "dark".
+- **Colours** are in `trustant-ui.css` ("Workbench theme"), on the shared
+  `--nu-*` tokens. The four bars (`#topStrip`, `#bottomStrip`, both
+  `.nu-rail`) and the windows of the Code tab (`.code-dialog`) are the surface
+  `#1c1512`; behind the panels `#workbenchBody` is the ground `#100c0a`. A
+  hovered rail icon turns terracotta; the active one is terracotta on a
+  terracotta tint; the Changes badge is sage when clean and terracotta with
+  changes (dark ink). The logo is the white mark `trustant-logo-dark.png`.
   The terminal stays black, and the Code tab has its own themes
-  ([11-files.md](11-files.md) "Themes"), which this button does not change.
-- **Light**: as before, except that the chat, its tab strip and the browsers
-  are white with black text. Accents use the light palette: a hovered rail
-  icon turns azure `#0369a1`; the active one is azure on an azure tint
-  `#e0f2fe`; the focus ring, the divider hover and the Top-up hover are azure;
-  the Changes badge is azure `#0ea5e9` when clean and orange `#f28c28` with
-  changes (dark text).
-- **Dark**: the logo becomes the white mark `trustant-logo-dark.png` (CSS
-  swaps `.wb-logo-light` / `.wb-logo-dark`), the app name is white, and the four
-  bars are `#222222` with white icons and text (rules
-  `#363636`, muted `#b3b3b3`). Behind the panels the workspace is `#1c1c1c`.
-  Hovered icons turn azure `#38bdf8`, the active one is azure on an azure
-  tint; the Changes badge is azure `#38bdf8` clean, orange `#ff9a3c` changed.
+  ([11-files.md](11-files.md) "Themes"), Terracotta by default.
 
-| Role | Light | Dark |
-|---|---|---|
-| Bars | `#ffffff` | `#222222` |
-| Chat, tabs, browsers | `#ffffff` | `#1c1c1c` (chat header and tabs `#222222`) |
-| Text / muted | `#191919` / `#555555` | `#ffffff` / `#b3b3b3` |
-| Rules | `#e5e5e5` | `#363636` |
-| Main: hover, active, buttons, focus (azure) | `#0284c7` fill with white text (`#0ea5e9` in the bars), `#0369a1` as text, tint `#e0f2fe` | `#38bdf8` fill with dark text, tint 16% |
-| Info, notebook (blue) | `#1d4ed8` | `#6b9bff` (fills `#3b6fe0`) |
-| Completed in the chat: tool status, copied, finished steps (teal green) | `#0f766e` | `#2dd4bf` |
-| Changes to commit (orange) | `#f28c28` | `#ff9a3c` |
-| Warning, running (yellow) | `#b88600` | `#ffc94d` |
-| Error, danger (red) | `#d32f2f` | `#ff5c5c` |
+| Role | Colour |
+|---|---|
+| Ground / surface / hover fill | `#100c0a` / `#1c1512` / `#241b17` |
+| Text / secondary / muted | `#f0e9e4` / `#c2b3a8` / `#a6968b` |
+| Rules (normal / strong) | `#30241f` / `#453630` |
+| Main: hover, active, buttons, focus (terracotta) | `#e2703a` (hover `#ef7f49`), dark ink `#17100c` on it, tint 24% |
+| Clean, success (sage) | `#8fb996` |
+| Warning | `#ffc94d` |
+| Error, danger (red) | `#ff6b5c` |
 
 **Chat.** TruACP is another origin and themes itself
 (trustant-acp `web/theme-bridge.ts`). The iframe loads `<truacp>/?theme=<mode>`
-for its first paint, gets `{type: "trustant-theme", theme}` on load and on
-every toggle (posted to its origin), and its element's `color-scheme` is set to
-the mode, so even its `prefers-color-scheme` agrees.
+for its first paint (always `dark`), gets `{type: "trustant-theme", theme}` on
+load (posted to its origin), and its element's `color-scheme` is set to dark,
+so even its `prefers-color-scheme` agrees.
 
 **Browsers.** `TrustantViewHost.setTheme(mode)` gives the theme to every view
 as MCP Apps `hostContext.theme` (see [23-browsers.md](23-browsers.md)).
@@ -612,7 +594,7 @@ Pull > Deploy are unchanged — this entry only adds a way to invoke it on deman
 The **Debug** entry of the Utils menu opens a separate browser window at `debug.html?app=<NAME>`.
 
 `debug.html` is a first-party Trustant utility page in the visual rollout. It
-uses the shared light top bar, Work Sans status text, restrained action buttons,
+uses the shared top bar, Inter status text, restrained action buttons,
 and a bordered log panel. The streamed activation output remains monospace
 inside the log panel because it is command output.
 

@@ -131,7 +131,7 @@
                 <div>
                     <label class="block text-sm font-medium text-[color:var(--nu-ink)] mb-1">Default Model</label>
                     <select id="piDefault"
-                        class="nu-input w-full px-3 py-2 text-sm bg-white">
+                        class="nu-input w-full px-3 py-2 text-sm bg-[color:var(--nu-surface)]">
                     </select>
                 </div>
             </div>
@@ -817,8 +817,8 @@ trumcp -l         # show where it is registered</pre>
             tbody.innerHTML = keys.map(name => {
                 const policy = piModelPolicy(name, models[name]);
                 const badgeClass = policy.allowed
-                    ? 'border-[color:var(--nu-border)] bg-white text-[color:var(--nu-ink)]'
-                    : 'border-amber-200 bg-amber-50 text-amber-800';
+                    ? 'border-[color:var(--nu-rule)] bg-[color:var(--nu-surface)] text-[color:var(--nu-ink)]'
+                    : 'border-amber-400/40 bg-amber-400/10 text-amber-300';
                 const badgeText = policy.allowed ? 'Available' : 'Hidden';
                 const reason = policy.allowed ? '' : `<div class="mt-1 text-xs text-[color:var(--nu-muted)]">${escapeHtml(policy.reason)}</div>`;
                 return `
@@ -1204,9 +1204,9 @@ trumcp -l         # show where it is registered</pre>
 
         function setSaveStatus(msg, kind) {
             const el = document.getElementById('saveStatus');
-            el.classList.remove('hidden', 'text-[color:var(--nu-muted)]', 'text-green-700', 'text-red-700', 'bg-red-50', 'border-red-200');
+            el.classList.remove('hidden', 'text-[color:var(--nu-muted)]', 'text-[color:var(--nu-signal)]', 'text-[color:var(--nu-danger)]', 'bg-red-500/10', 'border-red-500/40');
             if (kind === 'error') {
-                el.classList.add('text-red-700', 'bg-red-50', 'border-red-200');
+                el.classList.add('text-[color:var(--nu-danger)]', 'bg-red-500/10', 'border-red-500/40');
                 el.innerHTML = '';
                 const span = document.createElement('span');
                 span.textContent = msg;
@@ -1218,7 +1218,7 @@ trumcp -l         # show where it is registered</pre>
                 retry.onclick = saveAndConfigure;
                 el.appendChild(retry);
             } else if (kind === 'ok') {
-                el.classList.add('text-green-700');
+                el.classList.add('text-[color:var(--nu-signal)]');
                 el.textContent = msg;
             } else {
                 el.classList.add('text-[color:var(--nu-muted)]');
@@ -1527,10 +1527,10 @@ trumcp -l         # show where it is registered</pre>
         function setPredefinedEnvStatus(message, kind) {
             const el = document.getElementById('predefinedEnvStatus');
             el.textContent = message;
-            el.classList.remove('text-green-700', 'text-red-700', 'text-[color:var(--nu-muted)]');
+            el.classList.remove('text-[color:var(--nu-signal)]', 'text-[color:var(--nu-danger)]', 'text-[color:var(--nu-muted)]');
             if (!message) return;
-            el.classList.add(kind === 'error' ? 'text-red-700'
-                : kind === 'ok' ? 'text-green-700' : 'text-[color:var(--nu-muted)]');
+            el.classList.add(kind === 'error' ? 'text-[color:var(--nu-danger)]'
+                : kind === 'ok' ? 'text-[color:var(--nu-signal)]' : 'text-[color:var(--nu-muted)]');
         }
 
         // Mirror the palette into the boot-time `config` snapshot that

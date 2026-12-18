@@ -55,12 +55,16 @@ development-only, a grid view, a denser list view as the default, and a visible 
 matching applications. Searching filters by app name, repository, production
 host, and production user without calling the backend again.
 
-The visual language follows the current Nuvolaris website system: Work Sans for
-UI text, lightweight headings, a near-paper background, small 4px radii, thin
-neutral rules, black primary actions, restrained outline secondary actions, and
-controlled cyan/teal accents. JetBrains Mono is reserved only for rare symbolic
+The visual language follows the trustant.ai website (issue #327, the
+"Terracotta theme" of `website/static/css/trustant.css`): **dark only**, Inter
+for UI text, a dark warm ground (`#100c0a`) with surface panels (`#1c1512`),
+warm off-white text (`#f0e9e4`, muted `#a6968b`), thin warm rules (`#30241f`),
+the mascot's burnt orange `#e2703a` as the one accent (primary actions are
+orange with dark ink `#17100c`), sage `#8fb996` as the second accent (success,
+"clean"), red only for errors. Radii are 8px for controls and 12px for panels,
+cards and modals. JetBrains Mono is reserved only for rare symbolic
 or code-like accents, not for ordinary operational labels. The application list
-table keeps one consistent Work Sans family, compact size, medium weight, and
+table keeps one consistent Inter family, compact size, medium weight, and
 zero letter spacing across headers, cells, links, badges, and action buttons.
 List table text is rendered in the same uppercase micro-label style as the
 `APPLICATION` header cell; this is a visual transform only and must not mutate
@@ -76,14 +80,14 @@ visual transform.
 # Shared Trustant visual system
 
 `applist.html` is the source of truth for the Trustant first-party visual
-system. Apply the same Nuvolaris-style graphic language to these Trustant
+system. Apply the same trustant.ai graphic language to these Trustant
 pages as they are migrated:
 
 - `web/index.html` — splash, provider choice, sign-in/configuration modals.
 - `web/configure.html` — provider, model, OpenCode, and Git user settings.
 - `web/app.html` — workbench top bar, menus, dialogs, and utility modals.
 - `web/appconfig.html` — per-app environment editor.
-- `web/debug.html` — activation log utility window; it uses the shared light
+- `web/debug.html` — activation log utility window; it uses the shared
   shell and controls, with monospace reserved only for streamed log output.
 
 Do not include `web/template.html` in this rollout. It is embedded as a
@@ -92,11 +96,18 @@ first-party Trustant page.
 
 Shared primitives:
 
-- Load Work Sans on every first-party page and keep JetBrains Mono only for
-  code, logs, paths, keys, and command output.
-- Keep the current Nuvolaris palette tokens: `--nu-ink`, `--nu-paper`,
-  `--nu-muted`, `--nu-rule`, `--nu-brand`, `--nu-brand-soft`, `--nu-accent`,
-  `--nu-signal`, and `--nu-danger`.
+- Fonts are self-hosted in `web/fonts/` (Inter, JetBrains Mono; OFL-1.1, listed
+  in DEPS), declared with `@font-face` in `trustant-ui.css` and public in the
+  session middleware so the login page has them; no remote font service. Inter
+  is the UI font on every first-party page; JetBrains Mono only for code, logs,
+  paths, keys, and command output.
+- Use the palette tokens: `--nu-ink`, `--nu-text`, `--nu-paper` (ground),
+  `--nu-surface`, `--nu-muted`, `--nu-rule`, `--nu-rule-strong`, `--nu-brand`,
+  `--nu-brand-hover`, `--nu-on-brand`, `--nu-brand-soft`, `--nu-accent` (hover
+  fill), `--nu-signal` (sage), `--nu-warn`, and `--nu-danger`. Pages use them,
+  or Tailwind arbitrary values on them (`text-[color:var(--nu-danger)]`), never
+  light-only utilities such as `bg-white` or `text-red-700`.
+- `trustant-logo.svg` is dark artwork: CSS inverts it, as the website does.
 - Reuse compact shells, top bars, panels/cards, modal surfaces, tables, form
   controls, segmented controls/chips, status pills, dropdowns, and primary /
   secondary / danger buttons from the applist visual language.
@@ -189,7 +200,7 @@ result blocks, and error/success/warning messages are rendered as `nu-modal`,
 as app Delete remain clearly marked with the pale danger treatment, but the
 confirming button is not a saturated solid-red button. Result text and command
 output use JetBrains Mono inside the feedback block; ordinary dialog copy stays
-in Work Sans.
+in Inter.
 
 ## Publishing gate
 

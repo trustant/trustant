@@ -21,21 +21,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Trustant App</title>
-    <!-- Workbench theme (spec/3-app.md "Theme"): set before anything paints,
-         so the page never flashes the other theme. Light is the default. -->
-    <script>
-        (function () {
-            let t = null;
-            try { t = localStorage.getItem('trustant-theme'); } catch (e) { /* storage off */ }
-            // The cookie backs it up: it survives a different port or a
-            // partitioned/blocked localStorage, which are per origin.
-            if (t !== 'dark' && t !== 'light') {
-                const m = document.cookie.match(/(?:^|;\s*)trustant-theme=(dark|light)/);
-                t = m ? m[1] : null;
-            }
-            document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light';
-        })();
-    </script>
+    <!-- Workbench theme (spec/3-app.md "Theme"): dark only, the trustant.ai
+         palette. data-theme tells the chat and the data browsers. -->
+    <script>document.documentElement.dataset.theme = 'dark';</script>
     <script src="tailwind.js"></script>
     <script src="trustant-auth.js"></script>
     <script src="js/envtable.js"></script>
@@ -64,9 +52,8 @@
     <div id="frameMain" class="flex-1 flex flex-col min-w-0 min-h-0">
     <!-- Top strip: identity and credits only. Every action lives in the two
          rails. -->
-    <div id="topStrip" class="h-11 bg-white flex items-center px-3 gap-3 shrink-0">
-        <img src="trustant-logo.svg" alt="Trustant Logo" class="wb-logo-light h-7 w-auto">
-        <img src="trustant-logo-dark.png" alt="Trustant Logo" class="wb-logo-dark h-7 w-auto">
+    <div id="topStrip" class="h-11 bg-[color:var(--nu-surface)] flex items-center px-3 gap-3 shrink-0">
+        <img src="trustant-logo-dark.png" alt="Trustant Logo" class="h-7 w-auto">
         <h1 id="appName" class="text-base font-medium text-[color:var(--nu-ink)] whitespace-nowrap truncate"></h1>
         <div class="flex-1"></div>
         <div id="creditsBox" class="hidden items-center gap-1 px-2 py-1 nu-status-pill text-xs">
@@ -172,12 +159,6 @@
                     </button>
                 </div>
             </div>
-            <!-- Light/dark theme, after the other left-rail icons (spec/3-app.md "Theme"). -->
-            <button id="themeBtn" type="button" onclick="toggleTheme()" class="nu-rail-btn"
-                data-tip="Dark mode" aria-label="Dark mode" aria-pressed="false">
-                <svg class="wb-moon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
-                <svg class="wb-sun" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
-            </button>
             <input type="file" id="fileInput" class="hidden" onchange="handleFileUpload(event)">
         </nav>
 
@@ -268,7 +249,7 @@
     </div>
 
     <!-- Bottom strip: closes the frame, as high as the top strip. -->
-    <div id="bottomStrip" class="h-11 shrink-0 bg-white" aria-hidden="true"></div>
+    <div id="bottomStrip" class="h-11 shrink-0 bg-[color:var(--nu-surface)]" aria-hidden="true"></div>
     </div>
 
         <!-- Right rail: navigation, changes and preview controls, from the top
@@ -406,7 +387,7 @@
                         </svg>
                     </button>
                 </div>
-                <p id="copyFeedback" class="text-green-700 text-sm mb-2 hidden">Copied to clipboard!</p>
+                <p id="copyFeedback" class="text-[color:var(--nu-signal)] text-sm mb-2 hidden">Copied to clipboard!</p>
                 <button onclick="hideUploadModal()"
                     class="nu-btn nu-btn-primary">
                     Close
@@ -414,7 +395,7 @@
             </div>
             <div id="uploadError" class="hidden">
                 <h3 class="text-lg font-medium mb-2 text-[color:var(--nu-danger)]">Upload Failed</h3>
-                <div id="uploadErrorText" class="text-red-700 mb-4 max-h-48 overflow-y-auto text-left text-sm nu-code nu-output p-3 whitespace-pre-wrap"></div>
+                <div id="uploadErrorText" class="text-[color:var(--nu-danger)] mb-4 max-h-48 overflow-y-auto text-left text-sm nu-code nu-output p-3 whitespace-pre-wrap"></div>
                 <button onclick="hideUploadModal()"
                     class="nu-btn nu-btn-secondary">
                     Close
@@ -468,7 +449,7 @@
                 <div id="skillsBody" class="flex-1 overflow-y-auto p-4"></div>
             </div>
             <div id="skillsEmpty" class="hidden p-8 text-center text-[color:var(--nu-muted)]">No skills found. Click "Update Skills to Latest" to install.</div>
-            <div id="skillsError" class="hidden p-4 text-left text-red-700 text-sm nu-code nu-output mx-4 mb-4 max-h-48 overflow-y-auto whitespace-pre-wrap"></div>
+            <div id="skillsError" class="hidden p-4 text-left text-[color:var(--nu-danger)] text-sm nu-code nu-output mx-4 mb-4 max-h-48 overflow-y-auto whitespace-pre-wrap"></div>
         </div>
     </div>
 
@@ -479,7 +460,7 @@
                 <h3 class="text-lg font-medium">Environment Variables</h3>
                 <button onclick="hideEnvModal()" class="nu-close text-2xl leading-none">&times;</button>
             </div>
-            <div id="envMissingBanner" class="hidden mx-4 mt-4 p-3 text-sm border border-red-500 text-red-700 rounded"></div>
+            <div id="envMissingBanner" class="hidden mx-4 mt-4 p-3 text-sm border border-red-500 text-[color:var(--nu-danger)] rounded"></div>
             <div id="envLoading" class="p-8 text-center text-[color:var(--nu-muted)]">Loading...</div>
             <div id="envContent" class="hidden flex-1 overflow-y-auto p-4">
                 <table class="nu-table text-sm min-w-[720px]">
@@ -494,7 +475,7 @@
                     <tbody id="envTableBody"></tbody>
                 </table>
             </div>
-            <div id="envError" class="hidden p-4 text-left text-red-700 text-sm nu-code nu-output mx-4 mb-4 max-h-48 overflow-y-auto whitespace-pre-wrap"></div>
+            <div id="envError" class="hidden p-4 text-left text-[color:var(--nu-danger)] text-sm nu-code nu-output mx-4 mb-4 max-h-48 overflow-y-auto whitespace-pre-wrap"></div>
             <div class="flex gap-3 p-4 border-t border-[color:var(--nu-rule)]">
                 <button onclick="hideEnvModal()" class="nu-btn nu-btn-secondary flex-1">Close</button>
             </div>
@@ -568,7 +549,7 @@
             </div>
             <div id="memoryLoading" class="p-8 text-center text-[color:var(--nu-muted)]">Loading...</div>
             <div id="memoryEditorWrap" class="hidden flex-1 flex flex-col min-h-0 p-4">
-                <div id="memoryEditor" class="nu-input nu-code flex-1 min-h-[300px] p-3 text-sm overflow-auto bg-white" style="white-space: pre-wrap; tab-size: 2;"></div>
+                <div id="memoryEditor" class="nu-input nu-code flex-1 min-h-[300px] p-3 text-sm overflow-auto bg-[color:var(--nu-surface)]" style="white-space: pre-wrap; tab-size: 2;"></div>
                 <div class="flex gap-3 mt-4 justify-end">
                     <button onclick="hideMemoryModal()"
                         class="nu-btn nu-btn-secondary">
@@ -580,7 +561,7 @@
                     </button>
                 </div>
             </div>
-            <div id="memoryError" class="hidden p-4 text-left text-red-700 text-sm nu-code nu-output mx-4 mb-4 max-h-48 overflow-y-auto whitespace-pre-wrap"></div>
+            <div id="memoryError" class="hidden p-4 text-left text-[color:var(--nu-danger)] text-sm nu-code nu-output mx-4 mb-4 max-h-48 overflow-y-auto whitespace-pre-wrap"></div>
         </div>
     </div>
 
@@ -717,11 +698,11 @@
         // Workbench theme (spec/3-app.md "Theme"). The <head> script already
         // set data-theme. The chat is another origin and themes itself: it
         // gets ?theme= for its first paint and a trustant-theme message on
-        // load and on every toggle (trustant-acp web/theme-bridge.ts); the
+        // load (trustant-acp web/theme-bridge.ts); the
         // iframe's color-scheme makes its prefers-color-scheme agree too.
         // The data browsers get it from the view host as hostContext.theme.
         function currentTheme() {
-            return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+            return 'dark';
         }
         function postChatTheme() {
             const frame = document.getElementById('leftFrame');
@@ -730,23 +711,8 @@
             try { origin = new URL(frame.src).origin; } catch (e) { return; }
             frame.contentWindow.postMessage({ type: 'trustant-theme', theme: currentTheme() }, origin);
         }
-        function applyTheme(theme) {
-            const t = theme === 'dark' ? 'dark' : 'light';
-            document.documentElement.dataset.theme = t;
-            try { localStorage.setItem('trustant-theme', t); } catch (e) { /* storage off */ }
-            document.cookie = `trustant-theme=${t}; path=/; max-age=31536000; SameSite=Lax`;
-            const btn = document.getElementById('themeBtn');
-            btn.dataset.tip = t === 'dark' ? 'Light mode' : 'Dark mode';
-            btn.setAttribute('aria-label', btn.dataset.tip);
-            btn.setAttribute('aria-pressed', String(t === 'dark'));
-            document.getElementById('leftFrame').style.colorScheme = t;
-            postChatTheme();
-            if (window.TrustantViewHost) window.TrustantViewHost.setTheme(t);
-        }
-        function toggleTheme() {
-            applyTheme(currentTheme() === 'dark' ? 'light' : 'dark');
-        }
-        applyTheme(currentTheme());
+        document.getElementById('leftFrame').style.colorScheme = currentTheme();
+        if (window.TrustantViewHost) window.TrustantViewHost.setTheme(currentTheme());
         document.getElementById('leftFrame').addEventListener('load', postChatTheme);
 
         // TruACP owns its cwd and ACP sessions. The public hostname is
@@ -850,17 +816,17 @@
                 const saveBaseClasses = ' max-h-48 overflow-y-auto text-left text-sm nu-code nu-output p-3 whitespace-pre-wrap';
                 if (data.error) {
                     document.getElementById('saveResultText').textContent = data.error;
-                    document.getElementById('saveResultText').className = 'mb-4 text-red-700' + saveBaseClasses;
+                    document.getElementById('saveResultText').className = 'mb-4 text-[color:var(--nu-danger)]' + saveBaseClasses;
                 } else {
                     document.getElementById('saveResultText').textContent = data.message || 'Committed successfully';
-                    document.getElementById('saveResultText').className = 'mb-4 text-green-700' + saveBaseClasses;
+                    document.getElementById('saveResultText').className = 'mb-4 text-[color:var(--nu-signal)]' + saveBaseClasses;
                     refreshGitStatus();
                 }
                 document.getElementById('saveResult').classList.remove('hidden');
             } catch (error) {
                 document.getElementById('saveSpinner').classList.add('hidden');
                 document.getElementById('saveResultText').textContent = error.message;
-                document.getElementById('saveResultText').className = 'mb-4 text-red-700 max-h-48 overflow-y-auto text-left text-sm nu-code nu-output p-3 whitespace-pre-wrap';
+                document.getElementById('saveResultText').className = 'mb-4 text-[color:var(--nu-danger)] max-h-48 overflow-y-auto text-left text-sm nu-code nu-output p-3 whitespace-pre-wrap';
                 document.getElementById('saveResult').classList.remove('hidden');
             }
         }
@@ -901,18 +867,18 @@
                 const revertBaseClasses = ' max-h-48 overflow-y-auto text-left text-sm nu-code nu-output p-3 whitespace-pre-wrap';
                 if (response.ok && !data.error) {
                     document.getElementById('revertResultText').textContent = data.output || 'Revert completed successfully';
-                    document.getElementById('revertResultText').className = 'mb-4 text-green-700' + revertBaseClasses;
+                    document.getElementById('revertResultText').className = 'mb-4 text-[color:var(--nu-signal)]' + revertBaseClasses;
                     refreshGitStatus();
                     refreshCodeTab();
                 } else {
                     document.getElementById('revertResultText').textContent = data.error || data.output || 'Revert failed';
-                    document.getElementById('revertResultText').className = 'mb-4 text-red-700' + revertBaseClasses;
+                    document.getElementById('revertResultText').className = 'mb-4 text-[color:var(--nu-danger)]' + revertBaseClasses;
                 }
                 document.getElementById('revertResult').classList.remove('hidden');
             } catch (error) {
                 document.getElementById('revertSpinner').classList.add('hidden');
                 document.getElementById('revertResultText').textContent = error.message;
-                document.getElementById('revertResultText').className = 'mb-4 text-red-700' + revertBaseClasses;
+                document.getElementById('revertResultText').className = 'mb-4 text-[color:var(--nu-danger)]' + revertBaseClasses;
                 document.getElementById('revertResult').classList.remove('hidden');
             }
         }
@@ -1896,16 +1862,16 @@
                 const skillsBaseClasses = ' max-h-48 overflow-y-auto text-left text-sm nu-code nu-output p-3 whitespace-pre-wrap';
                 if (data.error) {
                     document.getElementById('skillsUpdateResultText').textContent = data.error;
-                    document.getElementById('skillsUpdateResultText').className = 'mb-4 text-red-700' + skillsBaseClasses;
+                    document.getElementById('skillsUpdateResultText').className = 'mb-4 text-[color:var(--nu-danger)]' + skillsBaseClasses;
                 } else {
                     document.getElementById('skillsUpdateResultText').textContent = 'Skills updated successfully';
-                    document.getElementById('skillsUpdateResultText').className = 'mb-4 text-green-700' + skillsBaseClasses;
+                    document.getElementById('skillsUpdateResultText').className = 'mb-4 text-[color:var(--nu-signal)]' + skillsBaseClasses;
                 }
                 document.getElementById('skillsUpdateResult').classList.remove('hidden');
             } catch (error) {
                 document.getElementById('skillsUpdateSpinner').classList.add('hidden');
                 document.getElementById('skillsUpdateResultText').textContent = error.message;
-                document.getElementById('skillsUpdateResultText').className = 'mb-4 text-red-700' + skillsBaseClasses;
+                document.getElementById('skillsUpdateResultText').className = 'mb-4 text-[color:var(--nu-danger)]' + skillsBaseClasses;
                 document.getElementById('skillsUpdateResult').classList.remove('hidden');
             }
         }
@@ -2035,11 +2001,11 @@
 
             // Replace right iframe content with a status page
             const rf = document.getElementById('rightFrame');
-            rf.srcdoc = `<html><body style="display:flex;align-items:center;justify-content:center;height:100vh;margin:0;font-family:system-ui;background:#f3f4f6;">
+            rf.srcdoc = `<html><body style="display:flex;align-items:center;justify-content:center;height:100vh;margin:0;font-family:Inter Variable,system-ui;background:#100c0a;">
                 <div style="text-align:center;">
-                    <div id="spinner" style="border:4px solid #e5e7eb;border-top:4px solid #4f46e5;border-radius:50%;width:40px;height:40px;animation:spin 1s linear infinite;margin:0 auto 16px;"></div>
+                    <div id="spinner" style="border:4px solid #30241f;border-top:4px solid #e2703a;border-radius:50%;width:40px;height:40px;animation:spin 1s linear infinite;margin:0 auto 16px;"></div>
                     <style>@keyframes spin{to{transform:rotate(360deg)}}</style>
-                    <p id="msg" style="color:#374151;font-size:1.1rem;">Redeploying...</p>
+                    <p id="msg" style="color:#c2b3a8;font-size:1.1rem;">Redeploying...</p>
                 </div>
             </body></html>`;
 
@@ -2058,7 +2024,7 @@
                         doc.getElementById('spinner').style.display = 'none';
                         const msg = doc.getElementById('msg');
                         msg.textContent = e.data;
-                        msg.style.color = '#dc2626';
+                        msg.style.color = '#ff6b5c';
                     } catch(ex) {}
                 }
             });
@@ -2071,11 +2037,11 @@
                 const queryStr = getCookie('QUERY') || '';
                 const q = queryStr ? '?' + queryStr + '&_t=' + Date.now() : '?_t=' + Date.now();
                 const iframeUrl = rightURL + route + q + '#' + route;
-                rf.srcdoc = `<html><body style="display:flex;align-items:center;justify-content:center;height:100vh;margin:0;font-family:system-ui;background:#f3f4f6;">
+                rf.srcdoc = `<html><body style="display:flex;align-items:center;justify-content:center;height:100vh;margin:0;font-family:Inter Variable,system-ui;background:#100c0a;">
                     <div style="text-align:center;max-width:700px;width:100%;padding:20px;">
-                        <p style="color:#059669;font-size:1.2rem;font-weight:bold;margin-bottom:16px;">Redeploy complete</p>
-                        <pre style="text-align:left;background:#1f2937;color:#d1d5db;padding:12px;border-radius:8px;overflow:auto;font-size:0.85rem;max-height:300px;margin-bottom:16px;">${actions}</pre>
-                        <a href="${iframeUrl}" target="_self" style="color:#4f46e5;font-size:1rem;text-decoration:underline;">OK</a>
+                        <p style="color:#8fb996;font-size:1.2rem;font-weight:bold;margin-bottom:16px;">Redeploy complete</p>
+                        <pre style="text-align:left;background:#1c1512;color:#f0e9e4;padding:12px;border-radius:8px;overflow:auto;font-size:0.85rem;max-height:300px;margin-bottom:16px;">${actions}</pre>
+                        <a href="${iframeUrl}" target="_self" style="color:#e2703a;font-size:1rem;text-decoration:underline;">OK</a>
                     </div>
                 </body></html>`;
             });
@@ -2088,11 +2054,11 @@
             setBusy(true);
 
             const rf = document.getElementById('rightFrame');
-            rf.srcdoc = `<html><body style="display:flex;align-items:center;justify-content:center;height:100vh;margin:0;font-family:system-ui;background:#f3f4f6;">
+            rf.srcdoc = `<html><body style="display:flex;align-items:center;justify-content:center;height:100vh;margin:0;font-family:Inter Variable,system-ui;background:#100c0a;">
                 <div style="text-align:center;">
-                    <div style="border:4px solid #e5e7eb;border-top:4px solid #4f46e5;border-radius:50%;width:40px;height:40px;animation:spin 1s linear infinite;margin:0 auto 16px;"></div>
+                    <div style="border:4px solid #30241f;border-top:4px solid #e2703a;border-radius:50%;width:40px;height:40px;animation:spin 1s linear infinite;margin:0 auto 16px;"></div>
                     <style>@keyframes spin{to{transform:rotate(360deg)}}</style>
-                    <p style="color:#374151;font-size:1.1rem;">Cleaning...</p>
+                    <p style="color:#c2b3a8;font-size:1.1rem;">Cleaning...</p>
                 </div>
             </body></html>`;
 
@@ -2110,20 +2076,20 @@
                 // Clean stops the dev server, so only a redeploy brings the
                 // preview back — offer it inline instead of naming a menu path.
                 const note = ok
-                    ? `<p style="color:#374151;font-size:0.95rem;margin-bottom:12px;">The preview is stopped. Redeploy to bring it back.</p>
-                       <button onclick="parent.postMessage('redeploy-now','*')" style="font:inherit;font-size:0.95rem;background:#4f46e5;color:#fff;border:0;border-radius:6px;padding:8px 16px;cursor:pointer;">Redeploy</button>`
+                    ? `<p style="color:#c2b3a8;font-size:0.95rem;margin-bottom:12px;">The preview is stopped. Redeploy to bring it back.</p>
+                       <button onclick="parent.postMessage('redeploy-now','*')" style="font:inherit;font-size:0.95rem;background:#e2703a;color:#17100c;border:0;border-radius:6px;padding:8px 16px;cursor:pointer;">Redeploy</button>`
                     : '';
-                rf.srcdoc = `<html><body style="display:flex;align-items:center;justify-content:center;height:100vh;margin:0;font-family:system-ui;background:#f3f4f6;">
+                rf.srcdoc = `<html><body style="display:flex;align-items:center;justify-content:center;height:100vh;margin:0;font-family:Inter Variable,system-ui;background:#100c0a;">
                     <div style="text-align:center;max-width:700px;width:100%;padding:20px;">
-                        <p style="color:${ok ? '#059669' : '#dc2626'};font-size:1.2rem;font-weight:bold;margin-bottom:16px;">${escape(title)}</p>
-                        ${data.output ? `<pre style="text-align:left;background:#1f2937;color:#d1d5db;padding:12px;border-radius:8px;overflow:auto;font-size:0.85rem;max-height:300px;margin-bottom:16px;">${escape(data.output)}</pre>` : ''}
+                        <p style="color:${ok ? '#8fb996' : '#ff6b5c'};font-size:1.2rem;font-weight:bold;margin-bottom:16px;">${escape(title)}</p>
+                        ${data.output ? `<pre style="text-align:left;background:#1c1512;color:#f0e9e4;padding:12px;border-radius:8px;overflow:auto;font-size:0.85rem;max-height:300px;margin-bottom:16px;">${escape(data.output)}</pre>` : ''}
                         ${note}
                     </div>
                 </body></html>`;
             } catch (error) {
-                rf.srcdoc = `<html><body style="display:flex;align-items:center;justify-content:center;height:100vh;margin:0;font-family:system-ui;background:#f3f4f6;">
+                rf.srcdoc = `<html><body style="display:flex;align-items:center;justify-content:center;height:100vh;margin:0;font-family:Inter Variable,system-ui;background:#100c0a;">
                     <div style="text-align:center;padding:20px;">
-                        <p style="color:#dc2626;font-size:1.2rem;font-weight:bold;">${escape(error.message)}</p>
+                        <p style="color:#ff6b5c;font-size:1.2rem;font-weight:bold;">${escape(error.message)}</p>
                     </div>
                 </body></html>`;
             } finally {

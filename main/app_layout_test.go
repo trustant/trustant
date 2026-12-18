@@ -143,32 +143,26 @@ func TestWorkbenchRailsAndPanels(t *testing.T) {
 	}
 }
 
-// Light and dark mode (spec/3-app.md "Theme", issue #286): the toggle sits at
-// the end of the left rail, the theme is set before the first paint, and
-// the chat and the browsers are told the theme rather than left to follow
-// the OS.
+// The workbench is dark only (spec/3-app.md "Theme", issue #327): no toggle,
+// data-theme is fixed before the first paint, and the chat and the browsers
+// are told the theme rather than left to follow the OS.
 func TestWorkbenchTheme(t *testing.T) {
 	src := readWebFile(t, "web/app.html")
 	css := readWebFile(t, "web/trustant-ui.css")
 	host := readWebFile(t, "web/js/viewhost.js")
 
-	left := strings.Index(src, `id="leftRail"`)
-	theme := strings.Index(src, `id="themeBtn"`)
-	tutorial := strings.Index(src, `id="tutorialBtn"`)
-	end := strings.Index(src[left:], "</nav>") + left
-	if left < 0 || theme < tutorial || theme > end {
-		t.Error("#themeBtn must be the last button of #leftRail")
+	if strings.Contains(src, `id="themeBtn"`) || strings.Contains(src, "toggleTheme") {
+		t.Error("the workbench is dark only: no theme toggle")
 	}
 	head := src[:strings.Index(src, "</head>")]
-	if !strings.Contains(head, "localStorage.getItem('trustant-theme')") ||
-		!strings.Contains(head, "document.documentElement.dataset.theme") {
-		t.Error("the <head> must set data-theme from localStorage before the page paints")
+	if !strings.Contains(head, "document.documentElement.dataset.theme = 'dark'") {
+		t.Error("the <head> must set data-theme to dark before the page paints")
 	}
 	if _, err := os.Stat("web/trustant-logo-dark.png"); err != nil {
 		t.Errorf("the dark logo is missing: %s", err)
 	}
-	if !strings.Contains(src, `class="wb-logo-dark`) || !strings.Contains(src, `class="wb-logo-light`) {
-		t.Error("the top strip must carry both logos")
+	if strings.Contains(css, `html[data-theme="light"]`) {
+		t.Error("trustant-ui.css must not keep light workbench rules")
 	}
 	// The chat: ?theme= for the first paint, then a message to its origin.
 	if !strings.Contains(src, "${leftURL}/?theme=${currentTheme()}") ||
@@ -180,7 +174,7 @@ func TestWorkbenchTheme(t *testing.T) {
 	if strings.Contains(tabs, "prefers-color-scheme") {
 		t.Error(".wb-tabs must not follow prefers-color-scheme")
 	}
-	for _, sel := range []string{`html[data-theme="light"] .wb-tabs`, `html[data-theme="dark"] .wb-tabs`, `html[data-theme="dark"] .nu-rail`} {
+	for _, sel := range []string{`html[data-theme="dark"] .wb-tabs`, `html[data-theme="dark"] .nu-rail`} {
 		if !strings.Contains(css, sel) {
 			t.Errorf("trustant-ui.css lacks %s", sel)
 		}
@@ -191,8 +185,27 @@ func TestWorkbenchTheme(t *testing.T) {
 			t.Errorf("viewhost.js lacks %q", want)
 		}
 	}
-	if !strings.Contains(src, "window.TrustantViewHost.setTheme(t)") {
+	if !strings.Contains(src, "window.TrustantViewHost.setTheme(currentTheme())") {
 		t.Error("app.html must forward the theme to the view host")
+	}
+}
+
+// The UI wears the trustant.ai look (issue #327): self-hosted Inter and
+// JetBrains Mono, no remote fonts, the terracotta palette.
+func TestWebsiteLook(t *testing.T) {
+	css := readWebFile(t, "web/trustant-ui.css")
+	for _, f := range []string{"web/fonts/InterVariable.woff2", "web/fonts/JetBrainsMono-VariableFont_wght.ttf"} {
+		if _, err := os.Stat(f); err != nil {
+			t.Errorf("font missing: %s", err)
+		}
+	}
+	if strings.Contains(css, "fonts.googleapis.com") || strings.Contains(css, "Work Sans") {
+		t.Error("trustant-ui.css must use the self-hosted fonts only")
+	}
+	for _, want := range []string{"--nu-paper: #100c0a", "--nu-brand: #e2703a", "--nu-signal: #8fb996", `font-family: "Inter Variable"`} {
+		if !strings.Contains(css, want) {
+			t.Errorf("trustant-ui.css lacks %q", want)
+		}
 	}
 }
 
@@ -203,8 +216,8 @@ func TestCodeTabThemes(t *testing.T) {
 	css := readWebFile(t, "web/trustant-ui.css")
 
 	ids := regexp.MustCompile(`\{ id: '([a-z-]+)', label: '[^']+' \}`).FindAllStringSubmatch(js, -1)
-	if len(ids) != 7 || strings.Count(css, "\n[data-code-theme=") != len(ids) {
-		t.Fatalf("%d themes in code-tab.js, %d in trustant-ui.css, want 7", len(ids), strings.Count(css, "\n[data-code-theme="))
+	if len(ids) != 8 || strings.Count(css, "\n[data-code-theme=") != len(ids) {
+		t.Fatalf("%d themes in code-tab.js, %d in trustant-ui.css, want 8", len(ids), strings.Count(css, "\n[data-code-theme="))
 	}
 	used := map[string]bool{}
 	for _, m := range regexp.MustCompile(`var\((--ct-[a-z-]+)\)`).FindAllStringSubmatch(css, -1) {

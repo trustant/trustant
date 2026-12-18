@@ -570,8 +570,9 @@ function drawCode() {
 // ------------------------------------------------------------------- themes
 
 // The colours are the [data-code-theme] blocks of trustant-ui.css. They belong
-// to the Code tab alone: the workbench's light/dark button does not touch them.
+// to the Code tab alone. Terracotta, the workbench's own palette, is the default.
 const CODE_THEMES = [
+    { id: 'terracotta', label: 'Terracotta' },
     { id: 'basic-light', label: 'Basic Light' },
     { id: 'basic-dark', label: 'Basic Dark' },
     { id: 'usualalteration', label: 'Usualalteration' },

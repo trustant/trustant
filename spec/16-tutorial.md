@@ -187,15 +187,15 @@ turn on Chat." — and continues by itself once the frame is back.
    template to start." Advances when the template is loaded and its steps exist.
 5. **Close the template list** — spotlight the panel's close button. Advances
    when the panel is closed.
-6. **Run the first step** — spotlight the **Run** button of the first template
+5. **Run the first step** — spotlight the **Run** button of the first template
    step. Advances when the run has started (or the step has already run).
-7. **Running** — no target. "Waiting for the model to finish…" Advances by
+6. **Running** — no target. "Waiting for the model to finish…" Advances by
    itself when the first step has finished running.
-8. **Run and move on** — spotlight **>|**: "Use this button to run the current
+7. **Run and move on** — spotlight **>|**: "Use this button to run the current
    step and move to the next one." Then **Run the whole template** — spotlight
    **>>**: "Use this button to run the entire template." Both continue with
    **Next**, which is offered even while those buttons are disabled.
-9. **Tutorial complete** — "You now know how to open and run a template."
+8. **Tutorial complete** — "You now know how to open and run a template."
 
 # Tutorial: Menus
 
@@ -240,20 +240,17 @@ top to bottom:
    session keeps running while its panel is closed.
 3. **The terminal** — spotlight **Terminal**: a shell inside the application, at
    the bottom of the workspace.
-4. **Light and dark** — spotlight the theme button, the last of the left rail:
-   switches the workbench, chat and data browsers included, between light and
-   dark; remembered.
-5. **Back** — spotlight **Back**: leaves the workbench for the application list.
-6. **Changes** — spotlight the Changes icon: its badge counts the changed files,
+4. **Back** — spotlight **Back**: leaves the workbench for the application list.
+5. **Changes** — spotlight the Changes icon: its badge counts the changed files,
    and it opens Commit and Revert.
-7. **Computer, tablet and phone** — spotlight the device group as a whole (the
+6. **Computer, tablet and phone** — spotlight the device group as a whole (the
    three buttons are one control): desktop, tablet (820x1180) or phone
    (390x844).
-8. **The route** — spotlight **Route**: which page the preview opens, with query
+7. **The route** — spotlight **Route**: which page the preview opens, with query
    parameters; hover it for the current route.
-9. **Reload** — spotlight **Reload**: refreshes the preview; Shift+click
+8. **Reload** — spotlight **Reload**: refreshes the preview; Shift+click
    redeploys instead.
-10. **Tutorial complete** — recaps both rails and closes.
+9. **Tutorial complete** — recaps both rails and closes.
 
 
 # Page requirements
@@ -261,7 +258,7 @@ top to bottom:
 The tutorials address controls by id or marker, which the pages must keep:
 
 - `app.html`: `chatTab-code`, `panelsBtn`, `terminalBtn`, `backBtn`, `changesBtn`,
-  `deviceToggle`, `routeBtn`, `reloadBtn`, `themeBtn` — the controls of the Sidebars tour —
+  `deviceToggle`, `routeBtn`, `reloadBtn` — the controls of the Sidebars tour —
   and `leftFrame`, which the Templates tour reaches TruACP through, plus
   `window.TrustantPanels` to turn the Chat panel back on.
 - `app.html`, for the Menus tour: `panelsBtn`/`panelsMenu`;

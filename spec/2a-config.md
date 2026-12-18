@@ -997,10 +997,10 @@ To switch providers from this screen, the user clicks the **Change Provider** bu
 
 The page header shows a "Current provider: <Ollama|Trustant>" line and a **Change Provider** button (navigates to `index.html?choose=1`).
 
-The page uses the shared Nuvolaris-style Trustant visual system defined in
+The page uses the shared Trustant visual system defined in
 [1-applist.md](1-applist.md) under "Shared Trustant visual system" and linked
 from `web/trustant-ui.css`. Keep the configuration UI compact and operational:
-neutral panels, thin table rules, Work Sans typography, restrained buttons, 4px
+surface panels, thin table rules, Inter typography, restrained buttons, 8px
 radii, and no marketing hero. Restyling must preserve all existing field ids,
 provider switching,
 own-host/Private AI discovery, model table editing, dropdown selection, save/test

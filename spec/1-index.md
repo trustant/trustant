@@ -11,10 +11,10 @@ The page shows centered the Trustant logo (`trustant-logo.svg`) in large size, t
 Show also in smaller font "Expiration date: <date>"
 
 The splash and all provider/sign-in/configuration modals use the shared
-Nuvolaris-style Trustant visual system defined in [1-applist.md](1-applist.md)
+Trustant visual system (the trustant.ai look) defined in [1-applist.md](1-applist.md)
 under "Shared Trustant visual system" and linked from `web/trustant-ui.css`.
 This page is a real splash/choice page, so a centered first-run composition is
-acceptable, but it should still use Work Sans, the shared palette tokens,
+acceptable, but it should still use Inter, the shared palette tokens,
 compact modal/card geometry, and restrained professional SaaS controls. Provider
 selection behavior and iframe recovery flows must remain unchanged during visual
 migration.

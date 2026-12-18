@@ -15,22 +15,47 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-@import url("https://fonts.googleapis.com/css2?family=Work+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap");
+/* Fonts are served from web/fonts, as on trustant.ai: no remote font services. */
+@font-face {
+    font-family: "Inter Variable";
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url("fonts/InterVariable.woff2") format("woff2");
+}
+
+@font-face {
+    font-family: "JetBrains Mono";
+    font-style: normal;
+    font-weight: 100 800;
+    font-display: swap;
+    src: url("fonts/JetBrainsMono-VariableFont_wght.ttf") format("truetype");
+}
 
 :root {
-    --nu-ink: oklch(18% .005 286);
-    --nu-paper: oklch(98.5% .002 95);
-    --nu-muted: oklch(44% .005 286);
-    --nu-rule: oklch(92% .003 286);
-    --nu-brand: oklch(68% .12 230);
-    --nu-brand-soft: oklch(88% .05 225);
-    --nu-accent: oklch(96% .01 225);
-    --nu-control-bg: oklch(97% .018 225);
-    --nu-control-border: oklch(88% .04 225);
-    --nu-control-hover: oklch(94.5% .028 225);
-    --nu-control-text: color-mix(in oklab, var(--nu-brand) 34%, var(--nu-ink));
-    --nu-signal: oklch(70% .18 47);
-    --nu-danger: oklch(55% .22 27);
+    /* The trustant.ai palette (website/static/css/trustant.css, "Terracotta
+       theme"): dark ground, the mascot's burnt orange as the accent, sage as
+       the second accent. The UI is dark only (spec/327-website-look.md). */
+    color-scheme: dark;
+    --nu-ink: #f0e9e4;
+    --nu-text: #c2b3a8;
+    --nu-paper: #100c0a;
+    --nu-surface: #1c1512;
+    --nu-muted: #a6968b;
+    --nu-rule: #30241f;
+    --nu-rule-strong: #453630;
+    --nu-brand: #e2703a;
+    --nu-brand-hover: #ef7f49;
+    --nu-on-brand: #17100c;
+    --nu-brand-soft: #e2703a3d;
+    --nu-accent: #241b17;
+    --nu-control-bg: #1c1512;
+    --nu-control-border: #453630;
+    --nu-control-hover: #241b17;
+    --nu-control-text: var(--nu-ink);
+    --nu-signal: #8fb996;
+    --nu-warn: #ffc94d;
+    --nu-danger: #ff6b5c;
     --nu-label-size: .75rem;
     --nu-label-weight: 500;
 }
@@ -41,8 +66,8 @@ html {
 }
 
 body {
-    font-family: "Work Sans", ui-sans-serif, system-ui, sans-serif;
-    font-feature-settings: "ss01", "cv11";
+    font-family: "Inter Variable", Arial, ui-sans-serif, system-ui, sans-serif;
+    font-feature-settings: "cv11";
     background: var(--nu-paper);
     color: var(--nu-ink);
 }
@@ -55,7 +80,7 @@ textarea {
 }
 
 .nu-mono {
-    font-family: "Work Sans", ui-sans-serif, system-ui, sans-serif;
+    font-family: "Inter Variable", Arial, ui-sans-serif, system-ui, sans-serif;
 }
 
 .nu-code {
@@ -86,18 +111,18 @@ textarea {
 
 .nu-topbar {
     border-bottom: 1px solid var(--nu-rule);
-    background: color-mix(in oklab, var(--nu-paper) 94%, white);
+    background: rgb(16 12 10 / .92);
 }
 
 .nu-panel,
 .nu-card {
     border: 1px solid var(--nu-rule);
-    background: color-mix(in oklab, var(--nu-paper) 92%, white);
-    border-radius: 4px;
+    background: var(--nu-surface);
+    border-radius: 12px;
 }
 
 .nu-panel {
-    background: color-mix(in oklab, var(--nu-paper) 88%, white);
+    background: var(--nu-surface);
 }
 
 .nu-card:hover {
@@ -150,17 +175,17 @@ textarea {
 }
 
 .nu-modal {
-    border: 1px solid var(--nu-rule);
-    border-radius: 4px;
-    background: color-mix(in oklab, var(--nu-paper) 92%, white);
-    box-shadow: 0 24px 60px rgb(0 0 0 / .14);
+    border: 1px solid var(--nu-rule-strong);
+    border-radius: 12px;
+    background: var(--nu-surface);
+    box-shadow: 0 24px 60px rgb(0 0 0 / .5);
 }
 
 .nu-dropdown {
     border: 1px solid var(--nu-rule);
-    border-radius: 4px;
-    background: color-mix(in oklab, var(--nu-paper) 96%, white);
-    box-shadow: 0 16px 36px rgb(0 0 0 / .12);
+    border-radius: 8px;
+    background: var(--nu-surface);
+    box-shadow: 0 16px 36px rgb(0 0 0 / .45);
 }
 
 .nu-menu-item {
@@ -256,10 +281,10 @@ textarea {
     align-items: center;
     justify-content: center;
     gap: .375rem;
-    font-family: "Work Sans", ui-sans-serif, system-ui, sans-serif;
+    font-family: "Inter Variable", Arial, ui-sans-serif, system-ui, sans-serif;
     min-height: 2.125rem;
     border: 1px solid var(--nu-rule);
-    border-radius: 4px;
+    border-radius: 8px;
     padding: .45rem .7rem;
     font-size: var(--nu-label-size);
     font-weight: var(--nu-label-weight);
@@ -273,7 +298,7 @@ textarea {
     display: none;
 }
 
-/* Workbench rails (spec/3-app.md "Sidebars"): two white, icon-only columns
+/* Workbench rails (spec/3-app.md "Sidebars"): two icon-only columns
  * either side of the workspace, borderless so they read as one frame with the
  * top and bottom strips. Each button's name is its `data-tip` tooltip and its
  * aria-label; there are no visible labels. */
@@ -287,7 +312,7 @@ textarea {
     align-items: center;
     gap: .25rem;
     padding: .5rem 0;
-    background: #fff;
+    background: var(--nu-surface);
 }
 
 .nu-rail-sep {
@@ -348,8 +373,8 @@ textarea {
     min-width: .625rem;
     height: .625rem;
     border-radius: 999px;
-    border: 1.5px solid #fff;
-    color: #fff;
+    border: 1.5px solid var(--nu-surface);
+    color: var(--nu-on-brand);
     font-size: .625rem;
     font-weight: 600;
     line-height: 1;
@@ -374,7 +399,7 @@ textarea {
     transform: translateY(-50%);
     z-index: 60;
     padding: .25rem .5rem;
-    border-radius: 4px;
+    border-radius: 8px;
     background: var(--nu-ink);
     color: var(--nu-paper);
     font-size: .75rem;
@@ -424,7 +449,7 @@ textarea {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border-radius: 4px;
+    border-radius: 8px;
     color: var(--nu-muted);
 }
 
@@ -450,13 +475,12 @@ textarea {
 
 /* The Chat panel's tab strip: Chat, Code and the data browsers
  * (spec/3-app.md "Chat tabs"). Scrolls sideways when the panel is narrow.
- * It wears the chat header's colour in the workbench theme (see "Workbench
- * theme" below): white with black labels in light, #222222 with white labels
- * in dark; the active tab is underlined in the theme's azure. */
+ * It wears the surface colour; the active tab is underlined in terracotta. */
 .wb-tabs {
-    --wb-tabs-bg: #f4f4f5;
-    --wb-tabs-ink: #232323;
-    --wb-tabs-line: var(--wb-tabs-ink);
+    --wb-tabs-bg: var(--nu-surface);
+    --wb-tabs-ink: var(--nu-ink);
+    --wb-tabs-line: var(--nu-brand);
+    border-bottom: 1px solid var(--nu-rule);
     flex-shrink: 0;
     display: flex;
     align-items: stretch;
@@ -545,14 +569,14 @@ textarea {
 }
 
 .nu-btn-primary {
-    background: var(--nu-ink);
-    border-color: var(--nu-ink);
-    color: var(--nu-paper);
+    background: var(--nu-brand);
+    border-color: var(--nu-brand);
+    color: var(--nu-on-brand);
 }
 
 .nu-btn-primary:hover {
-    background: black;
-    border-color: black;
+    background: var(--nu-brand-hover);
+    border-color: var(--nu-brand-hover);
 }
 
 .nu-btn-secondary {
@@ -567,29 +591,29 @@ textarea {
 }
 
 .nu-btn-danger {
-    background: color-mix(in oklab, var(--nu-danger) 7%, white);
-    border-color: color-mix(in oklab, var(--nu-danger) 24%, white);
+    background: color-mix(in oklab, var(--nu-danger) 7%, var(--nu-surface));
+    border-color: color-mix(in oklab, var(--nu-danger) 24%, var(--nu-surface));
     color: var(--nu-danger);
 }
 
 .nu-btn-danger:hover {
-    background: color-mix(in oklab, var(--nu-danger) 12%, white);
+    background: color-mix(in oklab, var(--nu-danger) 12%, var(--nu-surface));
 }
 
 .nu-btn-success {
-    background: color-mix(in oklab, var(--nu-signal) 14%, var(--nu-ink));
-    border-color: color-mix(in oklab, var(--nu-signal) 24%, var(--nu-ink));
-    color: white;
+    background: var(--nu-signal);
+    border-color: var(--nu-signal);
+    color: var(--nu-on-brand);
 }
 
 .nu-btn-success:hover {
-    background: color-mix(in oklab, var(--nu-signal) 24%, var(--nu-ink));
+    background: color-mix(in oklab, var(--nu-signal) 85%, white);
 }
 
 .nu-input {
     border: 1px solid var(--nu-rule);
-    border-radius: 4px;
-    background: white;
+    border-radius: 8px;
+    background: var(--nu-paper);
     color: var(--nu-ink);
 }
 
@@ -601,47 +625,47 @@ textarea {
 
 .nu-output {
     border: 1px solid var(--nu-rule);
-    border-radius: 4px;
-    background: color-mix(in oklab, var(--nu-paper) 88%, white);
+    border-radius: 8px;
+    background: var(--nu-surface);
     color: var(--nu-ink);
 }
 
 .nu-feedback {
     border: 1px solid var(--nu-rule);
-    border-radius: 4px;
-    background: color-mix(in oklab, var(--nu-paper) 90%, white);
+    border-radius: 8px;
+    background: var(--nu-surface);
     color: var(--nu-ink);
 }
 
 .nu-feedback-info {
     border-color: color-mix(in oklab, var(--nu-brand) 24%, var(--nu-rule));
-    background: color-mix(in oklab, var(--nu-brand) 7%, white);
+    background: color-mix(in oklab, var(--nu-brand) 7%, var(--nu-surface));
 }
 
 .nu-feedback-success {
     border-color: color-mix(in oklab, var(--nu-signal) 28%, var(--nu-rule));
-    background: color-mix(in oklab, var(--nu-signal) 8%, white);
+    background: color-mix(in oklab, var(--nu-signal) 8%, var(--nu-surface));
 }
 
 .nu-feedback-warning {
-    border-color: color-mix(in oklab, var(--nu-signal) 34%, var(--nu-rule));
-    background: color-mix(in oklab, var(--nu-signal) 11%, white);
+    border-color: color-mix(in oklab, var(--nu-warn) 34%, var(--nu-rule));
+    background: color-mix(in oklab, var(--nu-warn) 9%, var(--nu-surface));
 }
 
 .nu-feedback-error {
     border-color: color-mix(in oklab, var(--nu-danger) 26%, var(--nu-rule));
-    background: color-mix(in oklab, var(--nu-danger) 7%, white);
+    background: color-mix(in oklab, var(--nu-danger) 7%, var(--nu-surface));
 }
 
 .nu-feedback a {
-    color: color-mix(in oklab, var(--nu-brand) 75%, var(--nu-ink));
+    color: var(--nu-brand);
     text-decoration: underline;
 }
 
 .nu-status-pill {
     border: 1px solid var(--nu-rule);
     border-radius: 999px;
-    background: color-mix(in oklab, var(--nu-paper) 92%, white);
+    background: var(--nu-surface);
     color: var(--nu-muted);
     font-size: var(--nu-label-size);
     font-weight: var(--nu-label-weight);
@@ -661,9 +685,9 @@ textarea {
 }
 
 .nu-chip-active {
-    border-color: var(--nu-ink);
-    background: var(--nu-ink);
-    color: var(--nu-paper);
+    border-color: var(--nu-brand);
+    background: var(--nu-brand);
+    color: var(--nu-on-brand);
 }
 
 .nu-segment-btn {
@@ -681,16 +705,16 @@ textarea {
 }
 
 .nu-segment-btn-active {
-    background: var(--nu-ink);
-    color: var(--nu-paper);
+    background: var(--nu-brand);
+    color: var(--nu-on-brand);
 }
 
 .nu-link {
-    color: color-mix(in oklab, var(--nu-brand) 75%, var(--nu-ink));
+    color: var(--nu-brand);
 }
 
 .nu-link:hover {
-    color: var(--nu-ink);
+    color: var(--nu-brand-hover);
     text-decoration: underline;
 }
 
@@ -723,7 +747,7 @@ textarea {
 }
 
 .nu-app-table {
-    font-family: "Work Sans", ui-sans-serif, system-ui, sans-serif;
+    font-family: "Inter Variable", Arial, ui-sans-serif, system-ui, sans-serif;
     font-size: var(--nu-label-size);
     font-weight: var(--nu-label-weight);
     letter-spacing: 0;
@@ -756,16 +780,16 @@ textarea {
 }
 
 .nu-banner {
-    border: 1px solid color-mix(in oklab, var(--nu-signal) 30%, white);
-    border-radius: 4px;
-    background: color-mix(in oklab, var(--nu-signal) 10%, white);
+    border: 1px solid color-mix(in oklab, var(--nu-brand) 30%, var(--nu-surface));
+    border-radius: 8px;
+    background: color-mix(in oklab, var(--nu-brand) 10%, var(--nu-surface));
     color: var(--nu-ink);
 }
 
 .nu-debug-log {
     border: 1px solid var(--nu-rule);
-    border-radius: 4px;
-    background: color-mix(in oklab, var(--nu-paper) 88%, white);
+    border-radius: 8px;
+    background: var(--nu-surface);
     color: var(--nu-ink);
 }
 
@@ -776,7 +800,7 @@ textarea {
 }
 
 .nu-avatar-b {
-    background: white;
+    background: var(--nu-surface);
     border-color: var(--nu-rule);
     color: var(--nu-ink);
 }
@@ -788,14 +812,14 @@ textarea {
 }
 
 .nu-avatar-d {
-    background: color-mix(in oklab, var(--nu-signal) 12%, white);
-    border-color: color-mix(in oklab, var(--nu-signal) 26%, white);
+    background: color-mix(in oklab, var(--nu-signal) 12%, var(--nu-surface));
+    border-color: color-mix(in oklab, var(--nu-signal) 26%, var(--nu-surface));
     color: var(--nu-ink);
 }
 
 .nu-avatar-e {
-    background: color-mix(in oklab, var(--nu-danger) 8%, white);
-    border-color: color-mix(in oklab, var(--nu-danger) 22%, white);
+    background: color-mix(in oklab, var(--nu-danger) 8%, var(--nu-surface));
+    border-color: color-mix(in oklab, var(--nu-danger) 22%, var(--nu-surface));
     color: var(--nu-ink);
 }
 
@@ -817,7 +841,7 @@ textarea {
     position: fixed;
     /* Light enough that the application underneath stays readable, which is
        what tells the user where they are in it. */
-    background: rgb(255 255 255 / 66%);
+    background: rgb(16 12 10 / 72%);
     z-index: 9998;
     /* Deliberately not animated. A transition on the geometry means the hole
        arrives after the card has already invited the click, so the press lands
@@ -841,10 +865,11 @@ textarea {
     overflow-y: auto;
     width: 320px;
     max-width: calc(100vw - 16px);
-    background: white;
-    border: 1px solid var(--nu-rule);
-    border-radius: 4px;
-    box-shadow: 0 10px 30px rgb(0 0 0 / 12%);
+    background: var(--nu-surface);
+    color: var(--nu-ink);
+    border: 1px solid var(--nu-rule-strong);
+    border-radius: 8px;
+    box-shadow: 0 10px 30px rgb(0 0 0 / 45%);
     padding: 14px 16px;
     transition: top .25s ease, left .25s ease;
 }
@@ -909,7 +934,7 @@ textarea {
     border: 1px solid var(--nu-control-border);
     background: var(--nu-control-bg);
     color: var(--nu-control-text);
-    border-radius: 4px;
+    border-radius: 8px;
     padding: 5px 12px;
     font-size: .875rem;
 }
@@ -921,11 +946,11 @@ textarea {
 .tutorial-btn-primary {
     background: var(--nu-brand);
     border-color: var(--nu-brand);
-    color: white;
+    color: var(--nu-on-brand);
 }
 
 .tutorial-btn-primary:hover {
-    background: color-mix(in oklab, var(--nu-brand) 88%, black);
+    background: var(--nu-brand-hover);
 }
 
 /* Skipping and exiting are small links on one line at the foot of the card:
@@ -950,144 +975,59 @@ textarea {
     color: var(--nu-ink);
 }
 
-/* Workbench theme (spec/3-app.md "Theme"): app.html sets html[data-theme]
- * to light or dark before its first paint. The accents are one harmonic
- * palette of azure (the main colour: hover, active, buttons), blue, yellow
- * and orange, with red only for errors and danger. Dark mode redefines the --nu-* tokens only inside the
- * frame bars and the workspace, so every existing rule there recolours itself
- * while modals and the other pages keep their look. The only modals that follow
- * the theme are the windows of the Code tab (.code-dialog). */
-html[data-theme="light"] {
-    --wb-accent: #0ea5e9;
-    --wb-accent-ink: #0369a1;
-    --wb-active-bg: #e0f2fe;
-    --wb-orange: #f28c28;
-}
-
-html[data-theme="dark"] {
-    --wb-accent: #38bdf8;
-    --wb-accent-ink: #38bdf8;
-    --wb-active-bg: rgb(56 189 248 / .16);
-    --wb-orange: #ff9a3c;
-}
-
-html[data-theme] .nu-rail,
-html[data-theme] #topStrip,
-html[data-theme] #bottomStrip,
-html[data-theme] .code-dialog,
-html[data-theme] #workbenchBody {
-    --nu-brand: var(--wb-accent-ink);
-    --nu-brand-soft: var(--wb-active-bg);
-}
-
-/* Azure is the main colour: a hovered icon turns azure, a clicked/active one
- * is azure on an azure tint. */
+/* Workbench theme (spec/3-app.md "Theme"): dark only, the trustant.ai
+ * palette. app.html sets html[data-theme="dark"] before its first paint so the
+ * chat and the data browsers, which theme themselves, get it too. The frame
+ * bars are the surface, the workspace behind the panels is the ground; the
+ * main colour (hover, active, buttons, focus) is the terracotta --nu-brand,
+ * sage is "clean", red only errors and danger. */
 html[data-theme] .nu-rail-btn:hover:not(:disabled),
 html[data-theme] .nu-rail .nu-menu-item:hover:not(:disabled) {
-    color: var(--wb-accent-ink);
+    color: var(--nu-brand);
 }
 
 html[data-theme] .nu-rail-btn.is-active,
 html[data-theme] .nu-rail-group:has(> .nu-flyout:not(.hidden)) > .nu-rail-btn {
-    background: var(--wb-active-bg);
-    color: var(--wb-accent-ink);
+    background: var(--nu-brand-soft);
+    color: var(--nu-brand);
 }
 
 html[data-theme] #topStrip .nu-btn-secondary:hover {
-    border-color: var(--wb-accent);
-    color: var(--wb-accent-ink);
+    border-color: var(--nu-brand);
+    color: var(--nu-brand);
 }
 
 html[data-theme] .wb-tab:hover:not(:disabled) {
-    color: var(--wb-accent-ink);
+    color: var(--nu-brand);
 }
 
-/* Changes badge: azure when clean, orange when there are changes. */
+/* Changes badge: sage when clean, orange when there are changes. */
 html[data-theme] .nu-rail-badge.bg-green-500 {
-    background: var(--wb-accent);
-    color: #191919;
+    background: var(--nu-signal);
+    color: var(--nu-on-brand);
 }
 
 html[data-theme] .nu-rail-badge.bg-orange-500 {
-    background: var(--wb-orange);
-    color: #191919;
+    background: var(--nu-brand);
+    color: var(--nu-on-brand);
 }
 
-html[data-theme="light"] .wb-tabs {
-    --wb-tabs-bg: #ffffff;
-    --wb-tabs-ink: #191919;
-    --wb-tabs-line: #0369a1;
-    border-bottom: 1px solid #e5e5e5;
-}
-
-html[data-theme="dark"] .wb-tabs {
-    --wb-tabs-bg: #222222;
-    --wb-tabs-ink: #ffffff;
-    --wb-tabs-line: #38bdf8;
-    border-bottom: 1px solid #363636;
-}
-
-/* Windows of the Code tab: white in light, the bars' grey in dark. */
-html[data-theme="light"] .code-dialog {
-    background: #ffffff;
-}
-
-html[data-theme="dark"] .code-dialog {
-    color-scheme: dark;
-    --nu-danger: #ff5c5c;
-}
-
-/* Dark: the four frame bars and the windows of the Code tab are dark grey with white
- * icons and text; the workspace behind the panels is the chat's darker grey. */
 html[data-theme="dark"] .nu-rail,
 html[data-theme="dark"] #topStrip,
 html[data-theme="dark"] #bottomStrip,
 html[data-theme="dark"] .code-dialog {
-    --nu-ink: #ffffff;
-    --nu-paper: #222222;
-    --nu-muted: #b3b3b3;
-    --nu-rule: #363636;
-    --nu-accent: #303030;
-    --nu-control-text: #ffffff;
-    --nu-control-bg: #303030;
-    --nu-control-border: #363636;
-    --nu-control-hover: #303030;
-    background: #222222;
-    color: #ffffff;
+    background: var(--nu-surface);
+    color: var(--nu-ink);
+}
+
+html[data-theme="dark"] .wb-tabs {
+    --wb-tabs-bg: var(--nu-surface);
+    --wb-tabs-ink: var(--nu-ink);
+    --wb-tabs-line: var(--nu-brand);
 }
 
 html[data-theme="dark"] #workbenchBody {
-    --nu-rule: #363636;
-    --nu-muted: #b3b3b3;
-    background: #1c1c1c;
-}
-
-html[data-theme="dark"] .nu-rail-badge {
-    border-color: #222222;
-}
-
-/* The logo: the colour SVG in light, the white mark in dark. */
-.wb-logo-dark {
-    display: none;
-}
-
-html[data-theme="dark"] .wb-logo-light {
-    display: none;
-}
-
-html[data-theme="dark"] .wb-logo-dark {
-    display: block;
-}
-
-/* Theme toggle: the last button of the left rail. It shows the moon in
- * light (go dark) and the sun in dark (go light). */
-#themeBtn .wb-sun,
-html[data-theme="dark"] #themeBtn .wb-moon {
-    display: none;
-}
-
-html[data-theme="dark"] #themeBtn .wb-sun {
-    display: block;
+    background: var(--nu-paper);
 }
 
 /* Code tab (spec/11-files.md). Every colour comes from a [data-code-theme]
@@ -1318,7 +1258,7 @@ html[data-theme="dark"] #themeBtn .wb-sun {
     gap: 1rem;
     padding: .625rem .75rem;
     border: 1px solid var(--ct-rule);
-    border-radius: 4px;
+    border-radius: 8px;
     text-align: left;
     background: var(--ct-bg);
     color: var(--ct-fg);
@@ -1343,7 +1283,32 @@ html[data-theme="dark"] #themeBtn .wb-sun {
     font: 400 12px/18px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* Basic Light: the colours of the workbench in light mode. */
+/* Terracotta: the colours of the workbench (the trustant.ai palette). */
+[data-code-theme="terracotta"] {
+    color-scheme: dark;
+    --ct-bg: #100c0a;
+    --ct-side: #1c1512;
+    --ct-fg: #f0e9e4;
+    --ct-muted: #a6968b;
+    --ct-rule: #30241f;
+    --ct-hover: #241b17;
+    --ct-active: #3a2419;
+    --ct-accent: #e2703a;
+    --ct-accent-ink: #17100c;
+    --ct-selection: rgb(226 112 58 / .3);
+    --ct-caret: #e2703a;
+    --ct-c: #8a7b70;
+    --ct-s: #8fb996;
+    --ct-k: #ef7f49;
+    --ct-n: #ffc94d;
+    --ct-f: #f0b48c;
+    --ct-t: #d9c27a;
+    --ct-g: #ef7f49;
+    --ct-a: #ffc94d;
+    --ct-danger: #ff6b5c;
+}
+
+/* Basic Light. */
 [data-code-theme="basic-light"] {
     color-scheme: light;
     --ct-bg: #ffffff;
@@ -1368,7 +1333,7 @@ html[data-theme="dark"] #themeBtn .wb-sun {
     --ct-danger: #d32f2f;
 }
 
-/* Basic Dark: the colours of the workbench in dark mode. */
+/* Basic Dark. */
 [data-code-theme="basic-dark"] {
     color-scheme: dark;
     --ct-bg: #1c1c1c;
@@ -1516,4 +1481,9 @@ html[data-theme="dark"] #themeBtn .wb-sun {
     --ct-g: #1f70a8;
     --ct-a: #8a6800;
     --ct-danger: #c42b28;
+}
+
+/* The logo is dark artwork: inverted to read on the dark ground, as on trustant.ai. */
+img[src="trustant-logo.svg"] {
+    filter: invert(1) brightness(1.08);
 }

@@ -47,7 +47,7 @@
 
     // The frame's own background, seen while a view loads: no white flash in dark.
     function frameBackground() {
-        return theme === 'dark' ? '#1c1c1c' : '#fff';
+        return theme === 'dark' ? '#100c0a' : '#fff';
     }
 
     function setTheme(t) {

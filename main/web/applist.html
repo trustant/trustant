@@ -116,7 +116,7 @@
                         <option value="name">Name</option>
                         <option value="repo">Repository</option>
                     </select>
-                    <div class="inline-flex rounded border border-[color:var(--nu-rule)] overflow-hidden bg-white">
+                    <div class="inline-flex rounded border border-[color:var(--nu-rule)] overflow-hidden bg-[color:var(--nu-surface)]">
                         <button id="gridViewBtn" type="button" onclick="setAppView('grid')" title="Show applications as cards"
                             class="nu-segment-btn">Grid</button>
                         <button id="listViewBtn" type="button" onclick="setAppView('list')" title="Show applications as a list"
@@ -152,7 +152,7 @@
         <div class="nu-modal p-6 w-full max-w-5xl mx-4 flex flex-col" style="height: 85vh;">
             <div class="flex items-center justify-between gap-3 mb-4">
                 <h3 class="text-lg font-medium">Licenses</h3>
-                <div class="inline-flex rounded border border-[color:var(--nu-rule)] overflow-hidden bg-white" role="tablist">
+                <div class="inline-flex rounded border border-[color:var(--nu-rule)] overflow-hidden bg-[color:var(--nu-surface)]" role="tablist">
                     <button type="button" role="tab" data-legal-tab="deps" onclick="showLegalTab('deps')"
                         title="Third-party components and their licenses" class="nu-segment-btn">DEPS</button>
                     <button type="button" role="tab" data-legal-tab="notice" onclick="showLegalTab('notice')"
@@ -292,7 +292,7 @@
                                 class="nu-btn nu-btn-secondary nu-btn-compact">
                                 Copy Key
                             </button>
-                            <span id="addAppSshCopied" class="text-green-700 text-xs hidden">Copied!</span>
+                            <span id="addAppSshCopied" class="text-[color:var(--nu-signal)] text-xs hidden">Copied!</span>
                         </div>
                     </div>
                 </div>
@@ -348,7 +348,7 @@
                             class="nu-btn nu-btn-secondary nu-btn-compact">
                             Copy Key
                         </button>
-                        <span id="ownStarterSshCopied" class="text-green-700 text-xs hidden">Copied!</span>
+                        <span id="ownStarterSshCopied" class="text-[color:var(--nu-signal)] text-xs hidden">Copied!</span>
                     </div>
                 </div>
             </div>
@@ -463,10 +463,10 @@
                 </svg>
                 <p id="gitPushStatusMessage" class="mt-2 text-[color:var(--nu-muted)]">Pushing to production...</p>
                 <div id="gitPushProgress" class="mt-4 text-left" aria-live="polite">
-                    <div id="gitPushProgressTrack" class="h-2.5 w-full overflow-hidden rounded-full bg-gray-200" role="progressbar" aria-label="Git push progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                    <div id="gitPushProgressTrack" class="h-2.5 w-full overflow-hidden rounded-full bg-[color:var(--nu-rule)]" role="progressbar" aria-label="Git push progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                         <div id="gitPushProgressBar" class="h-full rounded-full bg-cyan-500 transition-[width] duration-500 ease-out" style="width: 0%"></div>
                     </div>
-                    <div class="mt-2 flex items-center justify-between text-xs text-gray-500">
+                    <div class="mt-2 flex items-center justify-between text-xs text-[color:var(--nu-muted)]">
                         <span id="gitPushProgressStep">Starting...</span><span id="gitPushProgressPercent">0%</span>
                     </div>
                 </div>
@@ -515,7 +515,7 @@
                                     class="nu-btn nu-btn-secondary nu-btn-compact">
                                     Copy Key
                                 </button>
-                                <span id="gitPushSshCopied" class="text-green-700 text-xs hidden">Copied!</span>
+                                <span id="gitPushSshCopied" class="text-[color:var(--nu-signal)] text-xs hidden">Copied!</span>
                             </div>
                         </div>
                     </div>
@@ -570,10 +570,10 @@
                 </svg>
                 <p id="publishStatusMessage" class="mt-2 text-[color:var(--nu-muted)]">Publishing to production...</p>
                 <div id="publishProgress" class="mt-4 text-left" aria-live="polite">
-                    <div id="publishProgressTrack" class="h-2.5 w-full overflow-hidden rounded-full bg-gray-200" role="progressbar" aria-label="Publish progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                    <div id="publishProgressTrack" class="h-2.5 w-full overflow-hidden rounded-full bg-[color:var(--nu-rule)]" role="progressbar" aria-label="Publish progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                         <div id="publishProgressBar" class="h-full rounded-full bg-cyan-500 transition-[width] duration-500 ease-out" style="width: 0%"></div>
                     </div>
-                    <div class="mt-2 flex items-center justify-between text-xs text-gray-500">
+                    <div class="mt-2 flex items-center justify-between text-xs text-[color:var(--nu-muted)]">
                         <span id="publishProgressStep">Starting...</span><span id="publishProgressPercent">0%</span>
                     </div>
                 </div>
@@ -681,10 +681,10 @@
             <h3 id="launchTitle" class="text-lg font-medium mb-2">Launching <span id="launchAppName"></span></h3>
             <p id="launchMessage" class="text-[color:var(--nu-muted)] mb-4">Preparing launch...</p>
                     <div id="launchProgress" class="mb-4 text-left" aria-live="polite">
-                        <div id="launchProgressTrack" class="h-2.5 w-full overflow-hidden rounded-full bg-gray-200" role="progressbar" aria-label="Application launch progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                        <div id="launchProgressTrack" class="h-2.5 w-full overflow-hidden rounded-full bg-[color:var(--nu-rule)]" role="progressbar" aria-label="Application launch progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                             <div id="launchProgressBar" class="h-full rounded-full bg-cyan-500 transition-[width] duration-500 ease-out" style="width: 0%"></div>
                         </div>
-                        <div class="mt-2 flex items-center justify-between text-xs text-gray-500">
+                        <div class="mt-2 flex items-center justify-between text-xs text-[color:var(--nu-muted)]">
                             <span id="launchProgressStep">Starting...</span><span id="launchProgressPercent">0%</span>
                         </div>
                     </div>
@@ -708,7 +708,7 @@
                 <h3 class="text-lg font-medium">Environment Variables for <span id="missingEnvAppName"></span></h3>
                 <button onclick="cancelMissingEnv()" class="nu-close text-2xl leading-none">&times;</button>
             </div>
-            <div id="missingEnvBanner" class="hidden mx-4 mt-4 p-3 text-sm border border-red-500 text-red-700 rounded"></div>
+            <div id="missingEnvBanner" class="hidden mx-4 mt-4 p-3 text-sm border border-red-500 text-[color:var(--nu-danger)] rounded"></div>
             <div id="missingEnvLoading" class="p-8 text-center text-[color:var(--nu-muted)]">Loading...</div>
             <div id="missingEnvContent" class="hidden flex-1 overflow-y-auto p-4">
                 <table class="nu-table text-sm min-w-[720px]">
@@ -732,7 +732,7 @@
                     <span id="missingEnvPredefinedStatus" class="text-sm text-[color:var(--nu-muted)]"></span>
                 </div>
             </div>
-            <div id="missingEnvError" class="hidden p-4 text-left text-red-700 text-sm nu-code nu-output mx-4 mb-4 max-h-48 overflow-y-auto whitespace-pre-wrap"></div>
+            <div id="missingEnvError" class="hidden p-4 text-left text-[color:var(--nu-danger)] text-sm nu-code nu-output mx-4 mb-4 max-h-48 overflow-y-auto whitespace-pre-wrap"></div>
             <div class="flex gap-3 p-4 border-t border-[color:var(--nu-rule)]">
                 <button id="missingEnvSaveBtn" onclick="saveMissingEnv()" class="nu-btn nu-btn-primary flex-1">Save</button>
                 <button onclick="cancelMissingEnv()" class="nu-btn nu-btn-secondary flex-1">Cancel</button>
@@ -2387,7 +2387,7 @@
                     <div class="px-4 py-3 border-y border-[color:var(--nu-rule)] bg-[color:var(--nu-accent)]">
                         <div class="grid grid-cols-2 gap-2 text-sm">
                             <a href="${links.local}" target="_blank" class="nu-btn nu-btn-secondary">${weblinkIcon()} Development</a>
-                            ${links.production ? `<a href="${links.production}" target="_blank" class="nu-btn nu-btn-secondary">${weblinkIcon()} Production</a>` : '<span class="nu-btn border-[color:var(--nu-rule)] text-[color:var(--nu-muted)] bg-white">No production</span>'}
+                            ${links.production ? `<a href="${links.production}" target="_blank" class="nu-btn nu-btn-secondary">${weblinkIcon()} Production</a>` : '<span class="nu-btn border-[color:var(--nu-rule)] text-[color:var(--nu-muted)] bg-[color:var(--nu-surface)]">No production</span>'}
                         </div>
                     </div>
                     <div class="p-3 flex flex-wrap gap-2">
