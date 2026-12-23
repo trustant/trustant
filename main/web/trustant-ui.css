@@ -1517,3 +1517,172 @@ html[data-theme="dark"] #themeBtn .wb-sun {
     --ct-a: #8a6800;
     --ct-danger: #c42b28;
 }
+
+/* Designs tab (spec/343-figma-modes.md): pages of thumbnails and a large view. */
+.designs-view {
+    display: flex;
+    flex-direction: column;
+    background: var(--designs-bg);
+    color: var(--nu-ink);
+    --designs-bg: #ffffff;
+    --designs-stage: #ececec;
+}
+
+html[data-theme="dark"] .designs-view {
+    color-scheme: dark;
+    --nu-ink: #ffffff;
+    --nu-paper: #222222;
+    --nu-muted: #b3b3b3;
+    --nu-danger: #ff5c5c;
+    --designs-bg: #1c1c1c;
+    --designs-stage: #111111;
+}
+
+.designs-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem;
+    padding: .5rem .75rem;
+    border-bottom: 1px solid var(--nu-rule);
+    font-size: .8125rem;
+}
+
+html[data-theme="dark"] .designs-view .nu-btn-primary:hover {
+    background: #ffffff;
+    border-color: #ffffff;
+}
+
+.designs-bar > :first-child {
+    flex: 1;
+    min-width: 0;
+}
+
+.designs-list {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: .75rem;
+}
+
+.designs-empty,
+.designs-error {
+    padding: 1rem .75rem;
+    font-size: .875rem;
+}
+
+.designs-error {
+    color: var(--nu-danger);
+}
+
+.designs-page + .designs-page {
+    margin-top: 1.5rem;
+}
+
+.designs-page-head {
+    display: flex;
+    align-items: baseline;
+    gap: .5rem;
+    margin-bottom: .6rem;
+    cursor: pointer;
+}
+
+.designs-page-head h3 {
+    font-size: .95rem;
+    font-weight: 600;
+}
+
+.designs-page-head small {
+    color: var(--nu-muted);
+}
+
+.designs-grid {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 1rem;
+}
+
+.design-item {
+    width: 202px;
+    font-size: .8125rem;
+}
+
+.design-item label {
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+    margin-top: .35rem;
+    cursor: pointer;
+}
+
+.design-item label span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.design-thumb {
+    display: block;
+    width: 202px;
+    max-height: 440px;
+    overflow: hidden;
+    border: 1px solid var(--nu-rule);
+    border-radius: 6px;
+    cursor: zoom-in;
+}
+
+.design-item:has(input:checked) .design-thumb {
+    border-color: var(--nu-brand);
+    outline: 2px solid var(--nu-brand);
+}
+
+.design-thumb:focus-visible {
+    outline: 2px solid var(--nu-brand);
+    outline-offset: 2px;
+}
+
+.design-thumb .design-render {
+    pointer-events: none;
+}
+
+.design-render {
+    display: block;
+    text-align: left;
+}
+
+.design-dialog {
+    width: 94vw;
+    height: 92vh;
+    max-width: none;
+    max-height: none;
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--nu-rule);
+    border-radius: 8px;
+    background: var(--designs-bg);
+    color: var(--nu-ink);
+}
+
+.design-dialog::backdrop {
+    background: rgb(0 0 0 / .6);
+}
+
+.design-dialog-body {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+.design-stage {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 16px;
+    background: var(--designs-stage);
+}
+
+.design-large {
+    margin: 0 auto;
+    box-shadow: 0 2px 16px rgb(0 0 0 / .25);
+}

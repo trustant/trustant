@@ -46,6 +46,7 @@
     <script src="js/hermes.js"></script>
     <script src="js/code-highlight.js"></script>
     <script src="js/code-tab.js"></script>
+    <script src="js/designs-tab.js"></script>
     <script src="js/tutorial.js" defer></script>
     <link rel="stylesheet" href="js/xterm.css">
     <link rel="stylesheet" href="trustant-ui.css">
@@ -247,6 +248,31 @@
                                     </div>
                                 </div>
                             </section>
+                        </div>
+                        <!-- Designs tab (spec/343-figma-modes.md): the pages
+                             made in Design mode, filled by designs-tab.js. -->
+                        <div id="designsView" class="wb-tab-view designs-view hidden">
+                            <div class="designs-bar">
+                                <span id="designsCount" role="status"></span>
+                                <button id="designsClear" type="button" class="nu-btn nu-btn-compact hidden">Clear</button>
+                                <button id="designsUse" type="button" class="nu-btn nu-btn-compact nu-btn-primary" disabled>Use in Build</button>
+                            </div>
+                            <div id="designsError" class="designs-error hidden" role="alert"></div>
+                            <p id="designsEmpty" class="designs-empty hidden">No designs yet. In the chat, select Design and describe the pages you want.</p>
+                            <div id="designsList" class="designs-list"></div>
+                            <dialog id="designDialog" class="design-dialog" aria-labelledby="designTitle">
+                                <div class="design-dialog-body">
+                                    <div class="designs-bar">
+                                        <strong id="designTitle"></strong>
+                                        <label><input type="checkbox" id="designSelect"> Select</label>
+                                        <button id="designZoom" type="button" class="nu-btn nu-btn-compact"></button>
+                                        <button id="designPrev" type="button" class="nu-btn nu-btn-compact" aria-label="Previous design">&larr;</button>
+                                        <button id="designNext" type="button" class="nu-btn nu-btn-compact" aria-label="Next design">&rarr;</button>
+                                        <button id="designClose" type="button" class="nu-btn nu-btn-compact">Close</button>
+                                    </div>
+                                    <div id="designStage" class="design-stage"></div>
+                                </div>
+                            </dialog>
                         </div>
                     </div>
                 </section>
@@ -1284,7 +1310,8 @@
             milvus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9z"/><path d="M18.5 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>',
             web: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg>',
             data: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="8" ry="2.5"/><path d="M4 5.5 6 19c.2 1.2 2.9 2 6 2s5.8-.8 6-2l2-13.5"/><text x="12" y="16" font-size="6.5" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="system-ui,sans-serif">S3</text></svg>',
-            code: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg>'
+            code: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg>',
+            designs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="8" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="6" rx="1.5"/></svg>'
         };
         const CHAT_TABS = [
             { id: 'chat', label: 'Chat', icon: CHAT_TAB_ICONS.chat },
@@ -1294,7 +1321,8 @@
             { id: 'milvus', label: 'VectorDB', browser: true, icon: CHAT_TAB_ICONS.milvus },
             { id: 'web', label: 'Web', browser: true, icon: CHAT_TAB_ICONS.web },
             { id: 'data', label: 'Data', browser: true, icon: CHAT_TAB_ICONS.data },
-            { id: 'code', label: 'Code', icon: CHAT_TAB_ICONS.code }
+            { id: 'code', label: 'Code', icon: CHAT_TAB_ICONS.code },
+            { id: 'designs', label: 'Designs', icon: CHAT_TAB_ICONS.designs }
         ];
         const PANELS_KEY = 'trustant.panels';
         const PANEL_MIN_WIDTH = 160;
@@ -1460,6 +1488,8 @@
             document.getElementById('leftFrame').classList.toggle('hidden', active !== 'chat');
             document.getElementById('codeView').classList.toggle('hidden', active !== 'code');
             showCodeTab(active === 'code');
+            document.getElementById('designsView').classList.toggle('hidden', active !== 'designs');
+            TrustantDesigns.show(active === 'designs');
             for (const t of CHAT_TABS.filter((t) => t.browser)) {
                 let view = document.getElementById('browser-' + t.id);
                 if (t.id === active && !view) {
@@ -1496,6 +1526,8 @@
                 }
                 tab.onclick = () => selectChatTab(def.id);
                 bar.appendChild(tab);
+                // The strip scrolls when the panel is narrow.
+                if (def.id === active) requestAnimationFrame(() => tab.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
             }
         }
 
@@ -1549,35 +1581,22 @@
             });
         });
 
-        // Design mode in the chat asks for the Figma plugin and its connection
-        // code (spec/343-figma-modes.md): both need this page's session.
-        window.addEventListener('message', async (e) => {
+        // Designs and the chat (spec/343-figma-modes.md). The Designs tab sends
+        // the selected designs to the chat, which attaches them in Build; the
+        // chat opens the tab at the page it just made.
+        function useDesignsInBuild(selection) {
             const frame = document.getElementById('leftFrame');
-            if (e.source !== frame.contentWindow) return;
-            const d = e.data;
-            if (!d || d.type !== 'trustant-figma') return;
-            if (d.action === 'plugin') {
-                const link = document.createElement('a');
-                link.href = '/api/figma/plugin.zip';
-                link.download = 'trustant-figma-plugin.zip';
-                link.click();
-                return;
-            }
-            if (d.action !== 'code') return;
             let origin;
             try { origin = new URL(frame.src).origin; } catch (err) { return; }
-            let reply;
-            try {
-                const resp = await fetch('/api/figma/pair', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ name: appName })
-                });
-                reply = await resp.json();
-            } catch (err) {
-                reply = { error: 'Trustant did not answer. Try again.' };
-            }
-            frame.contentWindow.postMessage({ type: 'trustant-figma-code', code: reply.code, error: reply.error }, origin);
+            selectChatTab('chat');
+            frame.contentWindow.postMessage({ type: 'trustant-use-designs', selection }, origin);
+        }
+        window.addEventListener('message', (e) => {
+            if (e.source !== document.getElementById('leftFrame').contentWindow) return;
+            const d = e.data;
+            if (!d || d.type !== 'trustant-open-designs') return;
+            selectChatTab('designs');
+            TrustantDesigns.focus(d.page);
         });
 
         // Device, route and reload act on the App preview: they are off while

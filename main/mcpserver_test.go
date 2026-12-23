@@ -40,7 +40,15 @@ func TestMain(m *testing.M) {
 		runFakeMCPServer()
 		return
 	}
-	os.Exit(m.Run())
+	// Tests save configurations, which also writes Pi's: never the user's own.
+	piDir, err := os.MkdirTemp("", "trustant-pi-")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("PI_CODING_AGENT_DIR", piDir)
+	code := m.Run()
+	os.RemoveAll(piDir)
+	os.Exit(code)
 }
 
 func runFakeMCPServer() {

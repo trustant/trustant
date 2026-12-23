@@ -54,11 +54,6 @@ assets, `POST /api/auth/login`, `GET /api/version`, and `GET /api/status`.
 Unauthenticated page requests redirect to `/login.html?next=<path>`. Protected
 API requests return HTTP `401` JSON.
 
-`/api/v1/figma/{pair,designs,result}` skip the session because they carry their
-own authentication, a one-time code and then a token for one app
-([343-figma-modes.md](343-figma-modes.md)). The code itself is issued only to a
-session.
-
 Authentication endpoints:
 
 - `POST /api/auth/login` accepts `{ "username": "...", "password": "..." }`;

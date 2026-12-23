@@ -359,6 +359,6 @@ content up to five rows, then scrolls; Enter sends, Shift+Enter adds a newline.
 The Send/Stop button stays one row high (issue #186; see `acp/SPEC.md`).
 
 For managed Pi, a selector before the text box chooses the mode of the message:
-**Plan** writes only `plans/*.md`, **Design** only saves a Figma prototype,
+**Plan** writes only `plans/*.md`, **Design** only saves designs, shown in the Designs tab,
 **Build** (the default) works as before and accepts images, Figma links and
-prototypes. See [343-figma-modes.md](343-figma-modes.md).
+designs. See [343-figma-modes.md](343-figma-modes.md).

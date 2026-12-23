@@ -1,25 +1,27 @@
-# Issue #343: Plan / Design / Build modes, with Figma prototypes
+# Issue #343: Plan / Design / Build modes, with a Designs tab
 
 ## Context
 
 The issue asks for a selector on the chat line, before the text box:
 
 - **Plan** only writes the plan of the application.
-- **Design** makes a prototype in Figma.
-- **Build** implements the app, from Figma prototypes made in the session, a Figma link, or images.
+- **Design** makes designs, shown in a Designs tab.
+- **Build** implements the app, from designs selected in that tab, a Figma link, or images.
 
 Today the chat has no modes and sends text only (`send()` in `main/acp/web/ChatApp.tsx`).
 
-**Figma constraint.** Only clients in Figma's catalog can use its remote MCP server, and the REST API cannot create blank files or draw. Decision: ship a **Trustant Figma plugin** that draws what the agent designs.
-
-**Difference from the issue:** the user opens a new Figma file and runs the plugin there; Trustant cannot create the file.
+**Why not in Figma.** Only clients in Figma's catalog can draw through its MCP
+server, and its REST API cannot draw. A Trustant plugin for Figma was built and
+tried; it did not work for the user, needs the desktop app and a manual setup,
+and was removed (it is in the history of this branch, commit `1aa7dfb`). The
+designs are shown in Trustant instead. Reading a Figma link in Build stays.
 
 ## Decisions
 
 - The selector appears for **managed Pi only**: the restrictions are enforced in Pi's Trustant extension, which Hermes and custom agents do not load.
 - Default is **Build**, which behaves as today. The choice is remembered per app in the browser.
 - Template (notebook) steps and the first-launch bootstrap always run in Build. `!command` is unchanged.
-- Plans go to `plans/<slug>.md` and prototypes to `design/<id>/`. Both are normal app files, saved in git.
+- Plans go to `plans/<slug>.md` and designs to `design/<id>/design.json`. Both are normal app files, saved in git.
 - One issue, one branch (`issue-343` here and in `main/acp`), three phases, each testable alone.
 
 ## Phase 1: selector and Plan mode (`main/acp`)
@@ -56,100 +58,78 @@ Today the chat has no modes and sends text only (`send()` in `main/acp/web/ChatA
    - Reduce nodes to layout, text, colours, fonts and component names, with a size cap, and attach that text plus the PNG. Mark it as untrusted design data, not instructions.
    - Clear messages for: no token, no access, rate limit, file too large.
 
-## Phase 3: Design mode and the Figma plugin
+## Phase 3: Design mode and the Designs tab
 
-**Start with a spike.** From Figma desktop, check that a development plugin can call Trustant over plain `http` at `trustant.miniops.me`, on ports 80 and 8910. Browsers may block this as mixed content or local network access. If blocked, use the plugin's file import/export (step 4) as the main path and update the plan.
+A **page** is `design/<id>/design.json`; the **designs** on it are its screens.
 
-1. **Design tool** (`extensions/trustant-runtime.ts`): `trustant_design_save` validates and writes `design/<id>/design.json`. The format is small and versioned: screens, auto-layout frames, text, rectangles, ellipses, inline SVG, colours, and click links between screens. Limit nodes and size; errors name the bad field so the agent can fix it. Saving an existing id makes a new revision.
-2. **Bridge** (new `main/figma.go`, routes in `main/main.go`):
-   - `GET /api/figma/plugin.zip` (session required): the plugin, with this server's origin in the manifest's `allowedDomains`.
-   - `POST /api/figma/pair` (session required): one-time code, 10 minutes, for one app.
-   - `/api/v1/figma/{pair,designs,result}` for the plugin: exchange the code for a bearer token limited to that app's designs, list and fetch designs, send back results. Add these to `publicAuthPath` in `main/auth.go`, since they carry their own auth. They answer CORS `*` without cookies (the plugin's origin is `null`), limit pairing attempts, and check paths and sizes.
-3. **Plugin** (new `main/figma-plugin/`: `manifest.json`, `code.js`, `ui.html`; plain JS, embedded in the binary): pair, choose a design, draw it on a new page, add the prototype links, export one PNG per screen, and send back the PNGs and node ids. A redraw makes a new page and never edits the user's work.
-4. **Offline path:** the plugin can also open a `design.json` and export a result file that the user attaches in Build.
-5. **Result:** saved as `design/<id>/result.json` and `design/<id>/<screen>.png`.
-6. **UI:** after a save, the chat shows a card with "Open in Figma" (`https://www.figma.com/design/new`), "Get plugin", the pairing code and the state (waiting / drawn). In Build, **Session prototype** lists the designs of the current session first, then the app's others, and attaches `design.json` plus the PNGs. It works before drawing too, without PNGs.
-   - TruACP reads `design/` directly. The app page (`web/app.html`) handles pairing and download, called by `postMessage` with an origin check, because those routes need its session.
+1. **Design tool**, `trustant_design_save` in `extensions/trustant-runtime.ts`:
+   adds or replaces the given screens of a page, one per call, so that a long
+   answer cannot lose them all; `removeScreens` drops some. Every save is a new
+   revision. Errors name the bad field. When the model stops at its output
+   limit, the chat says whether anything was saved. Fields given one level off
+   (a `gap` beside its `layout`) are moved, not refused. With Thinking at its
+   default, Design asks a model known to think for low thinking, or it drafts
+   whole screens there and saves nothing; a chosen level is respected.
+2. **`GET /api/designs/<app>`** (new `main/designs.go`, session required): every
+   page with its designs, newest first. `ETag` / `If-None-Match`, since the tab
+   asks every 3 seconds while it is shown.
+3. **Designs tab** (`web/app.html`, new `web/js/designs-tab.js`), after Code:
+   - Each page is a section with its designs as thumbnails, drawn from the
+     format by the browser. Designs appear while Design mode saves them.
+   - Clicking one opens it large: previous and next, fit or full size, and the
+     `linkTo` links work.
+   - A checkbox on each design and on each page. **Use in Build** opens the
+     chat, selects Build, and attaches the selection.
+4. **Chat** (`main/acp`): `+` lists the pages with a checkbox for each design.
+   A page attached again replaces its earlier attachment. After Design saves, a
+   card offers **View designs** and **Add to context**.
+5. **Safety.** A `design.json` can come from a pulled repository: files are
+   opened with `os.Root` and links are not followed; the renderer uses only
+   checked numbers, colours and names, text as text, and svg as an image, which
+   cannot run scripts or load anything.
 
 ## Specs and process
 
 - `util/ghlogin.sh` is **missing** from this checkout. `gh` can read the repo, but check it can write before starting.
 - Issue #343 already exists: keep the original request in its body and add this plan below. Write the same plan to `spec/343-figma-modes.md`.
-- Update `spec/pi.md`, `spec/trustant-pi-runtime.md`, `spec/2a-config.md`, `spec/authentication.md`, `main/acp/SPEC.md`, and the table in `AGENTS.md`. Add `figma-plugin` to `exclude_dir` in `main/.air.toml`.
+- Update `spec/pi.md`, `spec/trustant-pi-runtime.md`, `spec/2a-config.md`, `spec/authentication.md`, `main/acp/SPEC.md`, and the table in `AGENTS.md`.
 - PRs for `main/acp` and the top level, with the comment listing them and `close #343`. No push to plugin repositories.
 
 ## Verification
 
 - **`main/acp`** (vitest): the policy table per mode, including `bash`, symlinks, `..` and unknown tools; mode fixed during a turn; templates always Build; attachment limits; link parsing; token never in output; design validation.
-- **`main`** (`go test ./...`): token file mode and redaction; `input` in the Pi models; pairing expiry, single use and app isolation; CORS; path traversal; manifest origin.
+- **`main`** (`go test ./...`): token file mode and redaction; `input` in the Pi models; designs listing, path traversal and links, `ETag`.
 - **In the VM** (`./run.sh`, on the FQDN), with a real model:
   1. Plan: ask for an app. Only `plans/*.md` changes in `git status`.
   2. Build: attach an image, then a Figma link, and check the result resembles them. Repeat with a model without vision.
-  3. Design: ask for a two-screen prototype, draw it from Figma desktop, click through it, then select it in Build and implement it.
+  3. Design: ask for two pages of designs, view them large in the Designs tab, then select some in Build and implement them.
   4. Hermes: no selector, chat works as before.
   5. Check the composer in light and dark themes and at narrow width.
 
-## Limits
-
-- Importing the plugin manifest needs the **Figma desktop app**. Publishing it to Figma Community is outside this issue.
-- Official Figma MCP support, with automatic file creation, could follow if Figma accepts Trustant in its catalog.
-
 ## Implementation status
 
-Phases 1, 2 and 3 are implemented. Differences from the plan above:
+All three phases are implemented. Notes:
 
-- **The spike was not run**: it needs the Figma desktop app. Both ways are
-  shipped, the connection code and the file, so the plugin works either way.
-  Drawing is tested against a stand-in for the Figma API, not in Figma.
-- **Session prototype** lists all the app's prototypes, newest first. It does
-  not separate the current session's from the others.
-- A prototype is drawn on the current page when that page is empty, or when
-  Figma allows no more pages (Starter files have three); then it goes to the
-  right of the existing work. Otherwise it gets a new page.
 - Attachments are for messages in the chat line only. Running an ad-hoc step
   again uses Build and its text, without the attachments.
-- The "In the VM" checks with a real model, Hermes, and a real Figma token and
-  link are still to be done by hand.
+- Designs are attached as text (the format below), so they also work with models
+  that do not accept images.
+- The "In the VM" checks with Hermes and with a real Figma token and link are
+  still to be done by hand.
 
-### Changes after the first use
+### Design format
 
-- **Screens are saved one at a time.** Asked for the whole prototype in one
-  call, a real model drafted it in its reasoning, hit its output limit twice and
-  saved nothing. `trustant_design_save` now adds or replaces the given screens;
-  `removeScreens` drops some; a link may name a screen saved later. All saves of
-  a turn are one revision, marked `draft` until the turn ends.
-- **The output limit is reported in the chat** in Design, saying whether any
-  screen was saved. ACP reports that stop as a normal end.
-- **The plugin draws by itself.** While its window is open and connected it
-  looks every 3 seconds and draws the newest prototype once, when it is complete
-  and not drawn. It remembers its connection (`figma.clientStorage`); a server
-  restart still needs a new code.
-- **The link goes to the chat** as a message, and to `url` in `result.json`,
-  where the agent finds it when asked. It needs `figma.fileKey`
-  (`enablePrivatePluginApi`); when Figma does not give it, the plugin asks for
-  the link of the file.
-- **Add to context** on the card attaches the prototype, drawn or not, and
-  selects Build.
+`design/<id>/design.json`: `{version: 1, id, name, revision, updatedAt,
+screens}`. `designProblem` in `main/acp/extensions/trustant-runtime.ts` is the
+definition and `main/web/js/designs-tab.js` draws it: change them together.
+Limits: 9 designs on a page, 1500 nodes, 16 levels, 1 MB. A `layout` is a
+flexbox; a design taller than its `height` is shown whole.
 
-### Prototype format
+### Messages between the chat and the app page
 
-`design/<id>/design.json`: `{version: 1, id, name, revision, draft?,
-updatedAt, screens}`. `designProblem` in `main/acp/extensions/trustant-runtime.ts` is the
-definition, and `main/figma-plugin/code.js` draws it: change them together.
-Limits: 9 screens, 1500 nodes, 16 levels, 1 MB. `result.json` holds the drawn
-`revision`; a prototype counts as drawn only when it equals the design's.
-
-### Plugin API
-
-| Route | Access | Does |
+| Message | From | Does |
 |---|---|---|
-| `POST /api/figma/pair` `{name}` | session | One-time code for one app, 10 minutes; a new code replaces the old one |
-| `GET /api/figma/plugin.zip` | session | The plugin, allowed to call only the origin it was downloaded from |
-| `POST /api/v1/figma/pair` `{code}` | code | Bearer token for that app, 12 hours; 429 after 10 wrong codes in 10 minutes |
-| `GET /api/v1/figma/designs[?id=]` | token | The app's prototypes with `drawn` and `draft`, or one `design.json`; 409 for a draft |
-| `POST /api/v1/figma/result?id=` | token | `{revision, fileKey?, screens: [{id, nodeId, png}]}`; 409 when the prototype changed meanwhile or is a draft |
+| `{type: "trustant-open-designs", page}` | chat | Shows the Designs tab at that page |
+| `{type: "trustant-use-designs", selection: [{page, designs: [id]}]}` | app page | Selects Build and attaches the designs |
 
-Codes and tokens are in memory: a server restart asks for a new code. The
-`/api/v1/` routes answer CORS `*` without credentials, since a plugin's origin
-is `null`. Files are opened with `os.Root`, and links are
-replaced, never followed.
+Each side accepts them only from the other's window.
