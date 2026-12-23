@@ -111,10 +111,30 @@ Phases 1, 2 and 3 are implemented. Differences from the plan above:
 - The "In the VM" checks with a real model, Hermes, and a real Figma token and
   link are still to be done by hand.
 
+### Changes after the first use
+
+- **Screens are saved one at a time.** Asked for the whole prototype in one
+  call, a real model drafted it in its reasoning, hit its output limit twice and
+  saved nothing. `trustant_design_save` now adds or replaces the given screens;
+  `removeScreens` drops some; a link may name a screen saved later. All saves of
+  a turn are one revision, marked `draft` until the turn ends.
+- **The output limit is reported in the chat** in Design, saying whether any
+  screen was saved. ACP reports that stop as a normal end.
+- **The plugin draws by itself.** While its window is open and connected it
+  looks every 3 seconds and draws the newest prototype once, when it is complete
+  and not drawn. It remembers its connection (`figma.clientStorage`); a server
+  restart still needs a new code.
+- **The link goes to the chat** as a message, and to `url` in `result.json`,
+  where the agent finds it when asked. It needs `figma.fileKey`
+  (`enablePrivatePluginApi`); when Figma does not give it, the plugin asks for
+  the link of the file.
+- **Add to context** on the card attaches the prototype, drawn or not, and
+  selects Build.
+
 ### Prototype format
 
-`design/<id>/design.json`: `{version: 1, id, name, revision, updatedAt,
-screens}`. `designProblem` in `main/acp/extensions/trustant-runtime.ts` is the
+`design/<id>/design.json`: `{version: 1, id, name, revision, draft?,
+updatedAt, screens}`. `designProblem` in `main/acp/extensions/trustant-runtime.ts` is the
 definition, and `main/figma-plugin/code.js` draws it: change them together.
 Limits: 9 screens, 1500 nodes, 16 levels, 1 MB. `result.json` holds the drawn
 `revision`; a prototype counts as drawn only when it equals the design's.
@@ -126,8 +146,8 @@ Limits: 9 screens, 1500 nodes, 16 levels, 1 MB. `result.json` holds the drawn
 | `POST /api/figma/pair` `{name}` | session | One-time code for one app, 10 minutes; a new code replaces the old one |
 | `GET /api/figma/plugin.zip` | session | The plugin, allowed to call only the origin it was downloaded from |
 | `POST /api/v1/figma/pair` `{code}` | code | Bearer token for that app, 12 hours; 429 after 10 wrong codes in 10 minutes |
-| `GET /api/v1/figma/designs[?id=]` | token | The app's prototypes, or one `design.json` |
-| `POST /api/v1/figma/result?id=` | token | `{revision, screens: [{id, nodeId, png}]}`; 409 when the prototype changed meanwhile |
+| `GET /api/v1/figma/designs[?id=]` | token | The app's prototypes with `drawn` and `draft`, or one `design.json`; 409 for a draft |
+| `POST /api/v1/figma/result?id=` | token | `{revision, fileKey?, screens: [{id, nodeId, png}]}`; 409 when the prototype changed meanwhile or is a draft |
 
 Codes and tokens are in memory: a server restart asks for a new code. The
 `/api/v1/` routes answer CORS `*` without credentials, since a plugin's origin

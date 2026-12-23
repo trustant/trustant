@@ -19,8 +19,40 @@
 
 figma.showUI(__html__, { width: 360, height: 440, themeColors: true });
 
+/** The key of this file, for its link. Figma may refuse it to a plugin. */
+function fileKey() {
+  try {
+    return figma.fileKey || '';
+  } catch (error) {
+    return '';
+  }
+}
+
+/** The connection outlives the window. Without storage, ask for a new code. */
+const CONNECTION = 'trustant-connection';
+async function savedConnection() {
+  try {
+    return await figma.clientStorage.getAsync(CONNECTION) || null;
+  } catch (error) {
+    return null;
+  }
+}
+
 figma.ui.onmessage = async (message) => {
-  if (!message || message.type !== 'draw') return;
+  if (!message) return;
+  if (message.type === 'ready') {
+    figma.ui.postMessage({ type: 'init', fileKey: fileKey(), connection: await savedConnection() });
+    return;
+  }
+  if (message.type === 'connection') {
+    try {
+      await figma.clientStorage.setAsync(CONNECTION, message.connection);
+    } catch (error) {
+      // Only means a new code the next time.
+    }
+    return;
+  }
+  if (message.type !== 'draw') return;
   try {
     figma.ui.postMessage({ type: 'drawn', result: await draw(message.design) });
   } catch (error) {
@@ -184,6 +216,7 @@ async function draw(design) {
       x += screen.width + GAP;
     }
     for (const [node, target] of links) {
+      if (!frames[target]) continue; // a screen that was never made
       await node.setReactionsAsync([{
         trigger: { type: 'ON_CLICK' },
         actions: [{

@@ -196,6 +196,38 @@ func TestFigmaResult(t *testing.T) {
 		t.Errorf("result.json = %s", got)
 	}
 
+	if got, _ := os.ReadFile(filepath.Join(dir, "result.json")); strings.Contains(string(got), "url") {
+		t.Errorf("link without a file key: %s", got)
+	}
+	for key, link := range map[string]string{
+		"AbC123":     "https://www.figma.com/design/AbC123?node-id=1-2",
+		"x/../evil?": "",
+	} {
+		sent := strings.Replace(body("2", "home", figmaTestPNG), "{", `{"fileKey":"`+key+`",`, 1)
+		if w := figmaCall(figmaTestResult, "POST", "/?id=shop", token, sent); w.Code != 200 {
+			t.Fatalf("result with a key: %d %s", w.Code, w.Body)
+		}
+		var got struct{ URL string }
+		data, _ := os.ReadFile(filepath.Join(dir, "result.json"))
+		if json.Unmarshal(data, &got); got.URL != link {
+			t.Errorf("url for %q = %q", key, got.URL)
+		}
+	}
+	if w := figmaCall(figmaTestDesigns, "GET", "/", token, ""); !strings.Contains(w.Body.String(), `"drawn":true`) {
+		t.Errorf("not listed as drawn: %s", w.Body)
+	}
+
+	// While Design mode adds screens nothing is drawn.
+	designFile := filepath.Join(dir, "design.json")
+	data, _ := os.ReadFile(designFile)
+	os.WriteFile(designFile, bytes.Replace(data, []byte("{"), []byte(`{"draft":true,`), 1), 0644)
+	if w := figmaCall(figmaTestDesigns, "GET", "/?id=shop", token, ""); w.Code != 409 {
+		t.Errorf("draft: %d", w.Code)
+	}
+	if w := figmaCall(figmaTestResult, "POST", "/?id=shop", token, body("2", "home", figmaTestPNG)); w.Code != 409 {
+		t.Errorf("result of a draft: %d", w.Code)
+	}
+
 	// A design folder that is itself a link is not a prototype.
 	outside := t.TempDir()
 	os.WriteFile(filepath.Join(outside, "design.json"), []byte(`{"version":1,"screens":[{"id":"a"}]}`), 0644)

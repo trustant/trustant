@@ -60,7 +60,11 @@ const (
 	figmaCodeAlphabet   = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 )
 
-var figmaIDPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$`)
+var (
+	figmaIDPattern      = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$`)
+	figmaFileKeyPattern = regexp.MustCompile(`^[A-Za-z0-9]{1,100}$`)
+	figmaNodeIDPattern  = regexp.MustCompile(`^[0-9]{1,20}:[0-9]{1,20}$`)
+)
 
 type figmaGrant struct {
 	app     string
@@ -333,7 +337,10 @@ type figmaDesign struct {
 	Name      string `json:"name"`
 	Revision  int    `json:"revision"`
 	UpdatedAt string `json:"updatedAt"`
-	Screens   []struct {
+	// Draft: Design mode is still adding screens. Drawn: this revision is in Figma.
+	Draft   bool `json:"draft,omitempty"`
+	Drawn   bool `json:"drawn"`
+	Screens []struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	} `json:"screens"`
@@ -364,7 +371,23 @@ func readFigmaDesign(root *os.Root, id string) (*figmaDesign, []byte, error) {
 		return nil, nil, fmt.Errorf("the prototype cannot be read")
 	}
 	design.ID = id
+	design.Drawn = figmaDrawnRevision(root, dir) == design.Revision
 	return &design, data, nil
+}
+
+func figmaDrawnRevision(root *os.Root, dir string) int {
+	name := filepath.Join(dir, "result.json")
+	info, err := root.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > figmaMaxDesignBytes {
+		return -1
+	}
+	result := struct {
+		Revision int `json:"revision"`
+	}{-1}
+	if data, err := root.ReadFile(name); err != nil || json.Unmarshal(data, &result) != nil {
+		return -1
+	}
+	return result.Revision
 }
 
 // withFigmaApp resolves the bearer token to its application.
@@ -388,9 +411,13 @@ func withFigmaApp(next func(http.ResponseWriter, *http.Request, string, *os.Root
 // handleFigmaPluginDesigns lists the prototypes, or returns the one in ?id=.
 func handleFigmaPluginDesigns(w http.ResponseWriter, r *http.Request, app string, root *os.Root) {
 	if id := r.URL.Query().Get("id"); id != "" {
-		_, data, err := readFigmaDesign(root, id)
+		design, data, err := readFigmaDesign(root, id)
 		if err != nil {
 			figmaError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		if design.Draft {
+			figmaError(w, http.StatusConflict, "Trustant is still designing this prototype. Wait for it to finish.")
 			return
 		}
 		writeFigmaJSON(w, http.StatusOK, json.RawMessage(data))
@@ -417,7 +444,8 @@ func handleFigmaPluginResult(w http.ResponseWriter, r *http.Request, app string,
 		return
 	}
 	var req struct {
-		Revision int `json:"revision"`
+		Revision int    `json:"revision"`
+		FileKey  string `json:"fileKey"`
 		Screens  []struct {
 			ID     string `json:"id"`
 			NodeID string `json:"nodeId"`
@@ -433,7 +461,7 @@ func handleFigmaPluginResult(w http.ResponseWriter, r *http.Request, app string,
 		figmaError(w, http.StatusBadRequest, "Invalid JSON")
 		return
 	}
-	if req.Revision != design.Revision {
+	if req.Revision != design.Revision || design.Draft {
 		figmaError(w, http.StatusConflict, "The prototype changed in Trustant while it was drawn. Draw it again.")
 		return
 	}
@@ -448,6 +476,7 @@ func handleFigmaPluginResult(w http.ResponseWriter, r *http.Request, app string,
 	result := struct {
 		Revision int     `json:"revision"`
 		DrawnAt  string  `json:"drawnAt"`
+		URL      string  `json:"url,omitempty"`
 		Screens  []drawn `json:"screens"`
 	}{Revision: req.Revision, DrawnAt: time.Now().UTC().Format(time.RFC3339), Screens: []drawn{}}
 	for _, screen := range req.Screens {
@@ -462,6 +491,12 @@ func handleFigmaPluginResult(w http.ResponseWriter, r *http.Request, app string,
 	if len(result.Screens) != len(design.Screens) {
 		figmaError(w, http.StatusBadRequest, "The plugin did not send every screen")
 		return
+	}
+	if figmaFileKeyPattern.MatchString(req.FileKey) {
+		result.URL = "https://www.figma.com/design/" + req.FileKey
+		if node := result.Screens[0].NodeID; figmaNodeIDPattern.MatchString(node) {
+			result.URL += "?node-id=" + strings.Replace(node, ":", "-", 1)
+		}
 	}
 	encoded, err := json.MarshalIndent(result, "", "  ")
 	if err == nil {

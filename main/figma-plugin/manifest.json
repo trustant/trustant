@@ -5,6 +5,7 @@
   "main": "code.js",
   "ui": "ui.html",
   "editorType": ["figma"],
+  "enablePrivatePluginApi": true,
   "documentAccess": "dynamic-page",
   "networkAccess": {
     "allowedDomains": ["none"],
