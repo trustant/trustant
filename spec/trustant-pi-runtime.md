@@ -142,6 +142,14 @@ Version 2 revalidates the host contract inside Pi and:
 - blocks Pi shell calls that would run `ops ide deploy` or start another
   `ops ide devel` process. The existing Trustant-managed development watcher
   is the sole owner of live action packaging and deployment;
+- enforces the mode of the message (issue #343). TruACP writes it to the private
+  file named by `TRUSTANT_MODE_FILE` before each prompt; the extension reads it
+  once, in `before_agent_start`, so it cannot change during a turn. Plan and
+  Design are allowlists: reads, runtime status and MCP discovery, plus
+  `write`/`edit` of `plans/*.md` in Plan or `trustant_design_save` in Design.
+  Everything else, `bash` and unknown tools included, is hidden from the model
+  and refused. No file means Build; an invalid one blocks changes;
+- applies the secret-file checks to `grep`, `find` and `ls` too;
 - keeps TruACP's explicit user `!` shell path outside Pi and its tool hooks.
   The browser never executes a process or supplies cwd: the Node host accepts
   only an active session id plus command, resolves the session-owned workbench,
@@ -254,6 +262,8 @@ Tests must cover:
   scans across model-visible output;
 - missing extension or MCP config failing before launch;
 - managed manifest/workbench/MCP validation in TruACP and inside Pi;
+- the tools allowed in each mode, links and `..` in plan paths, and prototype
+  validation;
 - typed extension metadata and rejection of session cwd escape;
 - corrected Redis-only `auth_setup` remains available while `secret_ensure`,
   generated-wrapper/archive writes, and mutating service-MCP tools are rejected;

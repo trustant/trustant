@@ -1,0 +1,133 @@
+<!-- Trustant's Figma plugin, window (spec/343-figma-modes.md). SERVER is filled in on download. -->
+<style>
+  body { margin: 0; padding: 16px; font: 12px Inter, sans-serif; color: var(--figma-color-text); background: var(--figma-color-bg); }
+  h1 { margin: 0 0 6px; font-size: 13px; }
+  p { margin: 0 0 10px; color: var(--figma-color-text-secondary); }
+  input[type=text] { box-sizing: border-box; width: 100%; padding: 8px; margin-bottom: 8px; border: 1px solid var(--figma-color-border); border-radius: 6px; background: var(--figma-color-bg); color: inherit; font: 14px monospace; }
+  button { width: 100%; padding: 8px; margin-bottom: 6px; border: 0; border-radius: 6px; background: var(--figma-color-bg-brand); color: var(--figma-color-text-onbrand); font: inherit; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  #status { min-height: 32px; margin: 8px 0; color: var(--figma-color-text); }
+  #status.error { color: var(--figma-color-text-danger); }
+  section { margin-bottom: 14px; }
+  [hidden] { display: none; }
+</style>
+<section id="connect">
+  <h1>Connect to Trustant</h1>
+  <p>Type the code shown in the Trustant chat.</p>
+  <form id="pair">
+    <input type="text" id="code" aria-label="Code" autocomplete="off" spellcheck="false" maxlength="9">
+    <button>Connect</button>
+  </form>
+</section>
+<section id="choose" hidden>
+  <h1 id="app"></h1>
+  <p>Choose the prototype to draw.</p>
+  <div id="designs"></div>
+</section>
+<div id="status" role="status"></div>
+<section>
+  <h1>Or open a file</h1>
+  <p>If Trustant cannot be reached, open the design.json downloaded from the chat.</p>
+  <input type="file" id="file" accept=".json,application/json" aria-label="design.json">
+</section>
+<script>
+  const SERVER = "__TRUSTANT_SERVER__";
+  const $ = (id) => document.getElementById(id);
+  let token = '';
+  let finish = null;
+
+  function status(text, error) {
+    $('status').textContent = text;
+    $('status').className = error ? 'error' : '';
+  }
+
+  async function api(path, options) {
+    let response;
+    try {
+      response = await fetch(SERVER + '/api/v1/figma/' + path, Object.assign({
+        headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { Authorization: 'Bearer ' + token } : {}),
+      }, options));
+    } catch (error) {
+      throw new Error('Trustant cannot be reached at ' + SERVER + '. Use the file below instead.');
+    }
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (response.status === 401 && token) {
+        token = '';
+        $('connect').hidden = false;
+        $('choose').hidden = true;
+      }
+      throw new Error(body.error || 'Trustant answered HTTP ' + response.status);
+    }
+    return body;
+  }
+
+  /** One action at a time, with its error in the status line. */
+  async function run(task) {
+    for (const button of document.querySelectorAll('button, #file')) button.disabled = true;
+    try { await task(); } catch (error) { status(error.message, true); }
+    for (const button of document.querySelectorAll('button, #file')) button.disabled = false;
+  }
+
+  function draw(design) {
+    status('Drawing…');
+    return new Promise((resolve, reject) => {
+      finish = { resolve, reject };
+      parent.postMessage({ pluginMessage: { type: 'draw', design } }, '*');
+    });
+  }
+  window.onmessage = (event) => {
+    const message = event.data && event.data.pluginMessage;
+    if (!message || !finish) return;
+    if (message.type === 'drawn') finish.resolve(message.result);
+    else if (message.type === 'error') finish.reject(new Error(message.message));
+    else return;
+    finish = null;
+  };
+
+  async function showDesigns() {
+    const { app, designs } = await api('designs');
+    $('app').textContent = app;
+    $('designs').replaceChildren(...designs.map((design) => {
+      const button = document.createElement('button');
+      button.textContent = design.name;
+      button.onclick = () => run(async () => {
+        const found = await api('designs?id=' + encodeURIComponent(design.id));
+        const result = await draw(found);
+        status('Sending the pictures to Trustant…');
+        await api('result?id=' + encodeURIComponent(design.id), { method: 'POST', body: JSON.stringify(result) });
+        status('Drawn. Select Build in Trustant to use it.');
+      });
+      return button;
+    }));
+    $('connect').hidden = true;
+    $('choose').hidden = false;
+    status(designs.length ? '' : 'This application has no prototypes yet.');
+  }
+
+  $('pair').onsubmit = (event) => {
+    event.preventDefault();
+    run(async () => {
+      status('Connecting…');
+      const answer = await api('pair', { method: 'POST', body: JSON.stringify({ code: $('code').value }) });
+      token = answer.token;
+      await showDesigns();
+    });
+  };
+
+  $('file').onchange = () => run(async () => {
+    const file = $('file').files[0];
+    $('file').value = '';
+    if (!file) return;
+    let design;
+    try { design = JSON.parse(await file.text()); } catch (error) { throw new Error('This file is not a design.json.'); }
+    const result = await draw(design);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([JSON.stringify({
+      format: 'trustant-figma-result', version: 1, design, screens: result.screens,
+    })], { type: 'application/json' }));
+    link.download = design.id + '-figma.json';
+    link.click();
+    status('Drawn. Attach the saved ' + link.download + ' to a Build message in Trustant.');
+  });
+</script>

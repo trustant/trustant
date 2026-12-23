@@ -114,6 +114,7 @@
                         <th class="text-left">Model</th>
                         <th class="text-left">Context Size</th>
                         <th class="text-left">Max Output</th>
+                        <th class="text-left" title="The model accepts images">Images</th>
                         <th class="text-left">For coding</th>
                         <th class="text-right">Actions</th>
                     </tr>
@@ -222,6 +223,29 @@
                 </div>
                 <label class="flex items-center gap-2 text-sm text-[color:var(--nu-muted)]">
                     <input type="checkbox" id="notebookClearToken" onchange="renderNotebookTokenStatus()">
+                    Remove the configured token
+                </label>
+            </div>
+        </div>
+
+        <!-- Figma (spec/343-figma-modes.md) -->
+        <div class="nu-card p-5 mb-4" id="figmaSettings">
+            <h2 class="text-lg font-medium mb-1">Figma</h2>
+            <p class="text-sm text-[color:var(--nu-muted)] mb-4">
+                Needed only to attach Figma links in the chat. Create a personal access token in Figma,
+                Settings, Security, with the "File content: read" scope.
+            </p>
+            <div class="space-y-3">
+                <div>
+                    <label for="figmaToken" class="block text-sm font-medium text-[color:var(--nu-ink)] mb-1">Personal access token</label>
+                    <input type="password" id="figmaToken" autocomplete="new-password"
+                        placeholder="Leave empty to keep the configured token"
+                        oninput="renderFigmaTokenStatus()"
+                        class="nu-input w-full px-3 py-2 text-sm">
+                    <p id="figmaTokenStatus" class="text-xs text-[color:var(--nu-muted)] mt-2"></p>
+                </div>
+                <label class="flex items-center gap-2 text-sm text-[color:var(--nu-muted)]">
+                    <input type="checkbox" id="figmaClearToken" onchange="renderFigmaTokenStatus()">
                     Remove the configured token
                 </label>
             </div>
@@ -495,6 +519,9 @@ trumcp -l         # show where it is registered</pre>
                 document.getElementById('notebookGitHubToken').value = '';
                 document.getElementById('notebookClearToken').checked = false;
                 renderNotebookTokenStatus();
+                document.getElementById('figmaToken').value = '';
+                document.getElementById('figmaClearToken').checked = false;
+                renderFigmaTokenStatus();
                 loadLicenseStatus();
                 if (config.provider === 'private') {
                     await loadPrivateModels();
@@ -701,6 +728,18 @@ trumcp -l         # show where it is registered</pre>
                 : 'No token configured. Template save, add, and remove actions will stay disabled.';
         }
 
+        function renderFigmaTokenStatus() {
+            const status = document.getElementById('figmaTokenStatus');
+            const replacement = document.getElementById('figmaToken').value.trim();
+            const clear = document.getElementById('figmaClearToken');
+            clear.disabled = !config.figma?.has_token && !replacement;
+            if (clear.checked) status.textContent = 'The current token will be removed when you save.';
+            else if (replacement) status.textContent = 'A new token will be stored when you save.';
+            else status.textContent = config.figma?.has_token
+                ? 'Token configured. Leave this field empty to keep it.'
+                : 'No token configured. Figma links cannot be attached.';
+        }
+
         function renderPrivateHost() {
             const section = document.getElementById('privateHostSection');
             section.classList.toggle('hidden', config.provider !== 'private');
@@ -822,6 +861,7 @@ trumcp -l         # show where it is registered</pre>
                 config.models = {};
                 for (const name of models) {
                     config.models[name] = { maxToken: DEFAULT_CONTEXT, maxOutput: DEFAULT_MAX_OUTPUT };
+                    if (typeof data.vision?.[name] === 'boolean') config.models[name].vision = data.vision[name];
                 }
                 // A discovered catalog requires an explicit Pi selection; do
                 // not silently reuse an identifier from the previous host.
@@ -852,7 +892,7 @@ trumcp -l         # show where it is registered</pre>
             document.getElementById('refreshModelsBtn').classList.toggle('hidden', !config.provider || config.provider === 'ollama' || config.provider === 'private');
 
             if (keys.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-[color:var(--nu-muted)]">No models configured</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-[color:var(--nu-muted)]">No models configured</td></tr>';
                 return;
             }
             tbody.innerHTML = keys.map(name => {
@@ -876,6 +916,12 @@ trumcp -l         # show where it is registered</pre>
                             onchange="setModelLimit('${escapeAttr(name)}', 'maxOutput', this.value, this)"
                             title="Maximum output tokens. Empty uses the default (${formatSize(DEFAULT_MAX_OUTPUT)})."
                             class="nu-input nu-code w-24 px-2 py-1 text-xs">
+                    </td>
+                    <td>
+                        <input type="checkbox" ${models[name]?.vision === true ? 'checked' : ''}
+                            onchange="setModelVision('${escapeAttr(name)}', this.checked)"
+                            aria-label="${escapeAttr(name)} accepts images"
+                            title="The model accepts images, so the chat can attach them">
                     </td>
                     <td>
                         <span class="inline-flex items-center rounded-full border px-2 py-0.5 text-xs ${badgeClass}">
@@ -1021,6 +1067,16 @@ trumcp -l         # show where it is registered</pre>
                     ? effectiveContext(entry)
                     : effectiveMaxOutput(entry));
             }
+        }
+
+        function setModelVision(name, vision) {
+            let entry = config.models[name];
+            if (entry == null || typeof entry !== 'object') {
+                const legacy = typeof entry === 'string' ? parseSizeInput(entry) : null;
+                entry = Number.isFinite(legacy) && legacy > 0 ? { maxToken: legacy } : {};
+                config.models[name] = entry;
+            }
+            entry.vision = vision;
         }
 
         function hasModelRole(entry, roles) {
@@ -1191,6 +1247,10 @@ trumcp -l         # show where it is registered</pre>
             if (document.getElementById('notebookClearToken').checked) {
                 notebook.clear_token = true;
             }
+            const figma = {};
+            const figmaToken = document.getElementById('figmaToken').value.trim();
+            if (figmaToken) figma.token = figmaToken;
+            if (document.getElementById('figmaClearToken').checked) figma.clear_token = true;
             return {
                 provider: config.provider || '',
                 base_url: baseURL,
@@ -1205,6 +1265,7 @@ trumcp -l         # show where it is registered</pre>
                     email: document.getElementById('gitEmail').value.trim()
                 },
                 notebook,
+                figma,
                 apps: config.apps || {},
                 // Echoed back for the same reason as `apps`: this POST is a
                 // full-document write, so a field left out here is erased from

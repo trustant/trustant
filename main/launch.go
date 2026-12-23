@@ -1312,6 +1312,7 @@ func handleLaunchGet(w http.ResponseWriter, r *http.Request, app string) {
 		"TRUSTANT_RUNTIME_CONFIG=" + runtimeManifestPath,
 		"TRUSTANT_PI_EXTENSION_PATH=" + extensionPath,
 		"PI_SKIP_VERSION_CHECK=1",
+		"TRUSTANT_FIGMA_TOKEN_FILE=" + figmaTokenPath(),
 	}
 	managedEnv = append(managedEnv, notebookEnv...)
 	// One-shot bootstrap (spec/4-launch.md): an app created with a notebook to

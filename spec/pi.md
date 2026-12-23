@@ -81,6 +81,9 @@ OpenAI-compatible endpoint, or any model whose `/api/status` entry omits limits
 default stays 32768, since raising it would over-claim output capacity on
 models that cap lower.
 
+A model whose entry has `vision: true` is written with
+`"input": ["text", "image"]`; without it Pi drops images (issue #343).
+
 Both limits are user-editable per model in Configure (see
 [2a-config.md](2a-config.md)), for every provider: a catalog that reports no
 size, or a wrong one, is exactly the case this has to fix. An absent value in
@@ -354,3 +357,8 @@ unexecuted prompt is injected into Pi or its model context. See
 The TruACP composer textarea starts one row high and auto-grows with its
 content up to five rows, then scrolls; Enter sends, Shift+Enter adds a newline.
 The Send/Stop button stays one row high (issue #186; see `acp/SPEC.md`).
+
+For managed Pi, a selector before the text box chooses the mode of the message:
+**Plan** writes only `plans/*.md`, **Design** only saves a Figma prototype,
+**Build** (the default) works as before and accepts images, Figma links and
+prototypes. See [343-figma-modes.md](343-figma-modes.md).

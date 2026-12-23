@@ -1549,6 +1549,37 @@
             });
         });
 
+        // Design mode in the chat asks for the Figma plugin and its connection
+        // code (spec/343-figma-modes.md): both need this page's session.
+        window.addEventListener('message', async (e) => {
+            const frame = document.getElementById('leftFrame');
+            if (e.source !== frame.contentWindow) return;
+            const d = e.data;
+            if (!d || d.type !== 'trustant-figma') return;
+            if (d.action === 'plugin') {
+                const link = document.createElement('a');
+                link.href = '/api/figma/plugin.zip';
+                link.download = 'trustant-figma-plugin.zip';
+                link.click();
+                return;
+            }
+            if (d.action !== 'code') return;
+            let origin;
+            try { origin = new URL(frame.src).origin; } catch (err) { return; }
+            let reply;
+            try {
+                const resp = await fetch('/api/figma/pair', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: appName })
+                });
+                reply = await resp.json();
+            } catch (err) {
+                reply = { error: 'Trustant did not answer. Try again.' };
+            }
+            frame.contentWindow.postMessage({ type: 'trustant-figma-code', code: reply.code, error: reply.error }, origin);
+        });
+
         // Device, route and reload act on the App preview: they are off while
         // the App panel is closed, and Reload also while a redeploy or clean
         // is running.

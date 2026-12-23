@@ -47,10 +47,12 @@ type piConfig struct {
 // persist in trustant.json under the active provider's `models` map.
 // All three fields are optional (omitempty); zero values are dropped.
 type ModelLimits struct {
-	MaxToken         int                `json:"maxToken,omitempty"`
-	MaxInput         int                `json:"maxInput,omitempty"`
-	MaxOutput        int                `json:"maxOutput,omitempty"`
-	Reasoning        *bool              `json:"reasoning,omitempty"`
+	MaxToken  int   `json:"maxToken,omitempty"`
+	MaxInput  int   `json:"maxInput,omitempty"`
+	MaxOutput int   `json:"maxOutput,omitempty"`
+	Reasoning *bool `json:"reasoning,omitempty"`
+	// Vision: the model accepts images. Absent means unknown, treated as no.
+	Vision           *bool              `json:"vision,omitempty"`
 	ThinkingLevelMap map[string]*string `json:"thinkingLevelMap,omitempty"`
 	Enabled          *bool              `json:"enabled,omitempty"`
 	Recommended      bool               `json:"recommended,omitempty"`
@@ -472,25 +474,34 @@ func readNotebookGitHubToken() (string, error) {
 }
 
 func validateNotebookGitHubTokenUpdate(token string) (string, error) {
+	return validateSecretToken("notebook GitHub token", token)
+}
+
+func validateSecretToken(label, token string) (string, error) {
 	token = strings.TrimSpace(token)
 	if token == "" {
 		return "", nil
 	}
 	if strings.ContainsAny(token, " \t\r\n") {
-		return "", fmt.Errorf("notebook GitHub token cannot contain whitespace")
+		return "", fmt.Errorf("%s cannot contain whitespace", label)
 	}
 	return token, nil
 }
 
 func updateNotebookGitHubToken(token string, clear bool) error {
-	path := notebookGitHubTokenPath()
+	return updateSecretToken("notebook GitHub token", notebookGitHubTokenPath(), token, clear)
+}
+
+// updateSecretToken stores, replaces or (clear) removes one user token in a
+// private file. An empty token changes nothing.
+func updateSecretToken(label, path, token string, clear bool) error {
 	if clear {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("failed to clear notebook GitHub token: %w", err)
+			return fmt.Errorf("failed to clear %s: %w", label, err)
 		}
 		return nil
 	}
-	token, err := validateNotebookGitHubTokenUpdate(token)
+	token, err := validateSecretToken(label, token)
 	if err != nil {
 		return err
 	}
@@ -499,18 +510,30 @@ func updateNotebookGitHubToken(token string, clear bool) error {
 	}
 	secretDir := filepath.Dir(path)
 	if err := os.MkdirAll(secretDir, 0700); err != nil {
-		return fmt.Errorf("failed to create notebook secret directory: %w", err)
+		return fmt.Errorf("failed to create the secret directory: %w", err)
 	}
 	if err := os.Chmod(secretDir, 0700); err != nil {
-		return fmt.Errorf("failed to protect notebook secret directory: %w", err)
+		return fmt.Errorf("failed to protect the secret directory: %w", err)
 	}
 	if err := os.WriteFile(path, []byte(token), 0600); err != nil {
-		return fmt.Errorf("failed to save notebook GitHub token: %w", err)
+		return fmt.Errorf("failed to save %s: %w", label, err)
 	}
 	if err := os.Chmod(path, 0600); err != nil {
-		return fmt.Errorf("failed to protect notebook GitHub token: %w", err)
+		return fmt.Errorf("failed to protect %s: %w", label, err)
 	}
 	return nil
+}
+
+// figmaTokenPath holds the Figma personal access token (spec/343-figma-modes.md).
+// TruACP receives this path, reads the file when a link is imported, and never
+// passes either to the agent.
+func figmaTokenPath() string {
+	return stateDir("secrets", "figma-token")
+}
+
+func hasFigmaToken() bool {
+	data, err := os.ReadFile(figmaTokenPath())
+	return err == nil && strings.TrimSpace(string(data)) != ""
 }
 
 func isNotebookRepositorySegment(value string) bool {
@@ -660,6 +683,7 @@ func configurationPayload(cfg *trustantConfig) (map[string]interface{}, error) {
 	}
 	notebook["has_token"] = token != ""
 	payload["notebook"] = notebook
+	payload["figma"] = map[string]interface{}{"has_token": hasFigmaToken()}
 	return payload, nil
 }
 
@@ -686,6 +710,7 @@ func modelLimitsEqual(a, b map[string]*ModelLimits) bool {
 			av.MaxInput != bv.MaxInput ||
 			av.MaxOutput != bv.MaxOutput ||
 			!boolPtrEqual(av.Reasoning, bv.Reasoning) ||
+			!boolPtrEqual(av.Vision, bv.Vision) ||
 			!stringPtrMapsEqual(av.ThinkingLevelMap, bv.ThinkingLevelMap) ||
 			!boolPtrEqual(av.Enabled, bv.Enabled) ||
 			av.Recommended != bv.Recommended ||
@@ -976,6 +1001,53 @@ func mergeLocalOllamaModels(cfg *trustantConfig) {
 		cfg.Models[name] = &ModelLimits{MaxToken: piDefaultContextWindow, MaxOutput: piDefaultMaxOutput}
 		have[normalizeOllamaModelName(name)] = true
 	}
+	installed := make(map[string]bool, len(names))
+	for _, name := range names {
+		installed[normalizeOllamaModelName(name)] = true
+	}
+	ask := make([]string, 0, len(cfg.Models))
+	for name, limits := range cfg.Models {
+		if limits != nil && limits.Vision == nil && installed[normalizeOllamaModelName(name)] {
+			ask = append(ask, name)
+		}
+	}
+	for name, vision := range ollamaVision(root, ask) {
+		cfg.Models[name].Vision = &vision
+	}
+}
+
+// ollamaVision asks Ollama which models accept images. Models it does not
+// answer for (an older Ollama, a timeout) are absent: unknown, not "no".
+func ollamaVision(root string, names []string) map[string]bool {
+	client := &http.Client{Timeout: 3 * time.Second}
+	deadline := time.Now().Add(5 * time.Second)
+	result := map[string]bool{}
+	for _, name := range names {
+		if time.Now().After(deadline) {
+			break
+		}
+		body, _ := json.Marshal(map[string]string{"model": name})
+		resp, err := client.Post(strings.TrimRight(root, "/")+"/api/show", "application/json", bytes.NewReader(body))
+		if err != nil {
+			log.Printf("ollama capabilities: %v", err)
+			break
+		}
+		var show struct {
+			Capabilities []string `json:"capabilities"`
+		}
+		err = json.NewDecoder(resp.Body).Decode(&show)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != http.StatusOK || len(show.Capabilities) == 0 {
+			continue
+		}
+		result[name] = false
+		for _, capability := range show.Capabilities {
+			if capability == "vision" {
+				result[name] = true
+			}
+		}
+	}
+	return result
 }
 
 // installedOllamaModels lists the model names already present on the target
@@ -1305,6 +1377,10 @@ func buildPiModels(cfg *trustantConfig) []map[string]interface{} {
 		}
 		if len(thinkingLevelMap) > 0 {
 			model["thinkingLevelMap"] = thinkingLevelMap
+		}
+		// Pi drops images for a model that does not declare them.
+		if limits != nil && limits.Vision != nil && *limits.Vision {
+			model["input"] = []string{"text", "image"}
 		}
 		models = append(models, model)
 	}
@@ -2680,7 +2756,11 @@ func handleDiscoverModels(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Strings(names)
 	log.Printf("discover-models: %s returned %d models", target, len(names))
-	json.NewEncoder(w).Encode(map[string]interface{}{"models": names})
+	payload := map[string]interface{}{"models": names}
+	if cfgErr == nil && cfg.Provider == "ollama" {
+		payload["vision"] = ollamaVision(strings.TrimSuffix(baseURL, "/v1"), names)
+	}
+	json.NewEncoder(w).Encode(payload)
 }
 
 // handleConfiguration handles GET and POST /api/configuration
@@ -2734,6 +2814,10 @@ func handlePostConfiguration(w http.ResponseWriter, r *http.Request) {
 			GitHubToken string `json:"github_token"`
 			ClearToken  bool   `json:"clear_token"`
 		} `json:"notebook"`
+		Figma struct {
+			Token      string `json:"token"`
+			ClearToken bool   `json:"clear_token"`
+		} `json:"figma"`
 	}
 	if err := json.Unmarshal(body, &notebookInput); err != nil {
 		http.Error(w, "Invalid notebook configuration: "+err.Error(), http.StatusBadRequest)
@@ -2741,6 +2825,10 @@ func handlePostConfiguration(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := validateNotebookGitHubTokenUpdate(notebookInput.Notebook.GitHubToken); err != nil {
 		http.Error(w, "Invalid notebook configuration: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if _, err := validateSecretToken("Figma token", notebookInput.Figma.Token); err != nil {
+		http.Error(w, "Invalid Figma configuration: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 
@@ -2803,6 +2891,10 @@ func handlePostConfiguration(w http.ResponseWriter, r *http.Request) {
 		notebookInput.Notebook.ClearToken,
 	); err != nil {
 		http.Error(w, "Failed to save notebook credentials: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := updateSecretToken("Figma token", figmaTokenPath(), notebookInput.Figma.Token, notebookInput.Figma.ClearToken); err != nil {
+		http.Error(w, "Failed to save Figma credentials: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 
