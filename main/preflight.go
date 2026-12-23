@@ -119,6 +119,17 @@ func loadEnv() error {
 	if WorkbenchDir == "" {
 		return fmt.Errorf("WORKBENCH_DIR is not set")
 	}
+	// Absolute from here on, for subprocesses too: a relative value
+	// (data/workspace, relative to main/) broke gh's git config, and the React
+	// MCP server ignores a workbench whose path is not absolute.
+	if WorkspaceDir, err = filepath.Abs(WorkspaceDir); err != nil {
+		return fmt.Errorf("WORKSPACE_DIR: %w", err)
+	}
+	if WorkbenchDir, err = filepath.Abs(WorkbenchDir); err != nil {
+		return fmt.Errorf("WORKBENCH_DIR: %w", err)
+	}
+	os.Setenv("WORKSPACE_DIR", WorkspaceDir)
+	os.Setenv("WORKBENCH_DIR", WorkbenchDir)
 	if OllamaEndpoint == "" {
 		return fmt.Errorf("OLLAMA_ENDPOINT is not set")
 	}
@@ -208,15 +219,9 @@ func runPreflight() error {
 		log.Println("✓ Predefined environment variables up to date")
 	}
 
-	// Step 3b: AI provider from .env (spec/336-ai-env.md). Non-fatal: without
-	// it the splash asks for the provider.
-	applied, err := applyAIEnv()
-	if err != nil {
-		log.Printf("Warning: AI provider not configured from .env: %v", err)
-	} else if applied {
-		log.Printf("✓ AI provider configured from .env: %s at %s", aiEnv.Model, aiEnv.BaseURL)
-	}
-	go checkAIEnv(applied)
+	// Step 3b: AI_* in .env are only defaults of the Private AI form
+	// (spec/347-ai-env-defaults.md); drop the state of the old automatism.
+	removeAIEnvHash()
 
 	// Step 4: Check SSH key
 	log.Println("[4/4] Checking SSH key...")
