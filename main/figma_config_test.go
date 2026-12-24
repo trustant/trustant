@@ -1,0 +1,113 @@
+// Copyright 2025-2026 Nuvolaris Inc
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published
+// by the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestFigmaTokenIsPrivateAndWriteOnly(t *testing.T) {
+	previous := WorkspaceDir
+	WorkspaceDir = t.TempDir()
+	t.Cleanup(func() { WorkspaceDir = previous })
+
+	const token = "figd_private_value"
+	if err := updateSecretToken("Figma token", figmaTokenPath(), token, false); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(figmaTokenPath())
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("token file: %v %v", info, err)
+	}
+	payload, err := configurationPayload(&trustantConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := fmt.Sprint(payload); strings.Contains(text, token) || !strings.Contains(text, "figma:map[has_token:true]") {
+		t.Fatalf("payload: %s", text)
+	}
+	// Empty keeps it, clear removes it, whitespace is refused without a leak.
+	if err := updateSecretToken("Figma token", figmaTokenPath(), "", false); err != nil || !hasFigmaToken() {
+		t.Fatalf("empty update dropped the token: %v", err)
+	}
+	if err := updateSecretToken("Figma token", figmaTokenPath(), "a b", false); err == nil || strings.Contains(err.Error(), "a b") {
+		t.Fatalf("whitespace: %v", err)
+	}
+	if err := updateSecretToken("Figma token", figmaTokenPath(), "", true); err != nil || hasFigmaToken() {
+		t.Fatalf("clear: %v", err)
+	}
+}
+
+func TestVisionReachesPiModels(t *testing.T) {
+	yes, no := true, false
+	models := buildPiModels(&trustantConfig{Provider: "private", Models: map[string]*ModelLimits{
+		"a": {Vision: &yes}, "b": {Vision: &no}, "c": {},
+	}})
+	for i, want := range []any{[]string{"text", "image"}, nil, nil} {
+		if got := models[i]["input"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("model %v input = %v, want %v", models[i]["id"], got, want)
+		}
+	}
+}
+
+func TestOllamaVisionFillsOnlyUnknownModels(t *testing.T) {
+	asked := ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/tags" {
+			fmt.Fprint(w, `{"models":[{"name":"seeing"},{"name":"blind"},{"name":"chosen"},{"name":"old"}]}`)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		asked += string(body)
+		switch {
+		case strings.Contains(string(body), "seeing"):
+			fmt.Fprint(w, `{"capabilities":["completion","vision"]}`)
+		case strings.Contains(string(body), "blind"):
+			fmt.Fprint(w, `{"capabilities":["completion"]}`)
+		default:
+			fmt.Fprint(w, `{}`)
+		}
+	}))
+	defer server.Close()
+	original := OllamaEndpoint
+	OllamaEndpoint = server.URL
+	t.Cleanup(func() { OllamaEndpoint = original })
+
+	no := false
+	cfg := &trustantConfig{Provider: "ollama", BaseURL: "http://localhost:11434/v1", Models: map[string]*ModelLimits{
+		"chosen": {Vision: &no}, "not-installed": {},
+	}}
+	mergeLocalOllamaModels(cfg)
+	if v := cfg.Models["seeing"].Vision; v == nil || !*v {
+		t.Error("seeing: vision not detected")
+	}
+	if v := cfg.Models["blind"].Vision; v == nil || *v {
+		t.Error("blind: want a definite no")
+	}
+	if cfg.Models["old"].Vision != nil || cfg.Models["not-installed"].Vision != nil {
+		t.Error("an unanswered model must stay unknown")
+	}
+	if *cfg.Models["chosen"].Vision || strings.Contains(asked, "chosen") {
+		t.Error("the user's choice was replaced")
+	}
+}
