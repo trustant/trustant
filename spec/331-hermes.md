@@ -1,5 +1,8 @@
 # Replace Codex and Claude Code with Hermes
 
+> Codex is back as a third agent: see [366-restore-codex.md](366-restore-codex.md).
+> What this plan says about removing Codex no longer applies.
+
 Remove Codex and Claude Code from the docker image and the dev VM. Add
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT, Nous
 Research) as a TruACP agent next to Pi, **installed on demand**, running as a

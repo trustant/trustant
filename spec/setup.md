@@ -266,8 +266,9 @@ an account and never reads a developer machine's normal `~/.config/gh`.
 - Reject any entry without an explicit version separator; setup must never
   resolve a floating Pi CLI or extension.
 - Install the complete list globally under the selected user-owned npm prefix
-  and verify the upstream Pi CLI (`pi`) is on `PATH`. Codex and Claude Code are
-  not installed (issue #331).
+  and verify that `pi`, `codex` and `codex-acp` are on `PATH`
+  ([366-restore-codex.md](366-restore-codex.md)). Claude Code is not installed
+  (issue #331).
 
 Do not install **Hermes Agent** here: the server installs it on demand
 ([331-hermes.md](331-hermes.md)).

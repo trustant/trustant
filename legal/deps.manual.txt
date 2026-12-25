@@ -107,6 +107,7 @@ npmglobal | @earendil-works/pi-telemetry | * | MIT | https://github.com/earendil
 npmglobal | @earendil-works/pi-codemode | * | MIT | https://github.com/earendil-works/pi | url:https://raw.githubusercontent.com/earendil-works/pi/v{v}/LICENSE
 npmglobal | @earendil-works/pi-mcp | * | MIT | https://github.com/earendil-works/pi | url:https://raw.githubusercontent.com/earendil-works/pi/v{v}/LICENSE
 npmglobal | @earendil-works/pi-coding-agent | * | MIT | https://github.com/earendil-works/pi | url:https://raw.githubusercontent.com/earendil-works/pi/v{v}/LICENSE
+npmglobal | @openai/codex | * | Apache-2.0 | https://github.com/openai/codex | url:https://raw.githubusercontent.com/openai/codex/rust-v{v}/LICENSE,https://raw.githubusercontent.com/openai/codex/rust-v{v}/NOTICE
 
 # --- 9. Container image: Python tools (uv tool install) ---------------------
 pytool | milvus-cli | 1.2.1 | Apache-2.0 | https://github.com/zilliztech/milvus_cli | pypi:milvus-cli==1.2.1

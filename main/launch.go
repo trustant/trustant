@@ -1094,6 +1094,21 @@ func reportLaunchProgress(w http.ResponseWriter, stage int, message string) {
 	reportProgress(w, stage, message)
 }
 
+// codexEnv returns CODEX_HOME for TruACP when the server has one: the image
+// puts it on the workspace volume, so the ChatGPT login survives a redeploy
+// (issue #366); the VM leaves Codex on its default ~/.codex. Codex refuses to
+// start when the directory is missing, and it holds credentials.
+func codexEnv() []string {
+	home := strings.TrimSpace(os.Getenv("CODEX_HOME"))
+	if home == "" {
+		return nil
+	}
+	if err := os.MkdirAll(home, 0700); err != nil {
+		log.Printf("codex: cannot create CODEX_HOME %s: %s", home, err)
+	}
+	return []string{"CODEX_HOME=" + home}
+}
+
 func handleLaunchGet(w http.ResponseWriter, r *http.Request, app string) {
 	var ok bool
 	w, ok = prepareLaunchResponseWriter(w, r)
@@ -1320,6 +1335,7 @@ func handleLaunchGet(w http.ResponseWriter, r *http.Request, app string) {
 		"PI_SKIP_VERSION_CHECK=1",
 	}
 	managedEnv = append(managedEnv, notebookEnv...)
+	managedEnv = append(managedEnv, codexEnv()...)
 	// One-shot bootstrap (spec/4-launch.md): an app created with a notebook to
 	// run on first launch (the Lovable conversion) asks TruACP to auto-run
 	// template.md. Cleared below once TruACP has started.

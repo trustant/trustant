@@ -575,9 +575,12 @@ done
   || fail "npm install of the pi toolchain failed"
 
 hash -r
-# pi.version pins the upstream Pi CLI. Codex and Claude Code are not installed
-# (issue #331); Hermes, the other agent, is installed on demand by the server.
+# pi.version pins the upstream Pi CLI and Codex with its ACP adapter (issue
+# #366). Claude Code is not installed (issue #331); Hermes, the other agent, is
+# installed on demand by the server.
 command -v pi &>/dev/null || fail "pi not on PATH after install (expected $NPM_GLOBAL_BIN/pi)"
+command -v codex &>/dev/null || fail "codex not on PATH after install (expected $NPM_GLOBAL_BIN/codex)"
+command -v codex-acp &>/dev/null || fail "codex-acp not on PATH after install (expected $NPM_GLOBAL_BIN/codex-acp)"
 ok "pi toolchain installed (${#PI_PACKAGES[@]} pinned packages)"
 
 # --- 12. Install MCP servers (openserverless, redis, milvus, postgres, s3) ---

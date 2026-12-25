@@ -797,7 +797,7 @@ above) and contains `openserverless`, `react`, the optional
 `agentireact`, and any of `s3`/`postgres`/`redis`/`milvus` whose config
 block is present. Pi reads it via the `pi-mcp-adapter` extension. The complete
 second file is host-private rather than agent-specific: TruACP translates it to
-ACP `mcpServers` for Codex and Claude, while the Pi launcher consumes it without
+ACP `mcpServers` for Codex and Hermes, while the Pi launcher consumes it without
 adding values to model context. All listed servers are generated with eager
 lifecycle so the session starts with their real connected/error state.
 
@@ -810,11 +810,11 @@ or inconsistent inputs abort launch; these values must never enter generated
 application env files or maps. Standalone TruACP does not receive this managed
 contract.
 
-Launch also sets `TRUACP_CLAUDE_PREFIX=$WORKSPACE_DIR/.trustant/agents/claude`.
-Claude Code is proprietary and is **not** in the image or installed by
-`setup.sh`; TruACP installs it there on demand, from npm, only after the user
-accepts Anthropic's Commercial Terms (see `acp/SPEC.md` §10d). The prefix is on
-the persistent workspace volume so the install survives a pod restart.
+Launch passes `CODEX_HOME` to TruACP when the server has it, creating the
+directory. The image sets it to `~/workspace/.trustant/codex`, on the persistent
+volume, so the ChatGPT login of Codex survives a redeploy; the VM uses Codex's
+default `~/.codex` ([366-restore-codex.md](366-restore-codex.md)). Claude Code is
+neither installed nor offered (issue #331).
 
 The same private process boundary carries
 `NOTEBOOK_GITHUB_REPOSITORY`, `NOTEBOOK_GITHUB_REF`, and

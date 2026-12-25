@@ -169,30 +169,71 @@ func TestSetupChecksUpstreamPiBeforeNestedACPBuild(t *testing.T) {
 	}
 }
 
-// Neither setup.sh nor the image (which installs acp/pi.version too) installs
-// Claude Code or Codex (issue #331): the agents are Pi and Hermes.
-func TestSetupNeverInstallsClaudeCodeOrCodex(t *testing.T) {
+// setup.sh and the image both install acp/pi.version: Codex and its ACP adapter
+// are in it (issue #366), Claude Code, which is proprietary, never is.
+func TestSetupInstallsCodexNeverClaudeCode(t *testing.T) {
 	versions, err := os.ReadFile(filepath.Join("acp", "pi.version"))
 	if err != nil {
 		t.Fatalf("read acp/pi.version: %s", err)
 	}
+	pinned := map[string]bool{}
 	for _, line := range strings.Split(string(versions), "\n") {
 		spec := line
 		if i := strings.Index(spec, "#"); i >= 0 {
 			spec = spec[:i]
 		}
 		spec = strings.TrimSpace(spec)
-		if strings.HasPrefix(spec, "@anthropic-ai/") || strings.Contains(spec, "claude-agent-acp") ||
-			strings.HasPrefix(spec, "@openai/codex") || strings.Contains(spec, "codex-acp") {
-			t.Fatalf("acp/pi.version must not install Claude Code or Codex: %q", spec)
+		if strings.HasPrefix(spec, "@anthropic-ai/") || strings.Contains(spec, "claude-agent-acp") {
+			t.Fatalf("acp/pi.version must not install Claude Code: %q", spec)
+		}
+		if at := strings.LastIndex(spec, "@"); at > 0 {
+			pinned[spec[:at]] = true
+		}
+	}
+	for _, name := range []string{"@openai/codex", "@agentclientprotocol/codex-acp"} {
+		if !pinned[name] {
+			t.Fatalf("acp/pi.version must pin %s", name)
 		}
 	}
 	setup, err := os.ReadFile("../setup.sh")
 	if err != nil {
 		t.Fatalf("read setup.sh: %s", err)
 	}
-	if strings.Contains(string(setup), "command -v claude") || strings.Contains(string(setup), "command -v codex") {
-		t.Fatal("setup.sh must not require the claude or codex CLI")
+	if strings.Contains(string(setup), "command -v claude") {
+		t.Fatal("setup.sh must not require the claude CLI")
+	}
+	for _, name := range []string{"codex", "codex-acp"} {
+		if !strings.Contains(string(setup), "command -v "+name+" &>/dev/null || fail") {
+			t.Fatalf("setup.sh must check that %s is installed", name)
+		}
+	}
+}
+
+// The ChatGPT login of Codex lives in CODEX_HOME: on the workspace volume in
+// the image, so a redeploy keeps it, and created by the server because Codex
+// refuses to start without it.
+func TestCodexHomeIsOnTheWorkspaceVolume(t *testing.T) {
+	supervisor, err := os.ReadFile("../image/supervisord.ini")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, _ := strings.Cut(string(supervisor), "[program:trustant]")
+	section, _, _ = strings.Cut(section, "[program:")
+	if !strings.Contains(section, `CODEX_HOME="/home/trustant/workspace/.trustant/codex"`) {
+		t.Fatal("supervisord.ini: the server must have CODEX_HOME on the workspace volume")
+	}
+
+	home := filepath.Join(t.TempDir(), "state", "codex")
+	t.Setenv("CODEX_HOME", home)
+	if env := codexEnv(); len(env) != 1 || env[0] != "CODEX_HOME="+home {
+		t.Fatalf("codexEnv = %q", env)
+	}
+	if info, err := os.Stat(home); err != nil || info.Mode().Perm() != 0700 {
+		t.Fatalf("CODEX_HOME must be created private: %v, %v", info, err)
+	}
+	t.Setenv("CODEX_HOME", "")
+	if env := codexEnv(); env != nil {
+		t.Fatalf("codexEnv without CODEX_HOME = %q", env)
 	}
 }
 

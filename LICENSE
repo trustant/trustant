@@ -730,9 +730,9 @@ This is Trustant's own license; its full text is at the top of this file.
 ===============================================================================
 License: Apache-2.0
 ===============================================================================
-Used by 43 components (see DEPS), including: @agentclientprotocol/sdk,
-@playwright/test (e2e tests), bcrypt, boto3, botocore, distro, grpcio, helm,
-k3s, kafka-python, kind, kubectl, ...
+Used by 45 components (see DEPS), including: @agentclientprotocol/codex-acp,
+@agentclientprotocol/sdk, @openai/codex, @playwright/test (e2e tests), bcrypt,
+boto3, botocore, distro, grpcio, helm, k3s, kafka-python, ...
 -------------------------------------------------------------------------------
 
 Apache License
