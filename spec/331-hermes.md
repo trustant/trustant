@@ -92,6 +92,9 @@ The services run as the user that owns the workbench (guest user in the VM,
   model go to Hermes through `hermes config set` (`model.provider custom`,
   `base_url`, `key_env`, `default`); the key goes in `$HERMES_HOME/.env`, never
   on a command line. A failure only warns.
+- Before the services first start, `writeHermesDefaults` turns off kanban's
+  background jobs, the conversation review and the update check, once
+  (`$HERMES_HOME/.trustant-defaults`): see `spec/367-hermes-image.md`.
 
 ### 5. Install UI and Hermes admin
 

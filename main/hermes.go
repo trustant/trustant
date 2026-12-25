@@ -25,6 +25,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -172,6 +173,8 @@ func writeHermesConfig(cfg *trustantConfig) (written bool, err error) {
 	if apiKey == "" {
 		apiKey = "dummy"
 	}
+	hermesConfigMu.Lock()
+	defer hermesConfigMu.Unlock()
 	if err := upsertEnvFileValue(filepath.Join(hermesHome(), ".env"), hermesAPIKeyEnv, apiKey); err != nil {
 		return false, err
 	}
@@ -181,13 +184,52 @@ func writeHermesConfig(cfg *trustantConfig) (written bool, err error) {
 		{"model.key_env", hermesAPIKeyEnv},
 		{"model.default", model},
 	} {
-		cmd := exec.Command(bin, "config", "set", kv[0], kv[1])
-		cmd.Env = append(os.Environ(), "HERMES_HOME="+hermesHome())
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return false, fmt.Errorf("hermes config set %s: %v: %s", kv[0], err, strings.TrimSpace(string(out)))
+		if err := hermesConfigSet(bin, kv[0], kv[1]); err != nil {
+			return false, err
 		}
 	}
 	return true, nil
+}
+
+// hermesConfigMu serializes the `hermes` commands that rewrite config.yaml: each
+// reads the whole file and writes it back.
+var hermesConfigMu sync.Mutex
+
+func hermesConfigSet(bin, key, value string) error {
+	cmd := exec.Command(bin, "config", "set", key, value)
+	cmd.Env = append(os.Environ(), "HERMES_HOME="+hermesHome())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("hermes config set %s: %v: %s", key, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// hermesDefaults are the Hermes features Trustant turns off: the kanban board's
+// background jobs, the review of every conversation (it spends the user's
+// tokens) and the update check (Trustant pins the version).
+var hermesDefaults = []string{
+	"kanban.dispatch_in_gateway",
+	"kanban.notify_in_gateway",
+	"auxiliary.background_review.enabled",
+	"updates.check",
+}
+
+// writeHermesDefaults applies hermesDefaults once per HERMES_HOME, before the
+// services first start. The marker keeps what the user turns on again later.
+func writeHermesDefaults() error {
+	marker := filepath.Join(hermesHome(), ".trustant-defaults")
+	hermesConfigMu.Lock()
+	defer hermesConfigMu.Unlock()
+	if _, err := os.Stat(marker); err == nil {
+		return nil
+	}
+	bin := hermesBinary()
+	for _, key := range hermesDefaults {
+		if err := hermesConfigSet(bin, key, "false"); err != nil {
+			return err
+		}
+	}
+	return os.WriteFile(marker, nil, 0600)
 }
 
 // upsertEnvFileValue sets NAME=value in a dotenv file, keeping the other lines.

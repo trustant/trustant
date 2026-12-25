@@ -39,6 +39,8 @@ Hermes is part of the Docker image, in `/home/trustant/.hermes/hermes-agent`, an
 - `TRUSTANT_HERMES_ROOT` (`image/supervisord.ini`) tells the server where the image's Hermes is. `hermesBinary` prefers it to an on-demand install left in the workspace, which is not deleted.
 - `/api/hermes/status` has `builtin`; `/api/hermes/install` answers 409. The modal shows only the state and the restart of the services.
 
+- Turned off (image and VM): the kanban background jobs (`kanban.dispatch_in_gateway`, `kanban.notify_in_gateway`), the review of every conversation, which spends tokens (`auxiliary.background_review.enabled`), and the update check (`updates.check`). `writeHermesDefaults` sets them once per `HERMES_HOME`, before the services start: what the user turns on again in the Hermes admin stays on. Scheduled jobs stay on.
+
 ### 5. Legal, tests, docs
 
 - `legal/deps.manual.txt`: Node, npm, uv, ripgrep and Python at Hermes' versions.
@@ -48,7 +50,8 @@ Hermes is part of the Docker image, in `/home/trustant/.hermes/hermes-agent`, an
 ## Checked
 
 - `hermes-build.sh` run for real (Linux x64, Python 3.12 as on Ubuntu 24.04), with one difference: Node 26.15.1 came from the GitHub `actions/node-versions` archive, because nodejs.org was not reachable.
-- As a normal user on a tree it cannot write: gateway, dashboard and `hermes acp` start, the dashboard API answers with the token, nothing is downloaded, `HERMES_HOME` takes 22 MB.
+- As a normal user on a tree it cannot write: gateway, dashboard and `hermes acp` start, the dashboard API answers with the token, no toolchain or library is downloaded, `HERMES_HOME` takes about 24 MB. At the first start Hermes does download four small plugins of its own (google, hermes-mobile-app-connector, qqbot, weixin: 2.5 MB, not configured) and looks for its plugin catalog online.
+- With the features turned off, the real gateway logs the kanban dispatcher and notifier as disabled, the scheduler still runs, and the conversation review reads as off.
 - On that Node 26: the TruACP tests and build, a clean `acp/setup.sh` with Pi and Codex.
 - The full Go suite, except `TestTerminalShellResolution`, which fails in the test environment in code not touched here; the frontend tests.
 

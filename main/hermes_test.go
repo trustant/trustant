@@ -174,6 +174,42 @@ func TestWriteHermesConfig(t *testing.T) {
 	}
 }
 
+func TestWriteHermesDefaultsOnce(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HERMES_HOME", home)
+	bin := filepath.Join(home, "hermes-agent", ".hermes", "bin")
+	if err := os.MkdirAll(bin, 0755); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(home, "calls.log")
+	run := func(script string) (string, error) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(bin, "hermes"), []byte("#!/bin/sh\n"+script), 0755); err != nil {
+			t.Fatal(err)
+		}
+		os.Remove(log)
+		err := writeHermesDefaults()
+		calls, _ := os.ReadFile(log)
+		return string(calls), err
+	}
+	// A failure leaves no marker, so the next start tries again.
+	if _, err := run("exit 1\n"); err == nil {
+		t.Fatal("a failed config set must be reported")
+	}
+	ok := "echo \"$*\" >>" + log + "\n"
+	want := "config set kanban.dispatch_in_gateway false\n" +
+		"config set kanban.notify_in_gateway false\n" +
+		"config set auxiliary.background_review.enabled false\n" +
+		"config set updates.check false\n"
+	if calls, err := run(ok); err != nil || calls != want {
+		t.Fatalf("first run = %q, %v", calls, err)
+	}
+	// Later the user's own choice stands.
+	if calls, err := run(ok); err != nil || calls != "" {
+		t.Fatalf("second run = %q, %v", calls, err)
+	}
+}
+
 // fakeHermesInstaller stands in for the upstream install.sh: it logs the stage
 // it is asked for, fails the one named in $FAIL_STAGE, and on `complete`
 // creates the entry point the server looks for.

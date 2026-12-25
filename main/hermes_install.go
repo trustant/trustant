@@ -416,6 +416,9 @@ var hermesStartServices = func() error {
 	if err := ensureHermesToken(); err != nil {
 		return err
 	}
+	if err := writeHermesDefaults(); err != nil {
+		log.Printf("Hermes defaults: %s", err) // they are tried again at the next start
+	}
 	run := func(name string, args ...string) error {
 		if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
 			return fmt.Errorf("%s %s: %v: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
