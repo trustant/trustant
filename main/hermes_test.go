@@ -300,3 +300,42 @@ func TestHermesSystemdUnitRunsAsTheServerUser(t *testing.T) {
 		}
 	}
 }
+
+// The Hermes of the image wins over an on-demand install left in the workspace,
+// and there is nothing to install next to it.
+func TestHermesOfTheImage(t *testing.T) {
+	entry := func(parts ...string) string {
+		path := filepath.Join(parts...)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	home, root := t.TempDir(), t.TempDir()
+	t.Setenv("HERMES_HOME", home)
+	onDemand := entry(home, "hermes-agent", ".hermes", "bin", "hermes")
+
+	// The variable alone, as on an older image, changes nothing.
+	t.Setenv("TRUSTANT_HERMES_ROOT", root)
+	if got := hermesBinary(); got != onDemand {
+		t.Fatalf("without the image's Hermes: %q", got)
+	}
+	builtin := entry(root, ".venv", "bin", "hermes")
+	if got := hermesBinary(); got != builtin {
+		t.Fatalf("hermesBinary = %q, want the image's", got)
+	}
+
+	rec := httptest.NewRecorder()
+	handleHermesInstall(rec, httptest.NewRequest(http.MethodPost, "/api/hermes/install", nil))
+	if rec.Code != http.StatusConflict || hermesJob.snapshot()["running"].(bool) {
+		t.Fatalf("install next to the image's Hermes = %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	handleHermesStatus(rec, httptest.NewRequest(http.MethodGet, "/api/hermes/status", nil))
+	if !strings.Contains(rec.Body.String(), `"builtin":true`) {
+		t.Fatalf("status = %s", rec.Body)
+	}
+}

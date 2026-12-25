@@ -237,11 +237,12 @@ func TestCodexHomeIsOnTheWorkspaceVolume(t *testing.T) {
 	}
 }
 
-// Hermes (spec/331-hermes.md) is ~2 GB: it is installed on demand by the
-// server from the commit pinned in hermes.version, never by setup.sh or the
-// image. The image only declares its two services, not started until then,
-// with the dashboard on loopback: the Trustant session is its only login.
-func TestHermesIsInstalledOnDemand(t *testing.T) {
+// Hermes is pinned by one file, main/hermes.version. In the VM the server
+// installs it on demand, never setup.sh (spec/331-hermes.md); the image builds
+// it in, and the server starts its two services from there with the data on the
+// workspace volume (spec/367-hermes-image.md). The dashboard stays on loopback:
+// the Trustant session is its only login.
+func TestHermesIsBuiltInTheImageAndOnDemandInTheVM(t *testing.T) {
 	read := func(path string) string {
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -252,12 +253,17 @@ func TestHermesIsInstalledOnDemand(t *testing.T) {
 	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(hermesCommit()) {
 		t.Fatalf("hermes.version must hold one commit SHA, got %q", hermesCommit())
 	}
-	for _, path := range []string{"../setup.sh", "../image/Dockerfile", "../image/start.sh"} {
-		if strings.Contains(strings.ToLower(read(path)), "hermes-agent") || strings.Contains(read(path), "hermes.version") {
-			t.Fatalf("%s must not install Hermes", path)
-		}
+	if setup := read("../setup.sh"); strings.Contains(strings.ToLower(setup), "hermes-agent") || strings.Contains(setup, "hermes.version") {
+		t.Fatal("setup.sh must not install Hermes")
 	}
+	if !strings.Contains(read("../image/image.sh"), "cp ../main/hermes.version hermes.version") {
+		t.Fatal("image.sh must stage the pin of the server")
+	}
+	const root = "/home/trustant/.hermes/hermes-agent"
 	supervisor := read("../image/supervisord.ini")
+	if !strings.Contains(supervisor, `TRUSTANT_HERMES_ROOT="`+root+`"`) {
+		t.Fatal("supervisord.ini: the server must know the image's Hermes")
+	}
 	for name, args := range map[string]string{"hermes-gateway": hermesGatewayArgs, "hermes-dashboard": hermesDashboardArgs} {
 		_, section, found := strings.Cut(supervisor, "[program:"+name+"]")
 		if !found {
@@ -265,8 +271,7 @@ func TestHermesIsInstalledOnDemand(t *testing.T) {
 		}
 		section, _, _ = strings.Cut(section, "[program:")
 		for _, want := range []string{
-			"autostart=false", "user=trustant", " " + args + "\n",
-			"command=/home/trustant/workspace/.trustant/hermes/hermes-agent/.hermes/bin/hermes ",
+			"autostart=false", "user=trustant", "command=" + root + "/.venv/bin/hermes " + args + "\n",
 			"HERMES_HOME=\"/home/trustant/workspace/.trustant/hermes\"",
 		} {
 			if !strings.Contains(section, want) {
@@ -276,6 +281,37 @@ func TestHermesIsInstalledOnDemand(t *testing.T) {
 	}
 	if !strings.Contains(hermesDashboardArgs, "--host 127.0.0.1") {
 		t.Fatal("the Hermes dashboard must stay on loopback")
+	}
+}
+
+// The image has one Node and one uv, those of Hermes (issue #367): it is built
+// first, and nothing installs another.
+func TestImageRunsOnTheNodeAndUvOfHermes(t *testing.T) {
+	data, err := os.ReadFile("../image/Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "#") {
+			lines = append(lines, line)
+		}
+	}
+	dockerfile := strings.Join(lines, "\n")
+	for _, forbidden := range []string{"nodesource", "install nodejs", "install -y nodejs", "astral.sh/uv"} {
+		if strings.Contains(dockerfile, forbidden) {
+			t.Fatalf("image/Dockerfile must not install a second Node or uv: found %q", forbidden)
+		}
+	}
+	copied := strings.Index(dockerfile, "COPY --from=hermes /home/trustant/.hermes/hermes-agent /home/trustant/.hermes/hermes-agent")
+	user := strings.Index(dockerfile, "useradd -d /home/trustant")
+	npm := strings.Index(dockerfile, "npm install -g")
+	uv := strings.Index(dockerfile, "uv tool install")
+	if user < 0 || copied < user || npm < copied || uv < copied {
+		t.Fatalf("order must be user, Hermes, npm and uv: %d %d %d %d", user, copied, npm, uv)
+	}
+	if !strings.Contains(dockerfile, "test ! -e /usr/bin/node") {
+		t.Fatal("the build must fail when a system Node appears")
 	}
 }
 

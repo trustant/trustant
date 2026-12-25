@@ -68,13 +68,19 @@ apt | ca-certificates | distro | MPL-2.0 | https://salsa.debian.org/debian/ca-ce
 apt | zstd (build stage only) | distro | BSD-3-Clause OR GPL-2.0-only | https://github.com/facebook/zstd | -
 
 # --- 6. Container image: downloaded binaries and runtimes -------------------
-binary | Node.js (NodeSource) | 24.x | MIT | https://nodejs.org | url:https://raw.githubusercontent.com/nodejs/node/v24.x/LICENSE
+# Node.js, npm, uv, ripgrep and Python come with Hermes, at the versions pinned in
+# its pm/lock.json (spec/367-hermes-image.md): update them with main/hermes.version.
+binary | Node.js | 26.15.1 | MIT | https://nodejs.org | url:https://raw.githubusercontent.com/nodejs/node/v{v}/LICENSE
+binary | npm | 12.2.2 | Artistic-2.0 | https://github.com/npm/cli | npm:npm@12.2.2
+binary | ripgrep | 15.2.0 | MIT OR Unlicense | https://github.com/BurntSushi/ripgrep | url:https://raw.githubusercontent.com/BurntSushi/ripgrep/{v}/LICENSE-MIT
+binary | CPython (Hermes) | 3.14.9 | PSF-2.0 | https://github.com/astral-sh/python-build-standalone | url:https://raw.githubusercontent.com/python/cpython/v{v}/LICENSE
 binary | ollama | 0.32.14 | MIT | https://github.com/ollama/ollama | url:https://raw.githubusercontent.com/ollama/ollama/v{v}/LICENSE
-# Hermes is not shipped: the server installs it on demand from the commit in
-# main/hermes.version (spec/331-hermes.md). Keep this version in step with it.
+# Hermes is shipped in the image, built from the commit in main/hermes.version;
+# keep this version in step with it. Its Python libraries carry their own license
+# files in the .venv of Hermes.
 binary | hermes-agent | 1.0.7 | MIT | https://github.com/NousResearch/hermes-agent | url:https://raw.githubusercontent.com/NousResearch/hermes-agent/v{v}/LICENSE
 binary | gh (GitHub CLI) | 2.96.0 | MIT | https://github.com/cli/cli | url:https://raw.githubusercontent.com/cli/cli/v{v}/LICENSE
-binary | uv (/usr/bin/uv) | latest | Apache-2.0 OR MIT | https://github.com/astral-sh/uv | url:https://raw.githubusercontent.com/astral-sh/uv/main/LICENSE-MIT,https://raw.githubusercontent.com/astral-sh/uv/main/LICENSE-APACHE
+binary | uv (/usr/bin/uv) | 0.13.5 | Apache-2.0 OR MIT | https://github.com/astral-sh/uv | url:https://raw.githubusercontent.com/astral-sh/uv/{v}/LICENSE-MIT,https://raw.githubusercontent.com/astral-sh/uv/{v}/LICENSE-APACHE
 binary | ops (OpenServerless CLI) | latest | Apache-2.0 | https://github.com/apache/openserverless-cli | url:https://raw.githubusercontent.com/apache/openserverless-cli/main/LICENSE,https://raw.githubusercontent.com/apache/openserverless-cli/main/NOTICE
 binary | mcp-s3 | 1.3.0 | Apache-2.0 | https://github.com/txn2/mcp-s3 | url:https://raw.githubusercontent.com/txn2/mcp-s3/v{v}/LICENSE
 

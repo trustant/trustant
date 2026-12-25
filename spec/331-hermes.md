@@ -2,6 +2,10 @@
 
 > Codex is back as a third agent: see [366-restore-codex.md](366-restore-codex.md).
 > What this plan says about removing Codex no longer applies.
+>
+> In the Docker image Hermes is now preinstalled: see
+> [367-hermes-image.md](367-hermes-image.md). The on-demand install below is for
+> the VM only.
 
 Remove Codex and Claude Code from the docker image and the dev VM. Add
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT, Nous

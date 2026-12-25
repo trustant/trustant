@@ -33,6 +33,8 @@
 
     // Which actions the modal offers for a status from /api/hermes/status.
     function actionsFor(status) {
+        // Part of the image (issue #367): nothing to install, only the services.
+        if (status && status.builtin) return [{ id: 'restart', label: 'Restart services' }];
         const job = (status && status.job) || {};
         if (job.running) return [];
         const failed = (job.steps || []).find((s) => s.state === 'error');
@@ -56,6 +58,7 @@
     const api = { stepBar, actionsFor, isReady };
 
     if (typeof document !== 'undefined') {
+        const ON_DEMAND = 'Hermes is installed on demand: about 2 GB are downloaded to your workspace, which takes a few minutes and needs internet access. It is installed once and its services keep running afterwards.';
         const COLORS = { done: '#16a34a', running: 'var(--nu-accent, #f97316)', error: '#dc2626', pending: 'transparent' };
         let modal = null, timer = null, onInstalled = null, reported = false, busy = false;
 
@@ -78,7 +81,7 @@
             const box = el('div', 'nu-modal p-6 w-full max-w-xl mx-4 max-h-[90vh] overflow-y-auto');
             box.appendChild(el('h3', 'text-lg font-medium mb-1', 'Hermes'));
             box.appendChild(el('p', 'text-sm text-[color:var(--nu-muted)] mb-4',
-                'Hermes is installed on demand: about 2 GB are downloaded to your workspace, which takes a few minutes and needs internet access. It is installed once and its services keep running afterwards.'));
+                ON_DEMAND));
             const overall = el('div', 'hermes-bar mb-1');
             overall.appendChild(el('div'));
             box.appendChild(overall);
@@ -96,8 +99,13 @@
 
         function render(status) {
             const box = modal.firstChild;
-            const [, , overall, summary, list, details, message, buttons] = box.children;
+            const [, intro, overall, summary, list, details, message, buttons] = box.children;
             const job = status.job || {};
+            // Part of the image: only the state of the services is left to show.
+            intro.textContent = status.builtin
+                ? 'Hermes is part of this Trustant image. Its settings and sessions are kept in your workspace.'
+                : ON_DEMAND;
+            for (const part of [overall, list, details]) part.classList.toggle('hidden', !!status.builtin);
             overall.firstChild.style.width = (job.percent || 0) + '%';
             overall.firstChild.style.background = COLORS.done;
             summary.textContent = job.running ? 'Installing… ' + (job.percent || 0) + '%'
@@ -106,7 +114,7 @@
                     : 'Not installed.';
 
             list.textContent = '';
-            for (const step of job.steps || []) {
+            for (const step of (!status.builtin && job.steps) || []) {
                 const bar = stepBar(step);
                 const row = el('div');
                 const head = el('div', 'flex justify-between text-sm mb-1');

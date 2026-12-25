@@ -35,10 +35,10 @@ import (
 )
 
 // On-demand install of Hermes (spec/331-hermes.md). Hermes is ~2 GB, so it is
-// neither in the image nor installed by setup.sh: the Configure page starts
-// this job, which runs the upstream installer one stage at a time, then starts
-// the two services. Everything lands under HERMES_HOME, which the image keeps
-// on the workspace volume, so it is installed once per workspace.
+// not installed by setup.sh in the VM: the Configure page starts this job, which
+// runs the upstream installer one stage at a time, then starts the two services.
+// Everything lands under HERMES_HOME. The image ships its own Hermes instead
+// (spec/367-hermes-image.md), and there this job is refused.
 
 //go:embed hermes.version
 var hermesVersionFile string
@@ -489,6 +489,7 @@ func handleHermesStatus(w http.ResponseWriter, r *http.Request) {
 	installed := hermesBinary() != ""
 	writeJSON(w, map[string]interface{}{
 		"installed": installed,
+		"builtin":   hermesImageBinary() != "",
 		"commit":    hermesCommit(),
 		"gateway":   installed && hermesServiceRunning("hermes-gateway"),
 		"dashboard": installed && hermesDashboardRunning(),
@@ -502,6 +503,10 @@ func handleHermesStatus(w http.ResponseWriter, r *http.Request) {
 func handleHermesInstall(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if hermesImageBinary() != "" {
+		writeJSONError(w, http.StatusConflict, "Hermes is part of this image: there is nothing to install")
 		return
 	}
 	if !hermesJob.start(r.URL.Query().Get("from")) {

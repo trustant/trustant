@@ -338,7 +338,8 @@ trumcp -l      # show where it is registered</pre>
         </div>
 
         <!-- Hermes agent (spec/331-hermes.md): shown only when Hermes is
-             installed (it is installed on demand, when selected in the chat).
+             installed (part of the image; in the VM on demand, when selected in
+             the chat).
              The admin is Hermes' own dashboard, proxied under /hermes/ and
              opened in a new window. -->
         <div id="hermesCard" class="nu-card p-5 mb-4 hidden">
@@ -349,7 +350,7 @@ trumcp -l      # show where it is registered</pre>
             </p>
             <div class="flex flex-wrap items-center gap-3">
                 <button type="button" id="hermesAdminBtn" onclick="showHermesAdmin()" class="nu-btn nu-btn-primary">Hermes admin</button>
-                <button type="button" onclick="TrustantHermes.open({ onInstalled: loadHermesStatus })" class="nu-btn nu-btn-secondary">Install and services…</button>
+                <button type="button" id="hermesServicesBtn" onclick="TrustantHermes.open({ onInstalled: loadHermesStatus })" class="nu-btn nu-btn-secondary">Install and services…</button>
                 <span id="hermesStatus" class="text-sm text-[color:var(--nu-muted)]"></span>
             </div>
         </div>
@@ -547,6 +548,7 @@ trumcp -l      # show where it is registered</pre>
                 if (!data.installed) return;
                 hermesAdminUrl = data.url || hermesAdminUrl;
                 document.getElementById('hermesAdminBtn').disabled = !data.dashboard;
+                if (data.builtin) document.getElementById('hermesServicesBtn').textContent = 'Services…';
                 document.getElementById('hermesStatus').textContent =
                     data.dashboard ? '' : 'The Hermes admin service is not running.';
                 document.getElementById('hermesCard').classList.remove('hidden');

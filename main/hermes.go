@@ -28,7 +28,8 @@ import (
 	"time"
 )
 
-// Hermes Agent (spec/331-hermes.md), installed on demand by hermes_install.go.
+// Hermes Agent (spec/331-hermes.md): part of the image (spec/367-hermes-image.md),
+// installed on demand by hermes_install.go in the VM.
 // Its gateway and dashboard are services; TruACP spawns `hermes acp`. This
 // file proxies the dashboard under /hermes/ and writes Hermes' model.
 
@@ -50,9 +51,28 @@ func hermesHome() string {
 	return filepath.Join(home, ".hermes")
 }
 
-// hermesBinary is the installed entry point, inside the checkout the on-demand
-// install makes under HERMES_HOME; "" when Hermes is not installed.
+// hermesImageBinary is the entry point of the Hermes that ships in the image,
+// whose root supervisord.ini gives in TRUSTANT_HERMES_ROOT; "" in the VM.
+func hermesImageBinary() string {
+	root := strings.TrimSpace(os.Getenv("TRUSTANT_HERMES_ROOT"))
+	if root == "" {
+		return ""
+	}
+	path := filepath.Join(root, ".venv", "bin", "hermes")
+	if info, err := os.Stat(path); err == nil && !info.IsDir() {
+		return path
+	}
+	return ""
+}
+
+// hermesBinary is the entry point to run: the image's Hermes when there is one,
+// even if the workspace still holds an older on-demand install, else the one
+// inside the checkout that the on-demand install makes under HERMES_HOME; ""
+// when Hermes is not installed.
 func hermesBinary() string {
+	if path := hermesImageBinary(); path != "" {
+		return path
+	}
 	path := filepath.Join(hermesHome(), "hermes-agent", ".hermes", "bin", "hermes")
 	if info, err := os.Stat(path); err == nil && !info.IsDir() {
 		return path

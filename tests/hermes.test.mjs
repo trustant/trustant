@@ -28,6 +28,10 @@ test('installed: restart the services or repeat the install', () => {
     assert.deepEqual(actionsFor({ installed: true, job: { steps: [] } }).map((a) => a.id), ['restart', 'install']);
 });
 
+test('part of the image: only restart the services', () => {
+    assert.deepEqual(actionsFor({ installed: true, builtin: true, job: { steps: [] } }).map((a) => a.id), ['restart']);
+});
+
 test('ready only when installed, idle, without error and with the gateway up', () => {
     assert.equal(isReady({ installed: true, gateway: true, job: {} }), true);
     assert.equal(isReady({ installed: true, gateway: false, job: {} }), false);

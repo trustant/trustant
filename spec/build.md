@@ -135,6 +135,11 @@ checkout with exactly the same `package.json` and `package-lock.json` gets its d
 unpacked (about 3 s, and dated now, so that the init does not find them older than the checkout) instead of running `npm install`, which took two minutes in a user's
 pod. It adds about 70 MB. With other dependencies, or outside the image, `npm install` runs.
 
+The first stage of the Dockerfile builds Hermes with `image/hermes-build.sh` from
+the commit in `main/hermes.version`, which `image.sh` stages. The whole image runs
+on the Node and uv of that Hermes: do not add NodeSource or the uv installer
+([367-hermes-image.md](367-hermes-image.md)).
+
 It stages `openserverless-mcp` from the pinned
 `mcp` submodule, the local deterministic React MCP source, and the
 TruACP runtime artifacts:
