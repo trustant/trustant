@@ -101,16 +101,14 @@ The services run as the user that owns the workbench (guest user in the VM,
 - `web/js/hermes.js`: one modal with the steps, a progress bar per step and an
   overall one, the log, and the actions **Install Hermes**, **Retry this
   step**, **Repeat install** and **Restart services**.
-- `main/hermes.go`: `/hermes/` on the `trustant.<domain>` host reverse-proxies
-  to `127.0.0.1:9119` behind the Trustant session, sets
-  `X-Forwarded-Prefix: /hermes`, rewrites `Host` and `Origin`, drops the other
-  forwarding headers and the Trustant cookie, and adds the dashboard session
-  token (`$HERMES_HOME/dashboard.token`). The dashboard cannot send Trustant's
-  CSRF header, so writes under `/hermes/` are held to the same-origin check
-  (`auth.go`).
+- `main/hermes_view.go` shows the dashboard (`127.0.0.1:9119`) on
+  `vite.<domain>` while the viewer is open, with its own access key; the proxy
+  in `main/hermes.go` rewrites `Host` and `Origin`, drops the forwarding headers
+  and the cookies, and adds the dashboard session token
+  (`$HERMES_HOME/dashboard.token`). See `spec/367-hermes-image.md`.
 - `main/web/configure.html`: a "Hermes" card, shown **only when Hermes is
-  installed**, with **Hermes admin** (opens `/hermes/` in a new window, not an
-  iframe) and **Install and services…** (the modal).
+  installed**, with **Hermes admin** (opens the viewer)
+  and **Install and services…** (the modal).
 
 ### 5b. Clean start order and `mcpapp` (asked for in this issue)
 
@@ -151,6 +149,6 @@ proxy, the auth rule, the config writer, the systemd unit and the modal logic.
 
 **Not yet run for real:** the install one `--stage` at a time, the two
 services under systemd and supervisord, `hermes acp` under TruACP, `hermes
-config set` with our keys, and the dashboard behind the `/hermes/` proxy
+config set` with our keys, and the dashboard behind the then `/hermes/` proxy
 (prefix rewriting, token, WebSocket). The dashboard is deprecated upstream; the
 pinned commit keeps it.

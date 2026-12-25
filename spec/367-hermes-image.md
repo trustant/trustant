@@ -41,7 +41,14 @@ Hermes is part of the Docker image, in `/home/trustant/.hermes/hermes-agent`, an
 
 - Turned off (image and VM): the kanban background jobs (`kanban.dispatch_in_gateway`, `kanban.notify_in_gateway`), the review of every conversation, which spends tokens (`auxiliary.background_review.enabled`), and the update check (`updates.check`). `writeHermesDefaults` sets them once per `HERMES_HOME`, before the services start: what the user turns on again in the Hermes admin stays on. Scheduled jobs stay on.
 
-### 5. Legal, tests, docs
+### 5. Hermes admin viewer
+
+- **Hermes admin** in Configure opens the Hermes dashboard in a full-page frame on `vite.<domain>`, the ingress that shows the running app. It replaces the `/hermes/` proxy and its new window.
+- That ingress goes straight to port 5173, so the dashboard takes the place of the app: `main/hermes_view.go` listens on 5173 only while the viewer is open. If an app runs, Configure asks before stopping it. Launching an app closes the viewer.
+- Port 5173 is outside the Trustant session, and the dashboard holds keys and a terminal. `POST /api/hermes/view` (session and CSRF) gives a one-time ticket, valid one minute, that buys an HttpOnly cookie. Writes and WebSockets must come from the dashboard's own origin, and only `trustant.<domain>` may frame it. The key ends with the viewer: Close, logout, an app launch, or 8 hours.
+- The dashboard's page asks for a sign-in link when it has no token: the proxy gives the page a placeholder and puts the real token on each request, so the token never reaches the browser.
+
+### 6. Legal, tests, docs
 
 - `legal/deps.manual.txt`: Node, npm, uv, ripgrep and Python at Hermes' versions.
 - Go: `setup_test.go`, `hermes_test.go`; `tests/hermes.test.mjs`.
@@ -55,9 +62,12 @@ Hermes is part of the Docker image, in `/home/trustant/.hermes/hermes-agent`, an
 - On that Node 26: the TruACP tests and build, a clean `acp/setup.sh` with Pi and Codex.
 - The full Go suite, except `TestTerminalShellResolution`, which fails in the test environment in code not touched here; the frontend tests.
 
+- The viewer in Chrome with the real Hermes dashboard: pages, chat terminal over WebSocket, a configuration write; after Close the port is free and the sockets are closed.
+
 ## Not checked yet
 
 - **The Docker build itself**, on arm64 and amd64, and the final image size compared with `main`.
+- The viewer through the real ingress, with an app running, and over HTTPS.
 - In the pod: Pi, Hermes and Codex answer a prompt, the MCP servers connect, an app builds and previews on Node 26, the configuration survives a redeploy.
 - `DEPS`, `LICENSE` and `NOTICE` are **not regenerated**: run `legal/deps.sh` before merging.
 

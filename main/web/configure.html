@@ -340,8 +340,7 @@ trumcp -l      # show where it is registered</pre>
         <!-- Hermes agent (spec/331-hermes.md): shown only when Hermes is
              installed (part of the image; in the VM on demand, when selected in
              the chat).
-             The admin is Hermes' own dashboard, proxied under /hermes/ and
-             opened in a new window. -->
+             The admin is Hermes' own dashboard, shown in #hermesViewer. -->
         <div id="hermesCard" class="nu-card p-5 mb-4 hidden">
             <h2 class="text-lg font-medium mb-1">Hermes</h2>
             <p class="text-sm text-[color:var(--nu-muted)] mb-4">
@@ -379,6 +378,17 @@ trumcp -l      # show where it is registered</pre>
     </main>
 
     <!-- Add Model Modal -->
+    <!-- Hermes admin viewer: the frame is on vite.<domain>. -->
+    <div id="hermesViewer" class="fixed inset-0 nu-modal-scrim hidden flex-col z-50 p-4">
+        <div class="nu-card flex flex-col flex-1 overflow-hidden">
+            <div class="flex items-center justify-between px-4 py-2">
+                <h2 class="text-lg font-medium">Hermes admin</h2>
+                <button type="button" onclick="closeHermesAdmin()" class="nu-btn nu-btn-secondary">Close</button>
+            </div>
+            <iframe id="hermesFrame" title="Hermes admin" class="flex-1 w-full" src="about:blank"></iframe>
+        </div>
+    </div>
+
     <div id="addModelModal" class="fixed inset-0 nu-modal-scrim hidden items-center justify-center z-50">
         <div class="nu-modal p-6 w-full max-w-md mx-4">
             <h3 class="text-lg font-medium mb-4">Add Model</h3>
@@ -538,15 +548,12 @@ trumcp -l      # show where it is registered</pre>
             }
         }
 
-        let hermesAdminUrl = '/hermes/';
-
         async function loadHermesStatus() {
             try {
                 const resp = await fetch('/api/hermes/status');
                 if (!resp.ok) return;
                 const data = await resp.json();
                 if (!data.installed) return;
-                hermesAdminUrl = data.url || hermesAdminUrl;
                 document.getElementById('hermesAdminBtn').disabled = !data.dashboard;
                 if (data.builtin) document.getElementById('hermesServicesBtn').textContent = 'Services…';
                 document.getElementById('hermesStatus').textContent =
@@ -557,10 +564,38 @@ trumcp -l      # show where it is registered</pre>
             }
         }
 
-        // A new window, not an iframe (issue #331).
-        function showHermesAdmin() {
-            window.open(hermesAdminUrl, 'hermes-admin', 'noopener');
+        // The dashboard is shown on vite.<domain>, in place of the running app
+        // (spec/367-hermes-image.md).
+        async function showHermesAdmin(stop = false) {
+            const btn = document.getElementById('hermesAdminBtn');
+            const status = document.getElementById('hermesStatus');
+            btn.disabled = true;
+            status.textContent = '';
+            try {
+                const resp = await fetch('/api/hermes/view' + (stop ? '?stop=1' : ''), { method: 'POST' });
+                const data = await resp.json();
+                if (data.running && !stop) {
+                    btn.disabled = false;
+                    if (confirm('The Hermes admin takes the place of the running app. Stop the app and open it?')) await showHermesAdmin(true);
+                    return;
+                }
+                if (!resp.ok) throw new Error(data.error || resp.statusText);
+                document.getElementById('hermesFrame').src = data.url;
+                document.getElementById('hermesViewer').classList.replace('hidden', 'flex');
+            } catch (e) {
+                status.textContent = e.message;
+            } finally {
+                btn.disabled = false;
+            }
         }
+
+        function closeHermesAdmin() {
+            if (document.getElementById('hermesViewer').classList.contains('hidden')) return;
+            document.getElementById('hermesViewer').classList.replace('flex', 'hidden');
+            document.getElementById('hermesFrame').src = 'about:blank';
+            fetch('/api/hermes/view', { method: 'DELETE', keepalive: true }).catch(() => {});
+        }
+        window.addEventListener('pagehide', closeHermesAdmin);
 
         async function loadLicenseStatus() {
             if (!licenseEnabled) return;

@@ -496,7 +496,6 @@ func handleHermesStatus(w http.ResponseWriter, r *http.Request) {
 		"commit":    hermesCommit(),
 		"gateway":   installed && hermesServiceRunning("hermes-gateway"),
 		"dashboard": installed && hermesDashboardRunning(),
-		"url":       hermesProxyPrefix + "/",
 		"job":       hermesJob.snapshot(),
 	})
 }

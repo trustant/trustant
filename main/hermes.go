@@ -16,7 +16,9 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -24,6 +26,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,10 +35,9 @@ import (
 // Hermes Agent (spec/331-hermes.md): part of the image (spec/367-hermes-image.md),
 // installed on demand by hermes_install.go in the VM.
 // Its gateway and dashboard are services; TruACP spawns `hermes acp`. This
-// file proxies the dashboard under /hermes/ and writes Hermes' model.
+// file proxies the dashboard for its viewer (hermes_view.go) and writes Hermes' model.
 
 const (
-	hermesProxyPrefix = "/hermes"
 	// hermesAPIKeyEnv is the .env name config.yaml's model.key_env points to,
 	// so the key is never on a command line.
 	hermesAPIKeyEnv = "TRUSTANT_HERMES_API_KEY"
@@ -102,43 +104,54 @@ func hermesDashboardRunning() bool {
 	return true
 }
 
-// hermesRelayHeaders are dropped so the dashboard sees a plain local client
-// plus the one prefix header it needs to rewrite its asset URLs.
+// hermesRelayHeaders are dropped so the dashboard sees a plain local client.
 var hermesRelayHeaders = []string{
 	"Forwarded", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Forwarded-Port",
-	"X-Forwarded-Server", "X-Real-Ip", "Cf-Connecting-Ip", "Cf-Ray", "True-Client-Ip", "Via",
+	"X-Forwarded-Server", "X-Forwarded-Prefix", "X-Real-Ip", "Cf-Connecting-Ip", "Cf-Ray", "True-Client-Ip", "Via",
 }
 
-// handleHermesProxy serves /hermes/: the Hermes dashboard, same origin as
-// Configure and behind the Trustant session (auth.go), which is its only
-// login. The dashboard is bound to loopback and checks Host and Origin, so
-// both are rewritten to its own address.
-func handleHermesProxy(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == hermesProxyPrefix {
-		http.Redirect(w, r, hermesProxyPrefix+"/", http.StatusFound)
-		return
+// signInHermesPage tells the dashboard's page that it has a session: without a
+// token it only shows how to sign in from a terminal. The value is a
+// placeholder, because the proxy puts the real token on every request.
+func signInHermesPage(resp *http.Response) error {
+	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
+		return nil
 	}
+	page, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		return err
+	}
+	page = bytes.Replace(page, []byte("</head>"), []byte(`<script>window.__HERMES_SESSION_TOKEN__="trustant";</script></head>`), 1)
+	resp.Body = io.NopCloser(bytes.NewReader(page))
+	resp.ContentLength = int64(len(page))
+	resp.Header.Set("Content-Length", strconv.Itoa(len(page)))
+	return nil
+}
+
+// proxyHermesDashboard forwards a request the viewer (hermes_view.go) has
+// authorized. The dashboard is bound to loopback and checks Host and Origin, so
+// both are rewritten to its own address. Only parent may show it in a frame.
+func proxyHermesDashboard(w http.ResponseWriter, r *http.Request, parent string) {
 	token := hermesDashboardToken()
 	target := &url.URL{Scheme: "http", Host: hermesDashboardAddr}
 	proxy := &httputil.ReverseProxy{
 		Director: func(req *http.Request) {
 			req.URL.Scheme = target.Scheme
 			req.URL.Host = target.Host
-			req.URL.Path = strings.TrimPrefix(req.URL.Path, hermesProxyPrefix)
-			req.URL.RawPath = ""
 			req.Host = target.Host
 			for _, name := range hermesRelayHeaders {
 				req.Header.Del(name)
 			}
 			req.Header["X-Forwarded-For"] = nil // stop ReverseProxy adding it
-			req.Header.Set("X-Forwarded-Prefix", hermesProxyPrefix)
 			if req.Header.Get("Origin") != "" {
 				req.Header.Set("Origin", target.String())
 			}
 			req.Header.Del("Referer")
-			// The Trustant session must not reach Hermes.
+			// The viewer's key must not reach Hermes.
 			req.Header.Del("Cookie")
 			req.Header.Del(authCSRFHeader)
+			req.Header.Del("Accept-Encoding") // the page is edited below
 			if token != "" {
 				req.Header.Set("Authorization", "Bearer "+token)
 				req.Header.Set("X-Hermes-Session-Token", token)
@@ -151,7 +164,9 @@ func handleHermesProxy(w http.ResponseWriter, r *http.Request) {
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			resp.Header.Del("Set-Cookie")
-			return nil
+			resp.Header.Del("X-Frame-Options")
+			resp.Header.Add("Content-Security-Policy", "frame-ancestors "+parent)
+			return signInHermesPage(resp)
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			http.Error(w, "Hermes admin is not running", http.StatusBadGateway)

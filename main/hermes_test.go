@@ -47,20 +47,21 @@ func TestHermesProxyRewritesRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "http://trustant.example.test/hermes/api/config?x=1", nil)
-	req.Host = "trustant.example.test"
-	req.Header.Set("Origin", "http://trustant.example.test")
+	req := httptest.NewRequest(http.MethodPost, "http://vite.example.test/api/config?x=1", nil)
+	req.Header.Set("Origin", "http://vite.example.test")
+	req.Header.Set("X-Forwarded-Prefix", "/evil")
 	req.Header.Set("Cookie", authSessionCookie+"=secret")
 	req.Header.Set(authCSRFHeader, "csrf")
 	req.Header.Set("X-Forwarded-Host", "trustant.example.test")
 	req.Header.Set("X-Forwarded-Proto", "https")
 	rec := httptest.NewRecorder()
-	handleHermesProxy(rec, req)
+	proxyHermesDashboard(rec, req, "http://trustant.example.test")
 
 	if rec.Code != http.StatusOK || rec.Body.String() != "dashboard" {
 		t.Fatalf("proxy = %d %q", rec.Code, rec.Body.String())
 	}
-	if rec.Header().Get("Set-Cookie") != "" {
+	if rec.Header().Get("Set-Cookie") != "" || rec.Header().Get("X-Frame-Options") != "" ||
+		rec.Header().Get("Content-Security-Policy") != "frame-ancestors http://trustant.example.test" {
 		t.Fatalf("response headers not stripped: %v", rec.Header())
 	}
 	if got.URL.Path != "/api/config" || got.URL.RawQuery != "x=1" {
@@ -72,13 +73,33 @@ func TestHermesProxyRewritesRequest(t *testing.T) {
 	if got.Header.Get("Authorization") != "Bearer tok123" || got.Header.Get("X-Hermes-Session-Token") != "tok123" {
 		t.Fatalf("token headers = %v", got.Header)
 	}
-	if got.Header.Get("X-Forwarded-Prefix") != "/hermes" {
-		t.Fatalf("X-Forwarded-Prefix = %q", got.Header.Get("X-Forwarded-Prefix"))
-	}
-	for _, name := range []string{"Cookie", authCSRFHeader, "X-Forwarded-Host", "X-Forwarded-Proto", "X-Forwarded-For"} {
+	for _, name := range []string{"Cookie", authCSRFHeader, "X-Forwarded-Host", "X-Forwarded-Proto", "X-Forwarded-For", "X-Forwarded-Prefix"} {
 		if got.Header.Get(name) != "" {
 			t.Fatalf("%s reached Hermes: %q", name, got.Header.Get(name))
 		}
+	}
+}
+
+// Without a token the dashboard's page only shows how to sign in from a terminal.
+func TestHermesPageIsSignedInWithoutTheRealToken(t *testing.T) {
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte("<head></head><body>x</body>"))
+	}))
+	defer stub.Close()
+	old := hermesDashboardAddr
+	hermesDashboardAddr = strings.TrimPrefix(stub.URL, "http://")
+	defer func() { hermesDashboardAddr = old }()
+	home := t.TempDir()
+	t.Setenv("HERMES_HOME", home)
+	if err := os.WriteFile(filepath.Join(home, "dashboard.token"), []byte("tok123"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	proxyHermesDashboard(rec, httptest.NewRequest(http.MethodGet, "http://vite.example.test/", nil), "http://trustant.example.test")
+	body := rec.Body.String()
+	if !strings.Contains(body, `window.__HERMES_SESSION_TOKEN__="trustant";</script></head>`) || strings.Contains(body, "tok123") {
+		t.Fatalf("page = %q", body)
 	}
 }
 
@@ -87,44 +108,12 @@ func TestHermesProxyWhenDashboardIsDown(t *testing.T) {
 	hermesDashboardAddr = "127.0.0.1:1"
 	defer func() { hermesDashboardAddr = old }()
 	rec := httptest.NewRecorder()
-	handleHermesProxy(rec, httptest.NewRequest(http.MethodGet, "http://trustant.example.test/hermes/", nil))
+	proxyHermesDashboard(rec, httptest.NewRequest(http.MethodGet, "http://vite.example.test/", nil), "http://trustant.example.test")
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("status = %d", rec.Code)
 	}
 	if hermesDashboardRunning() {
 		t.Fatal("dashboard reported running")
-	}
-}
-
-// The dashboard holds provider keys: it needs the Trustant session, and its
-// writes (which cannot carry the CSRF header) must still be same-origin.
-func TestHermesProxyIsBehindTheSession(t *testing.T) {
-	a := testAuthManager()
-	mux := http.NewServeMux()
-	a.registerRoutes(mux)
-	mux.HandleFunc("/hermes/", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("hermes")) })
-	handler := a.middleware(mux)
-
-	anon := httptest.NewRecorder()
-	handler.ServeHTTP(anon, authRequest(http.MethodGet, "http://trustant.example.test/hermes/", nil))
-	if anon.Code == http.StatusOK {
-		t.Fatal("dashboard served without a session")
-	}
-
-	cookie, _ := loginForTest(t, handler, "admin", "correct horse")
-	post := func(origin string) int {
-		req := authRequest(http.MethodPost, "http://trustant.example.test/hermes/api/config", nil)
-		req.Header.Set("Origin", origin)
-		req.AddCookie(cookie)
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, req)
-		return rec.Code
-	}
-	if code := post("http://trustant.example.test"); code != http.StatusOK {
-		t.Fatalf("same-origin write = %d", code)
-	}
-	if code := post("http://evil.example.test"); code != http.StatusForbidden {
-		t.Fatalf("cross-origin write = %d", code)
 	}
 }
 

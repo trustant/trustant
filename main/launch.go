@@ -802,6 +802,10 @@ func isPortFree(port int) bool {
 // otherwise wedge the launcher. Best-effort; returns true if the port ended up
 // free. Uses `lsof` to find the listeners by port, independent of any pgid file.
 func reclaimPort(port int) bool {
+	if port == opsdevelPort {
+		// The listener may be this very process, showing the Hermes admin.
+		closeHermesView()
+	}
 	out, err := exec.Command("lsof", "-nP", "-tiTCP:"+strconv.Itoa(port), "-sTCP:LISTEN").Output()
 	if err == nil {
 		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
@@ -1668,6 +1672,7 @@ func handleRedeploy(w http.ResponseWriter, r *http.Request) {
 
 	// Step 2: Wait for port free
 	send("status", "Waiting for port 5173 to be free...")
+	closeHermesView()
 	if err := waitForPortFree(opsdevelPort, 10*time.Second); err != nil {
 		send("error", fmt.Sprintf("Port %d did not free up: %s", opsdevelPort, err))
 		return
