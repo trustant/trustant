@@ -57,14 +57,11 @@ type upAgent struct {
 
 func (o options) agents() []upAgent {
 	var a []upAgent
-	if o.claude || o.all {
+	if o.claude {
 		a = append(a, upAgent{"Claude Code", func(o *options) { o.claude = true }})
 	}
-	if o.desktop || o.all {
+	if o.desktop {
 		a = append(a, upAgent{"Claude Desktop", func(o *options) { o.desktop = true }})
-	}
-	if o.code || o.all {
-		a = append(a, upAgent{"Codex", func(o *options) { o.code = true }})
 	}
 	return a
 }
@@ -134,7 +131,7 @@ func up(ctx context.Context, o options, v *vm, out io.Writer, reg func(options) 
 	}
 	urlLines(true)
 	if len(names) == 0 {
-		say("MCP server not registered: no agent (Claude Code, Claude Desktop, Codex)")
+		say("MCP server not registered: no agent (Claude Code, Claude Desktop)")
 		closing()
 		return 1
 	}

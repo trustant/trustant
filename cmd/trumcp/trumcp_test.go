@@ -267,22 +267,19 @@ func TestArgs(t *testing.T) {
 	if err != nil || o.port != 80 || o.registering() {
 		t.Fatalf("defaults: %+v %v", o, err)
 	}
-	o, err = parseArgs([]string{"-c", "--claude-desktop", "-x", "--port", "8910"}, io.Discard)
-	if err != nil || !o.claude || !o.desktop || !o.code || o.port != 8910 {
+	o, err = parseArgs([]string{"-c", "--claude-desktop", "--port", "8910"}, io.Discard)
+	if err != nil || !o.claude || !o.desktop || o.port != 8910 {
 		t.Fatalf("%+v %v", o, err)
 	}
-	o, err = parseArgs([]string{"-C", "-D", "-X", "-l"}, io.Discard)
-	if err != nil || !o.unClaude || !o.unDesktop || !o.unCode || !o.list || o.claude || !o.registering() {
+	o, err = parseArgs([]string{"-C", "-D", "-l"}, io.Discard)
+	if err != nil || !o.unClaude || !o.unDesktop || !o.list || o.claude || !o.registering() {
 		t.Fatalf("%+v %v", o, err)
 	}
-	if o, _ = parseArgs([]string{"--clean"}, io.Discard); !o.unClaude || !o.unDesktop || !o.unCode || o.claude {
-		t.Fatalf("--clean: %+v", o)
-	}
-	if o, _ = parseArgs([]string{"--clean", "-x"}, io.Discard); o.unClaude || !o.unCode || o.code {
-		t.Fatalf("--clean -x: %+v", o)
-	}
-	if o, _ = parseArgs([]string{"--all"}, io.Discard); !o.claude || !o.desktop || !o.code {
-		t.Fatalf("--all: %+v", o)
+	// Codex and the shortcuts are gone (issue #379).
+	for _, gone := range []string{"-x", "--codex", "-X", "--all", "--clean"} {
+		if _, err := parseArgs([]string{gone}, io.Discard); err == nil {
+			t.Errorf("%s accepted", gone)
+		}
 	}
 	if o, _ = parseArgs([]string{"-l"}, io.Discard); !o.list || o.registering() {
 		t.Fatalf("-l: %+v", o)
@@ -535,25 +532,23 @@ func TestRegister(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("CODEX_HOME", filepath.Join(home, "codex"))
 	t.Setenv("PATH", home+":/bin:/usr/bin")
 	os.WriteFile(filepath.Join(home, "claude"), []byte("#!/bin/sh\necho \"$@\" >> "+home+"/claude.log\n"), 0755)
-	dp, cp := desktopConfig(), codexConfig()
+	dp := desktopConfig()
 	os.MkdirAll(filepath.Dir(dp), 0755)
-	os.MkdirAll(filepath.Dir(cp), 0755)
 	read := func(p string) string { b, _ := os.ReadFile(p); return string(b) }
 
 	// No config file: registration fails and creates none (#320).
-	if err := registerAs(options{claude: true, desktop: true, code: true, port: 80}, "/x"); err == nil ||
-		!strings.Contains(err.Error(), "Claude Code") || !strings.Contains(err.Error(), "Claude Desktop") || !strings.Contains(err.Error(), "Codex") {
+	if err := registerAs(options{claude: true, desktop: true, port: 80}, "/x"); err == nil ||
+		!strings.Contains(err.Error(), "Claude Code") || !strings.Contains(err.Error(), "Claude Desktop") {
 		t.Errorf("missing configs must fail: %v", err)
 	}
-	for _, p := range []string{dp, cp, claudeCodeConfig()} {
+	for _, p := range []string{dp, claudeCodeConfig()} {
 		if _, err := os.Stat(p); err == nil {
 			t.Errorf("%s created", p)
 		}
 	}
-	if err := registerAs(options{unDesktop: true, unCode: true, port: 80}, ""); err != nil {
+	if err := registerAs(options{unDesktop: true, port: 80}, ""); err != nil {
 		t.Errorf("deregistering without config: %v", err)
 	}
 	os.WriteFile(claudeCodeConfig(), []byte(`{"mcpServers":{"trustant":{"type":"stdio","command":"/old/trumcp","args":[]},"trustant-cloud":{"type":"http","url":"https://try.trustant.ai/mcp"}}}`), 0644)
@@ -561,12 +556,11 @@ func TestRegister(t *testing.T) {
 	// registering removes trustant-cloud too (#341) and replaces trustant,
 	// cloud or local (#369): only ours is left.
 	os.WriteFile(dp, []byte(`{"keep":1,"mcpServers":{"other":{"command":"o"},"trustant":{"command":"npx","args":["mcp-remote","https://try.trustant.ai/mcp"]},"trumcp":{"command":"npx"},"trustant-desktop":{"command":"/old/desk"},"trustant-cloud":{"command":"cloud"}}}`), 0644)
-	os.WriteFile(cp, []byte("model = \"m\"\n\n"+codexBegin+"\n[mcp_servers.trustant]\ncommand = \"/old/trumcp\"\n"+codexEnd+"\n\n[mcp_servers.trustant.env]\nX = \"1\"\n\n[mcp_servers.trumcp]\nurl = \"http://127.0.0.1:8912/mcp\"\n\n[mcp_servers.trustant-desktop]\ncommand = \"/old/desk\"\n\n[mcp_servers.trustant-cloud]\nurl = \"https://try.trustant.ai/mcp\"\n\n[mcp_servers.trustant-cloud.http_headers]\nA = \"cloudhdr\"\n\n[mcp_servers.other]\ncommand = \"o\"\n"), 0644)
 
 	var said []string
 	for range 2 { // idempotent
 		said = append(said, stdout(t, func() {
-			if err := registerAs(options{claude: true, desktop: true, code: true, port: 8910}, "/opt/tru mcp"); err != nil {
+			if err := registerAs(options{claude: true, desktop: true, port: 8910}, "/opt/tru mcp"); err != nil {
 				t.Fatal(err)
 			}
 		}))
@@ -574,13 +568,15 @@ func TestRegister(t *testing.T) {
 	for _, want := range []string{
 		"Claude Code: trustant replaced (was: /old/trumcp)",
 		"⚠ Claude Desktop: the cloud trustant (npx mcp-remote https://try.trustant.ai/mcp) was replaced by the local one",
-		"Codex: trustant replaced (was: /old/trumcp)",
+		// One line per agent says the registration happened (#379).
+		"✓ Claude Code: trustant registered -> /opt/tru mcp --port 8910 (",
+		"✓ Claude Desktop: trustant registered -> /opt/tru mcp --port 8910 (",
 	} {
 		if !strings.Contains(said[0], want) {
 			t.Errorf("missing %q in:\n%s", want, said[0])
 		}
 	}
-	if strings.Contains(said[1], "Desktop: trustant replaced") || strings.Contains(said[1], "Codex: trustant replaced") {
+	if strings.Contains(said[1], "Desktop: trustant replaced") || !strings.Contains(said[1], "Claude Desktop: trustant registered") {
 		t.Error("registering the same entry again is not a replacement:", said[1])
 	}
 	if l := read(home + "/claude.log"); !strings.Contains(l, "mcp add --scope user trustant -- /opt/tru mcp --port 8910") || !strings.Contains(l, "mcp remove --scope user trustant\n") || !strings.Contains(l, "mcp remove --scope user trustant-cloud\n") {
@@ -589,33 +585,21 @@ func TestRegister(t *testing.T) {
 	if d := read(dp); !strings.Contains(d, `"/opt/tru mcp"`) || !strings.Contains(d, "8910") || !strings.Contains(d, `"other"`) || !strings.Contains(d, `"keep"`) || strings.Contains(d, "npx") || !strings.Contains(d, `"trustant"`) || strings.Contains(d, `"trumcp"`) || strings.Contains(d, `"trustant-desktop"`) || strings.Contains(d, `"trustant-cloud"`) {
 		t.Error(d)
 	}
-	c := read(cp)
-	if strings.Count(c, "[mcp_servers.trustant]") != 1 || strings.Contains(c, "/old/desk") || strings.Contains(c, "[mcp_servers.trumcp]") || strings.Contains(c, "8912") || strings.Contains(c, "/old/trumcp") || strings.Contains(c, "[mcp_servers.trustant.env]") || !strings.Contains(c, "[mcp_servers.other]") || !strings.Contains(c, `args = ["--port","8910"]`) || strings.Contains(c, "trustant-cloud") || strings.Contains(c, "cloudhdr") {
-		t.Error(c)
-	}
-	registerAs(options{code: true, port: 80}, "/opt/x")
-	if c := read(cp); !strings.Contains(c, "args = []") {
-		t.Error(c)
-	}
 	var lst strings.Builder
 	listRegistrations(&lst)
-	if l := lst.String(); !strings.Contains(l, "Codex           trustant -> /opt/x (") || !strings.Contains(l, `trustant -> /opt/tru mcp --port 8910`) || !strings.Contains(l, "Claude Code     trustant -> /old/trumcp (") {
+	if l := lst.String(); !strings.Contains(l, "✓ Claude Desktop  trustant -> /opt/tru mcp --port 8910 (") || !strings.Contains(l, "✓ Claude Code     trustant -> /old/trumcp (") || strings.Contains(l, "Codex") {
 		t.Error(l) // the claude stub does not write ~/.claude.json: the old entry stays
 	}
-	if err := registerAs(options{unCode: true, port: 80}, ""); err != nil {
-		t.Fatal(err)
-	}
-	if c := read(cp); strings.Contains(c, "mcp_servers.trustant") || !strings.Contains(c, "model = ") || !strings.Contains(c, "[mcp_servers.other]") {
-		t.Error(c)
-	}
-	if !strings.Contains(read(dp), `"trustant"`) {
-		t.Error("--clean -x must leave the others")
-	}
-	if err := registerAs(options{unClaude: true, unDesktop: true, unCode: true, port: 80}, ""); err != nil {
+	if err := registerAs(options{unClaude: true, unDesktop: true, port: 80}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if d := read(dp); strings.Contains(d, `"trustant"`) || !strings.Contains(d, "other") {
 		t.Error(d)
+	}
+	lst.Reset()
+	listRegistrations(&lst)
+	if l := lst.String(); !strings.Contains(l, "⚠ Claude Desktop  trumcp is not registered (") || strings.Contains(l, "✓ Claude Desktop") {
+		t.Error("-l must warn where trumcp is not registered:", l)
 	}
 	os.WriteFile(dp, []byte(`{"mcpServers":{"trustant-desktop":{"command":"npx"},"trumcp":{"command":"x"},"trustant-cloud":{"command":"cloud"}}}`), 0644)
 	if err := registerAs(options{unDesktop: true, port: 80}, ""); err != nil {
@@ -648,12 +632,10 @@ func TestCloudTrustant(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("CODEX_HOME", filepath.Join(home, "codex"))
 	t.Setenv("PATH", home+":/bin:/usr/bin")
 	os.WriteFile(filepath.Join(home, "claude"), []byte("#!/bin/sh\necho \"$@\" >> "+home+"/claude.log\n"), 0755)
-	dp, cp, log := desktopConfig(), codexConfig(), home+"/claude.log"
+	dp, log := desktopConfig(), home+"/claude.log"
 	os.MkdirAll(filepath.Dir(dp), 0755)
-	os.MkdirAll(filepath.Dir(cp), 0755)
 	read := func(p string) string { b, _ := os.ReadFile(p); return string(b) }
 	run := func(o options) string {
 		return stdout(t, func() {
@@ -662,51 +644,50 @@ func TestCloudTrustant(t *testing.T) {
 			}
 		})
 	}
-	on := options{claude: true, desktop: true, code: true, port: 80}
-	off := options{unClaude: true, unDesktop: true, unCode: true, port: 80}
-	for name, table := range map[string]string{"Trustant": "Trustant", "trustant": `"trustant"`, "TRUSTANT": "'TRUSTANT'"} {
+	on := options{claude: true, desktop: true, port: 80}
+	off := options{unClaude: true, unDesktop: true, port: 80}
+	for _, name := range []string{"Trustant", "trustant", "TRUSTANT"} {
 		seed := func() {
 			os.Remove(log)
 			j := fmt.Sprintf(`{"keep":1,"mcpServers":{"other":{"command":"o"},%q:{"type":"http","url":%q}}}`, name, url)
 			os.WriteFile(claudeCodeConfig(), []byte(j), 0644)
 			os.WriteFile(dp, []byte(j), 0644)
-			os.WriteFile(cp, []byte("[mcp_servers."+table+"] # cloud\nurl = '"+url+"' # here\n\n[mcp_servers."+table+".http_headers]\nA = \"hdr\"\n\n[mcp_servers.other]\ncommand = \"o\"\n"), 0644)
 		}
 		others := func(when string) {
 			t.Helper()
-			if d, c := read(dp), read(cp); !strings.Contains(d, `"other"`) || !strings.Contains(d, `"keep"`) || !strings.Contains(c, "[mcp_servers.other]") {
-				t.Errorf("%s: other settings lost: %s %s", when, d, c)
+			if d := read(dp); !strings.Contains(d, `"other"`) || !strings.Contains(d, `"keep"`) {
+				t.Errorf("%s: other settings lost: %s", when, d)
 			}
 		}
 		seed()
 		var l strings.Builder
 		listRegistrations(&l)
-		if strings.Count(l.String(), "not registered: "+name+" is the cloud version, "+url) != 3 {
+		if strings.Count(l.String(), "trumcp is not registered: "+name+" is the cloud version, "+url) != 2 || strings.Count(l.String(), "⚠ ") != 2 {
 			t.Errorf("%s: list:\n%s", name, &l)
 		}
 
 		o := off
 		o.local = true
-		if out := run(o); strings.Count(out, name+" is the cloud version ("+url+"), kept") != 3 || read(log) != "" ||
-			!strings.Contains(read(dp), url) || !strings.Contains(read(cp), url) || !strings.Contains(read(cp), "hdr") {
+		if out := run(o); strings.Count(out, name+" is the cloud version ("+url+"), kept") != 2 || read(log) != "" ||
+			!strings.Contains(read(dp), url) {
 			t.Errorf("%s: --local must keep it: %s", name, out)
 		}
 
 		out := run(on)
-		if strings.Count(out, ": the cloud "+name+" ("+url+") was replaced by the local one") != 3 || strings.Count(out, accountNote) != 1 {
+		if strings.Count(out, ": the cloud "+name+" ("+url+") was replaced by the local one") != 2 || strings.Count(out, accountNote) != 1 {
 			t.Errorf("%s: no warning:\n%s", name, out)
 		}
 		if g := read(log); !strings.Contains(g, "mcp remove --scope user "+name+"\nmcp add --scope user trustant -- /opt/trumcp\n") {
 			t.Errorf("%s: claude: %s", name, g)
 		}
-		if d, c := read(dp), read(cp); strings.Contains(d+c, url) || strings.Contains(c, "hdr") || strings.Count(strings.ToLower(d), `"trustant"`) != 1 || strings.Count(strings.ToLower(c), "trustant]") != 1 {
-			t.Errorf("%s: not replaced: %s %s", name, d, c)
+		if d := read(dp); strings.Contains(d, url) || strings.Count(strings.ToLower(d), `"trustant"`) != 1 {
+			t.Errorf("%s: not replaced: %s", name, d)
 		}
 		others("replace")
 
 		seed()
-		if out := run(off); strings.Count(out, name+" removed, the cloud version ("+url+")") != 3 || strings.Contains(read(dp)+read(cp), url) || strings.Contains(read(cp), "hdr") || !strings.Contains(read(log), "remove --scope user "+name+"\n") {
-			t.Errorf("%s: -C -D -X must remove it: %s", name, out)
+		if out := run(off); strings.Count(out, name+" removed, the cloud version ("+url+")") != 2 || strings.Contains(read(dp), url) || !strings.Contains(read(log), "remove --scope user "+name+"\n") {
+			t.Errorf("%s: -C -D must remove it: %s", name, out)
 		}
 		others("remove")
 
@@ -714,7 +695,7 @@ func TestCloudTrustant(t *testing.T) {
 		quiet = true
 		out = run(on)
 		quiet = false
-		if strings.Count(out, "was replaced by the local one") != 3 || strings.Contains(out, "✓") {
+		if strings.Count(out, "was replaced by the local one") != 2 || strings.Contains(out, "✓") {
 			t.Errorf("%s: --up must print the warnings only: %s", name, out)
 		}
 	}
@@ -731,8 +712,8 @@ func TestCloudTrustant(t *testing.T) {
 	if d := read(dp); !strings.Contains(d, `"Trustant"`) || strings.Contains(d, `"trustant"`) {
 		t.Error(d)
 	}
-	// A bridge to the cloud, its arguments on several lines.
-	e := codexEntries("[mcp_servers.Trustant]\ncommand = \"npx\"\nargs = [\n  'mcp-remote', # ]\n  \"" + url + "\",\n]\n")["Trustant"]
+	// A bridge to the cloud.
+	e := entry{Command: "npx", Args: []string{"mcp-remote", url}}
 	if !e.cloud() || e.String() != "npx mcp-remote "+url {
 		t.Errorf("%+v", e)
 	}
@@ -918,6 +899,7 @@ func TestUp(t *testing.T) {
 		}
 	}
 	str := func(s string) *string { return &s }
+	broken := true // the first run: one agent fails, the other is still registered
 	run := func(f *fake, v *vm, o options) (int, string, []string) {
 		if f != nil {
 			f.newMCP()
@@ -925,8 +907,8 @@ func TestUp(t *testing.T) {
 		var out bytes.Buffer
 		var reg []string
 		code := up(context.Background(), o, v, &out, func(o options) error {
-			if o.code {
-				return errors.New("Codex: broken")
+			if o.desktop && broken {
+				return errors.New("Claude Desktop: broken")
 			}
 			reg = append(reg, fmt.Sprintf("%v%v:%d", o.claude, o.desktop, o.port))
 			return nil
@@ -934,18 +916,19 @@ func TestUp(t *testing.T) {
 		return code, out.String(), reg
 	}
 	ready, okStatus := `{"state":"ready","app":"shop"}`, `{"app":"shop","mcp_servers":{"postgres":"ok (3 tools)","s3":"ok (1 tools)"}}`
-	all := options{claude: true, desktop: true, code: true, port: 8910}
+	all := options{claude: true, desktop: true, port: 8910}
 
 	f, v := startFake(t)
 	f.init.Store(str(ready))
 	f.status.Store(str(okStatus))
 	code, out, reg := run(f, v, all)
-	if code != 0 || len(reg) != 2 || reg[0] != "truefalse:8910" || reg[1] != "falsetrue:8910" {
+	broken = false
+	if code != 0 || len(reg) != 1 || reg[0] != "truefalse:8910" {
 		t.Fatalf("code=%d reg=%v\n%s", code, reg, out)
 	}
 	for _, want := range []string{`MCP server ready: app "shop"`, "MCP servers: postgres, s3", "Claude Code found - adding MCP server",
-		"Codex found - adding MCP server", "Codex: broken", "Please ask your agent to list Trustant apps",
-		"MCP server for Claude Code, Claude Desktop are available\r\n", "Interrupt with ^C", "Restart with " + restartCommand()} {
+		"Claude Desktop found - adding MCP server", "⚠ Claude Desktop: broken", "Please ask your agent to list Trustant apps",
+		"MCP server for Claude Code is available\r\n", "Interrupt with ^C", "Restart with " + restartCommand()} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in\n%s", want, out)
 		}
@@ -1015,8 +998,8 @@ func TestUp(t *testing.T) {
 	if err != nil || !o.up || o.registering() {
 		t.Errorf("--up: %+v %v", o, err)
 	}
-	if _, err := parseArgs([]string{"--up", "--clean"}, io.Discard); err == nil {
-		t.Error("--up --clean accepted")
+	if _, err := parseArgs([]string{"--up", "-C"}, io.Discard); err == nil {
+		t.Error("--up -C accepted")
 	}
 }
 

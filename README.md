@@ -6,7 +6,7 @@ It is built on [Apache OpenServerless](https://openserverless.apache.org), which
 
 You can use Trustant in two ways:
 
- **As an MCP server**, straight from Claude Desktop, Claude Code or Codex: build apps on your machine and publish them wherever you want.
+ **As an MCP server**, straight from Claude Desktop or Claude Code: build apps on your machine and publish them wherever you want.
 
 ![Trustant as an MCP server](./mcp.jpg)
 
@@ -29,7 +29,7 @@ Convenience scripts that set up Trustant from sources and register its MCP serve
 - [macOS](https://trustant.ai?download=mac)
 - [Linux](https://trustant.ai?download=lin)
 
-After installing, remember to restart Claude Code, Claude Desktop or Codex so they pick up the MCP server.
+After installing, remember to restart Claude Code or Claude Desktop so they pick up the MCP server.
 
 In Claude Desktop use a Chat or Cowork session: its Code tab cannot show the Trustant views (an [upstream bug](https://github.com/anthropics/claude-code/issues/106708), the views say so).
 
@@ -88,7 +88,7 @@ It creates the `trudev` WSL distribution, runs the Linux provisioning inside it,
 - `.\start.ps1 -v` opens VS Code on the folder in the distribution, without registering the MCP server
 - `.\start.ps1 -s` stops the distribution
 - `.\start.ps1 -k` destroys the distribution
-- `.\start.ps1 -c` removes the MCP server from Claude Code, Claude Desktop and Codex
+- `.\start.ps1 -c` removes the MCP server from Claude Code and Claude Desktop
 - `.\start.ps1 -h` lists all the options
 
 ## Linux
@@ -114,7 +114,7 @@ There is no VM: `./start.sh` prepares this host, runs `./setup.sh` to install th
 
 ## MCP server
 
-Every start builds the `trumcp` MCP server for Claude Code, Claude Desktop and Codex, if they are installed. Once the dev server is up, start checks that the MCP server works on a ready app (the last one used, or `mcpapp`), registers it in those agents, and removes it again when you stop with **^C**. With `-m` it is registered at once and kept; with `-v` it is not registered. `trumcp` is compiled inside the VM (WSL on Windows), so your machine does not need Go. It is installed as `~/.local/bin/trumcp` (`%USERPROFILE%\.local\bin\trumcp.exe` on Windows) and talks to the dev server on port 8910.
+Every start builds the `trumcp` MCP server for Claude Code and Claude Desktop, if they are installed. Once the dev server is up, start checks that the MCP server works on a ready app (the last one used, or `mcpapp`), registers it in those agents, and removes it again when you stop with **^C**. With `-m` it is registered at once and kept; with `-v` it is not registered. `trumcp` is compiled inside the VM (WSL on Windows), so your machine does not need Go. It is installed as `~/.local/bin/trumcp` (`%USERPROFILE%\.local\bin\trumcp.exe` on Windows) and talks to the dev server on port 8910.
 
 Start prints which agents got it: **restart them** to see the `trustant` MCP server (your local Trustant; it replaces a cloud Trustant found in the same config files, with a warning; one added in your claude.ai account you must remove there), then ask to `list trustant apps`. `./start.sh -M` (`.\start.ps1 -c`) removes it from all of them, a cloud Trustant in those files included, and deletes `trumcp`; `-m` registers it again until then, a plain start only while it runs.
 

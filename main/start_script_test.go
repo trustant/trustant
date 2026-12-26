@@ -277,7 +277,7 @@ func TestStartScriptsKeepVMInDataAndSeedDist(t *testing.T) {
 		`https://pub.trustant.ai/truserverless/truserverless_${TsVersion}_${Arch}.deb`,
 		`https://github.com/ollama/ollama/releases/download/v${OLLAMA_VERSION}/ollama-linux-${ARCH}.tar.zst`,
 		`https://github.com/ollama/ollama/releases/download/v${OllamaVersion}/ollama-linux-${Arch}.tar.zst`,
-		`* 1. BEFORE starting, close Claude Desktop or Codex.`,
+		`* 1. BEFORE starting, close Claude Desktop and Claude Code.`,
 		`* 2. Open a terminal, cd $DEST and type ./start.sh`,
 		`* 2. Open PowerShell, cd $Dest and type .\start.ps1`,
 		`with "Select your AI provider" opens.`,

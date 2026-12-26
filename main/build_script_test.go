@@ -273,3 +273,26 @@ func TestBuildRunsOpsFromMainAndPublishPushesHead(t *testing.T) {
 		t.Error("publish.sh must push HEAD:main from oplugins-truinst")
 	}
 }
+
+// Issue #379: build.sh --go compiles every command under cmd/ for this machine
+// and installs it in ~/.local/bin by rename (an agent may be running trumcp),
+// before any mode that tags, builds an image or deploys.
+func TestBuildScriptGoMode(t *testing.T) {
+	content, err := os.ReadFile("../util/build.sh")
+	if err != nil {
+		t.Fatalf("read build.sh: %s", err)
+	}
+	s := string(content)
+	for _, want := range []string{
+		"--go)\n    build_go_commands\n    exit 0",
+		`for dir in cmd/*/; do`,
+		`dest="$HOME/.local/bin"`,
+		`go build -buildvcs=false -o "$out.tmp" .`,
+		`mv -f "$out.tmp" "$out"`,
+		"--tag | --buildx | --k3s | --go)",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("build.sh must contain %q", want)
+		}
+	}
+}
