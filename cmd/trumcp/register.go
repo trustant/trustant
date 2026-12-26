@@ -69,9 +69,6 @@ func isGoRun(exe string) bool {
 	return strings.Contains(filepath.ToSlash(exe), "/go-build")
 }
 
-// accountNote: what a config file cannot tell (issue #371).
-const accountNote = "A Trustant connector added in your claude.ai account is not in these files: if you have one, remove it in the claude.ai settings"
-
 // registerAs registers (-c -d) and deregisters (-C -D) in each agent.
 func registerAs(o options, exe string) error {
 	args := []string{}
@@ -96,9 +93,6 @@ func registerAs(o options, exe string) error {
 		if a.remove {
 			errs = append(errs, a.fn(how, "", nil))
 		}
-	}
-	if (o.claude || o.desktop) && !quiet {
-		fmt.Println("  " + accountNote)
 	}
 	return errors.Join(errs...)
 }
@@ -149,7 +143,7 @@ func jsonEntry(raw json.RawMessage) entry {
 	return e
 }
 
-// cloud tells a cloud Trustant registered as serverName from ours (issue
+// cloud tells a cloud Trustant registered as sharedName from ours (issue
 // #369): it has a url, or runs a bridge to one (npx mcp-remote <url>).
 func (e entry) cloud() bool {
 	if e.URL != "" {
@@ -174,7 +168,7 @@ func (e entry) String() string {
 type mode int
 
 const (
-	add       mode = iota // register: every other Trustant goes
+	add       mode = iota // register: every other local Trustant goes, cloud ones stay
 	keepNone              // deregister: every Trustant goes, cloud ones included
 	keepCloud             // deregister with --local: cloud ones stay
 )
@@ -189,9 +183,9 @@ func isOneOf(name string, names ...string) bool {
 	return slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, name) })
 }
 
-// isCloud: only the gateway uses cloudNames; serverName is shared (issue #369).
+// isCloud: only the gateway uses cloudNames; trumcp used sharedName too (issue #369).
 func (s server) isCloud() bool {
-	return isOneOf(s.name, cloudNames...) || isOneOf(s.name, serverName) && s.cloud()
+	return isOneOf(s.name, cloudNames...) || isOneOf(s.name, sharedName) && s.cloud()
 }
 
 // ours finds the Trustant entries, whatever the capitals: the gateway
@@ -199,7 +193,7 @@ func (s server) isCloud() bool {
 func ours(all map[string]entry) []server {
 	var found []server
 	for name, e := range all {
-		if isOneOf(name, serverName) || isOneOf(name, legacyNames...) || isOneOf(name, cloudNames...) {
+		if isOneOf(name, serverName, sharedName) || isOneOf(name, legacyNames...) || isOneOf(name, cloudNames...) {
 			found = append(found, server{name, e})
 		}
 	}
@@ -207,10 +201,10 @@ func ours(all map[string]entry) []server {
 	return found
 }
 
-// split separates the entries that go from the ones --local keeps.
+// split separates the entries that go from the cloud ones that stay.
 func split(found []server, m mode) (gone, kept []server) {
 	for _, s := range found {
-		if m == keepCloud && s.isCloud() {
+		if m != keepNone && s.isCloud() {
 			kept = append(kept, s)
 		} else {
 			gone = append(gone, s)
@@ -223,8 +217,6 @@ func split(found []server, m mode) (gone, kept []server) {
 func report(agent string, m mode, gone, kept []server, now entry) {
 	for _, s := range gone {
 		switch {
-		case m == add && s.isCloud():
-			notice("%s: the cloud %s (%s) was replaced by the local one; to use the cloud again, add it again", agent, s.name, s)
 		case s.isCloud():
 			done("%s: %s removed, the cloud version (%s)", agent, s.name, s)
 		case m == add && isOneOf(s.name, serverName):
@@ -393,11 +385,11 @@ func listRegistrations(w io.Writer) {
 			line("✓", "%s -> %s", s.name, s)
 		}
 		for _, s := range cloud {
-			state := "trumcp is not registered"
+			mark, state := "⚠", "trumcp is not registered"
 			if len(local) > 0 {
-				state = "also there"
+				mark, state = "✓", "also there"
 			}
-			line("⚠", "%s: %s is the cloud version, %s", state, s.name, s)
+			line(mark, "%s: %s is the cloud version, %s", state, s.name, s)
 		}
 		if len(local)+len(cloud) == 0 {
 			line("⚠", "trumcp is not registered")

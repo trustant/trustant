@@ -31,19 +31,23 @@ import (
 	"syscall"
 )
 
-// legacyNames are the names trumcp registered under before (trumcp of issue
-// #320, trustant-desktop of #322): registering and deregistering remove them
-// whatever they run, so an agent never lists the server twice.
-var legacyNames = []string{"trumcp", "trustant-desktop"}
+// legacyNames are names trumcp registered under before (trumcp of issue #320):
+// registering and deregistering remove them whatever they run, so an agent
+// never lists the server twice.
+var legacyNames = []string{"trumcp"}
 
-// cloudNames is the cloud gateway of issue #311. It has the same tools as
-// this server, so registering removes it (issue #341): with both, an agent
-// cannot tell which Trustant to build on. Deregistering removes it too, unless
+// cloudNames is the cloud gateway of issue #311, and sharedName the name it has
+// today, which trumcp used too in issue #369: see server.isCloud. Registering
+// leaves the cloud one there: the tools have other names, and the agent turns it
+// off with its tool disable (localNote). Deregistering removes it, unless
 // --local is given (issue #371).
 var cloudNames = []string{"trustant-cloud"}
 
+const sharedName = "trustant"
+
 const (
-	serverName  = "trustant" // issue #369; a cloud Trustant may use it too, see entry.cloud
+	serverName  = "trustant-desktop" // "trustant" alone is the cloud one
+	toolPrefix  = "desktop_"         // of every tool, given by the VM (main/mcpnames.go)
 	defaultPort = 80
 )
 
@@ -65,9 +69,9 @@ func usage(w io.Writer) {
 	fmt.Fprintf(w, `Usage: trumcp [--port N] [-c] [-d] [-C] [-D] [--local] [-l] [--up] [--proxy]
 
 Without flags it is the Trustant MCP server on stdin/stdout, launched by an
-agent. It registers as "trustant", replacing every other Trustant of that
-agent: an entry of that name (also the cloud one, with a warning; "Trustant" in
-any capitals) and any "trumcp", "trustant-desktop" or "trustant-cloud" entry.
+agent. It registers as "trustant-desktop", replacing an older local entry
+("trumcp", or "trustant" when it runs trumcp). A cloud Trustant stays: the
+agent is told to turn it off with its tool "disable".
 Deregistering removes the cloud ones too.
 Registering needs the agent's config file to exist already.
 

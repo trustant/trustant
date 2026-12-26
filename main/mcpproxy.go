@@ -331,7 +331,7 @@ func (m *mcpProxyManager) registerStubTool(server string, t cachedMCPTool) {
 			app, status := m.app, m.status[server]
 			m.mu.Unlock()
 			if app == "" {
-				return mcpError("%s: the current app is not ready yet, or this server is down: see trustant_status / app_status", name), nil
+				return mcpError("%s: the current app is not ready yet, or this server is down: see desktop_status / app_status", name), nil
 			}
 			if status == "" || status == mcpStubStatus {
 				status = "starting, retry in a few seconds"

@@ -74,7 +74,7 @@ cat <<EOF
 *    because it creates a virtual machine - wait until a browser window
 *    with "Select your AI provider" opens.
 * 4. Start (or restart) Claude Desktop or Claude Code and ask
-*    "show trustant app" and "list trustant apps" to start.
+*    "list trustant desktop apps" to start.
 * 5. You can terminate with ^C. Repeat these instructions to start again.
 * 6. Publishing your apps requires a TruServerless or Apache OpenServerless
 *    installation. Visit https://trustant.ai to learn how to get one.
@@ -356,7 +356,7 @@ echo > /dev/null <<"out-null" ###
 *    because it creates a virtual machine - wait until a browser window
 *    with "Select your AI provider" opens.
 * 4. Start (or restart) Claude Desktop or Claude Code and ask
-*    "show trustant app" and "list trustant apps" to start.
+*    "list trustant desktop apps" to start.
 * 5. You can terminate with ^C. Repeat these instructions to start again.
 * 6. Publishing your apps requires a TruServerless or Apache OpenServerless
 *    installation. Visit https://trustant.ai to learn how to get one.

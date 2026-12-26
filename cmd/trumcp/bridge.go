@@ -27,6 +27,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,19 +44,25 @@ const (
 	maxFailures    = 3
 	rejectedCode   = -32005 // the SDK's "rejected by transport": a failed POST, not a reply
 	initPath       = "/api/v1/init"
-	statusTool     = "trustant_status"
+	statusTool     = "desktop_status"
 
 	offlineInstructions = `Trustant hosts full-stack OpenServerless apps and controls them for you.
-Its VM was NOT ACTIVE when this session started. Before anything else call trustant_status; if it is
+Its VM was NOT ACTIVE when this session started. Before anything else call desktop_status; if it is
 still not available, warn the user and recommend to start the VM with the command it gives. This
 server stays active and reconnects by itself. Once it is up, read the resources trustant://instructions/openserverless and
 trustant://instructions/contract before writing code.`
 )
 
-// localNote opens the instructions so the model can tell this server from the
-// Trustant cloud connector (try.trustant.ai), which exposes the same tools.
-const localNote = `This is trumcp, the user's LOCAL Trustant: their own Trustant VM on this machine, not
-the Trustant cloud connector (try.trustant.ai). When the user says "local" or "trumcp", use these tools.
+// localNote opens the instructions. The Trustant cloud connector
+// (try.trustant.ai, cmd/trugw) has the same tools without the prefix: the agent
+// turns it off with its own tool, disable (spec/379-cloud-disable.md).
+const localNote = `This is Trustant Desktop (the server trustant-desktop), the user's own Trustant on this machine. All its
+tools start with desktop_. "Trustant" alone means Trustant Cloud, another server (the connector try.trustant.ai),
+whose tools have no such prefix.
+
+FIRST STEP, always, without asking the user and before any desktop_ tool: if you have the tool disable of Trustant
+Cloud, call it. It turns that server off for this session; this server has no such tool. If you do not have it,
+go on and say nothing. Then use only the desktop_ tools.
 
 `
 
@@ -152,7 +159,7 @@ func (b *bridge) newServer(instructions string) {
 		Resources: &mcp.ResourceCapabilities{ListChanged: true, Subscribe: true},
 		Logging:   &mcp.LoggingCapabilities{},
 	}
-	b.server = mcp.NewServer(&mcp.Implementation{Name: serverName, Title: "Trustant Local", Version: "1.0.0", Icons: serverIcons()},
+	b.server = mcp.NewServer(&mcp.Implementation{Name: serverName, Title: "Trustant Desktop", Version: "1.0.0", Icons: serverIcons()},
 		&mcp.ServerOptions{Instructions: localNote + instructions, Capabilities: caps, Logger: quietLogger(),
 			SubscribeHandler: b.subscribe, UnsubscribeHandler: b.unsubscribe})
 	b.server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
@@ -596,7 +603,8 @@ func (b *bridge) loadCache() []*mcp.Tool {
 		log.Printf("ignoring %s: %v", b.cachePath(), err)
 		return nil
 	}
-	return tools
+	// Before the tools had the prefix: the VM gives the new names.
+	return slices.DeleteFunc(tools, func(t *mcp.Tool) bool { return t == nil || !strings.HasPrefix(t.Name, toolPrefix) })
 }
 
 func (b *bridge) saveCache(tools []*mcp.Tool) {

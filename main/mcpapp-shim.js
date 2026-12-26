@@ -23,6 +23,7 @@
 // when the bundle version changes. In a normal browser it does nothing.
 (function () {
   var VERSION = "__TRUSTANT_BUNDLE_VERSION__";
+  var PREFIX = "__TRUSTANT_TOOL_PREFIX__"; // of the tools' names (mcpnames.go)
   var T = window.__trustant;
   if (T) {
     // A new bundle written by the live reload: the window and this closure
@@ -236,7 +237,7 @@
   function call(name, args) {
     return T.ready.then(function () {
       if (T.unsupported) throw new Error(UNSUPPORTED);
-      return request("tools/call", { name: name, arguments: args || {} });
+      return request("tools/call", { name: PREFIX + name, arguments: args || {} });
     }).then(function (r) {
       if (r && r.isError) throw new Error(text(r) || name + " failed");
       return r;

@@ -737,7 +737,7 @@ function Register-Mcp {
     } else { $missing += 'Claude Desktop' }
     if ($flags.Count -eq 0) {
         Write-Host ''
-        Write-Host '=== MCP server "trustant" ===' -ForegroundColor Green
+        Write-Host '=== MCP server "trustant-desktop" ===' -ForegroundColor Green
         Write-Warn 'no agent config found (Claude Code, Claude Desktop): MCP server not registered'
         return
     }
@@ -761,7 +761,7 @@ function Register-Mcp {
     }
     # The report, right before the final step (run.sh prints how to connect).
     Write-Host ''
-    Write-Host '=== MCP server "trustant" ===' -ForegroundColor Green
+    Write-Host '=== MCP server "trustant-desktop" ===' -ForegroundColor Green
     Write-Host "  binary:  $bin --port 8910  (talks to the dev server)"
     $done = @()
     for ($i = 0; $i -lt $flags.Count; $i++) {

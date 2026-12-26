@@ -440,9 +440,9 @@ func TestOfflineThenOnline(t *testing.T) {
 	ipFile := filepath.Join(v.dir, "current.ip")
 	os.Remove(ipFile)
 	os.WriteFile(filepath.Join(v.dir, "mcp-tools-client.json"),
-		[]byte(`[{"name":"cached","inputSchema":{"type":"object"}},{"name":"broken"}]`), 0600)
+		[]byte(`[{"name":"desktop_cached","inputSchema":{"type":"object"}},{"name":"broken"}]`), 0600)
 	s := agent(t, v, nil)
-	res, text := call(t, s, "cached")
+	res, text := call(t, s, "desktop_cached")
 	if res == nil || !res.IsError || !strings.Contains(text, "never started") {
 		t.Fatalf("offline call: %s", text)
 	}
@@ -552,9 +552,8 @@ func TestRegister(t *testing.T) {
 		t.Errorf("deregistering without config: %v", err)
 	}
 	os.WriteFile(claudeCodeConfig(), []byte(`{"mcpServers":{"trustant":{"type":"stdio","command":"/old/trumcp","args":[]},"trustant-cloud":{"type":"http","url":"https://try.trustant.ai/mcp"}}}`), 0644)
-	// The legacy names trumcp and trustant-desktop go whatever they run,
-	// registering removes trustant-cloud too (#341) and replaces trustant,
-	// cloud or local (#369): only ours is left.
+	// The legacy name trumcp goes whatever it runs, and trustant when it is a
+	// local one (#369); the cloud ones stay.
 	os.WriteFile(dp, []byte(`{"keep":1,"mcpServers":{"other":{"command":"o"},"trustant":{"command":"npx","args":["mcp-remote","https://try.trustant.ai/mcp"]},"trumcp":{"command":"npx"},"trustant-desktop":{"command":"/old/desk"},"trustant-cloud":{"command":"cloud"}}}`), 0644)
 
 	var said []string
@@ -566,28 +565,29 @@ func TestRegister(t *testing.T) {
 		}))
 	}
 	for _, want := range []string{
-		"Claude Code: trustant replaced (was: /old/trumcp)",
-		"⚠ Claude Desktop: the cloud trustant (npx mcp-remote https://try.trustant.ai/mcp) was replaced by the local one",
+		"Claude Code: trustant removed",
+		"Claude Desktop: trustant is the cloud version (npx mcp-remote https://try.trustant.ai/mcp), kept",
+		"Claude Desktop: trustant-desktop replaced (was: /old/desk)",
 		// One line per agent says the registration happened (#379).
-		"✓ Claude Code: trustant registered -> /opt/tru mcp --port 8910 (",
-		"✓ Claude Desktop: trustant registered -> /opt/tru mcp --port 8910 (",
+		"✓ Claude Code: trustant-desktop registered -> /opt/tru mcp --port 8910 (",
+		"✓ Claude Desktop: trustant-desktop registered -> /opt/tru mcp --port 8910 (",
 	} {
 		if !strings.Contains(said[0], want) {
 			t.Errorf("missing %q in:\n%s", want, said[0])
 		}
 	}
-	if strings.Contains(said[1], "Desktop: trustant replaced") || !strings.Contains(said[1], "Claude Desktop: trustant registered") {
+	if strings.Contains(said[1], "trustant-desktop replaced") || !strings.Contains(said[1], "Claude Desktop: trustant-desktop registered") {
 		t.Error("registering the same entry again is not a replacement:", said[1])
 	}
-	if l := read(home + "/claude.log"); !strings.Contains(l, "mcp add --scope user trustant -- /opt/tru mcp --port 8910") || !strings.Contains(l, "mcp remove --scope user trustant\n") || !strings.Contains(l, "mcp remove --scope user trustant-cloud\n") {
+	if l := read(home + "/claude.log"); !strings.Contains(l, "mcp add --scope user trustant-desktop -- /opt/tru mcp --port 8910") || !strings.Contains(l, "mcp remove --scope user trustant\n") || strings.Contains(l, "trustant-cloud") {
 		t.Error(l)
 	}
-	if d := read(dp); !strings.Contains(d, `"/opt/tru mcp"`) || !strings.Contains(d, "8910") || !strings.Contains(d, `"other"`) || !strings.Contains(d, `"keep"`) || strings.Contains(d, "npx") || !strings.Contains(d, `"trustant"`) || strings.Contains(d, `"trumcp"`) || strings.Contains(d, `"trustant-desktop"`) || strings.Contains(d, `"trustant-cloud"`) {
+	if d := read(dp); !strings.Contains(d, `"/opt/tru mcp"`) || !strings.Contains(d, "8910") || !strings.Contains(d, `"other"`) || !strings.Contains(d, `"keep"`) || !strings.Contains(d, `"mcp-remote"`) || !strings.Contains(d, `"trustant"`) || strings.Contains(d, `"trumcp"`) || !strings.Contains(d, `"trustant-desktop"`) || !strings.Contains(d, `"trustant-cloud"`) {
 		t.Error(d)
 	}
 	var lst strings.Builder
 	listRegistrations(&lst)
-	if l := lst.String(); !strings.Contains(l, "✓ Claude Desktop  trustant -> /opt/tru mcp --port 8910 (") || !strings.Contains(l, "✓ Claude Code     trustant -> /old/trumcp (") || strings.Contains(l, "Codex") {
+	if l := lst.String(); !strings.Contains(l, "✓ Claude Desktop  trustant-desktop -> /opt/tru mcp --port 8910 (") || !strings.Contains(l, "✓ Claude Desktop  also there: trustant is the cloud version") || !strings.Contains(l, "⚠ Claude Code     trumcp is not registered: trustant-cloud is the cloud version") || strings.Contains(l, "Codex") {
 		t.Error(l) // the claude stub does not write ~/.claude.json: the old entry stays
 	}
 	if err := registerAs(options{unClaude: true, unDesktop: true, port: 80}, ""); err != nil {
@@ -606,7 +606,7 @@ func TestRegister(t *testing.T) {
 		t.Fatal(err)
 	}
 	if d := read(dp); strings.Contains(d, "trustant") || strings.Contains(d, `"trumcp"`) {
-		t.Error("deregistering must drop the legacy names and trustant-cloud:", d)
+		t.Error("deregistering must drop the local ones and trustant-cloud:", d)
 	}
 	os.WriteFile(dp, []byte("{bad"), 0644)
 	if err := registerAs(options{desktop: true, port: 80}, "/x"); err == nil || read(dp) != "{bad" {
@@ -621,8 +621,8 @@ func TestRegister(t *testing.T) {
 	}
 }
 
-// A cloud Trustant in any capitals (issue #371): listed as not registered,
-// replaced with a warning, removed by deregistering unless --local.
+// A cloud Trustant in any capitals (issue #371): listed as not registered, kept
+// when registering, removed by deregistering unless --local.
 func TestCloudTrustant(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell stub")
@@ -674,42 +674,34 @@ func TestCloudTrustant(t *testing.T) {
 		}
 
 		out := run(on)
-		if strings.Count(out, ": the cloud "+name+" ("+url+") was replaced by the local one") != 2 || strings.Count(out, accountNote) != 1 {
-			t.Errorf("%s: no warning:\n%s", name, out)
+		if strings.Count(out, ": "+name+" is the cloud version ("+url+"), kept") != 2 {
+			t.Errorf("%s: not kept:\n%s", name, out)
 		}
-		if g := read(log); !strings.Contains(g, "mcp remove --scope user "+name+"\nmcp add --scope user trustant -- /opt/trumcp\n") {
+		if g := read(log); g != "mcp add --scope user trustant-desktop -- /opt/trumcp\n" {
 			t.Errorf("%s: claude: %s", name, g)
 		}
-		if d := read(dp); strings.Contains(d, url) || strings.Count(strings.ToLower(d), `"trustant"`) != 1 {
-			t.Errorf("%s: not replaced: %s", name, d)
+		if d := read(dp); !strings.Contains(d, url) || strings.Count(d, `"trustant-desktop"`) != 1 {
+			t.Errorf("%s: not side by side: %s", name, d)
 		}
-		others("replace")
+		others("register")
 
 		seed()
 		if out := run(off); strings.Count(out, name+" removed, the cloud version ("+url+")") != 2 || strings.Contains(read(dp), url) || !strings.Contains(read(log), "remove --scope user "+name+"\n") {
 			t.Errorf("%s: -C -D must remove it: %s", name, out)
 		}
 		others("remove")
-
-		seed()
-		quiet = true
-		out = run(on)
-		quiet = false
-		if strings.Count(out, "was replaced by the local one") != 2 || strings.Contains(out, "✓") {
-			t.Errorf("%s: --up must print the warnings only: %s", name, out)
-		}
 	}
 
 	// Side by side: the local one is listed, --local removes only that one.
-	both := `{"mcpServers":{"Trustant":{"url":"` + url + `"},"trustant":{"command":"/opt/trumcp"}}}`
+	both := `{"mcpServers":{"Trustant":{"url":"` + url + `"},"trustant-desktop":{"command":"/opt/trumcp"}}}`
 	os.WriteFile(dp, []byte(both), 0644)
 	var l strings.Builder
 	listRegistrations(&l)
-	if !strings.Contains(l.String(), "trustant -> /opt/trumcp (") || !strings.Contains(l.String(), "also there: Trustant is the cloud version") {
+	if !strings.Contains(l.String(), "trustant-desktop -> /opt/trumcp (") || !strings.Contains(l.String(), "also there: Trustant is the cloud version") {
 		t.Error(l.String())
 	}
 	run(options{unDesktop: true, local: true, port: 80})
-	if d := read(dp); !strings.Contains(d, `"Trustant"`) || strings.Contains(d, `"trustant"`) {
+	if d := read(dp); !strings.Contains(d, `"Trustant"`) || strings.Contains(d, `"trustant-desktop"`) {
 		t.Error(d)
 	}
 	// A bridge to the cloud.
@@ -927,7 +919,7 @@ func TestUp(t *testing.T) {
 		t.Fatalf("code=%d reg=%v\n%s", code, reg, out)
 	}
 	for _, want := range []string{`MCP server ready: app "shop"`, "MCP servers: postgres, s3", "Claude Code found - adding MCP server",
-		"Claude Desktop found - adding MCP server", "⚠ Claude Desktop: broken", "Please ask your agent to list Trustant apps",
+		"Claude Desktop found - adding MCP server", "⚠ Claude Desktop: broken", "Please ask your agent to list the Trustant Desktop apps",
 		"MCP server for Claude Code is available\r\n", "Interrupt with ^C", "Restart with " + restartCommand()} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in\n%s", want, out)

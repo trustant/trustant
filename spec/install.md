@@ -97,7 +97,7 @@ scripts as ANSI.
   (PowerShell: open PowerShell and type `.\start.ps1`); the first run takes a
   few minutes because it creates a virtual machine - wait for the browser
   window with "Select your AI provider"; start (or restart) Claude Desktop or
-  Claude Code and ask "show trustant app" and "list trustant apps"; terminate with
+  Claude Code and ask "list trustant desktop apps"; terminate with
   `^C` and repeat the steps to start again; publishing apps requires a
   TruServerless or Apache OpenServerless installation - visit
   https://trustant.ai to learn how to get one; the support forum is at

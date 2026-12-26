@@ -23,7 +23,6 @@ import (
 	"io"
 	"net/http"
 	"runtime"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -48,7 +47,7 @@ var (
 )
 
 // coreTools must be listed by a working MCP entry point.
-var coreTools = []string{"app_status", "app_save", "files_list", "files_read", "files_write"}
+var coreTools = []string{toolPrefix + "app_status", toolPrefix + "app_save", toolPrefix + "files_list", toolPrefix + "files_read", toolPrefix + "files_write"}
 
 type upAgent struct {
 	name string
@@ -126,9 +125,6 @@ func up(ctx context.Context, o options, v *vm, out io.Writer, reg func(options) 
 		}
 		names = append(names, a.name)
 	}
-	if slices.Contains(names, "Claude Code") || slices.Contains(names, "Claude Desktop") {
-		say("%s", accountNote)
-	}
 	urlLines(true)
 	if len(names) == 0 {
 		say("MCP server not registered: no agent (Claude Code, Claude Desktop)")
@@ -140,7 +136,7 @@ func up(ctx context.Context, o options, v *vm, out io.Writer, reg func(options) 
 		verb = "are"
 	}
 	say("MCP server for %s %s available", strings.Join(names, ", "), verb)
-	say("Please ask your agent to list Trustant apps")
+	say("Please ask your agent to list the Trustant Desktop apps")
 	closing()
 	return 0
 }
@@ -257,7 +253,7 @@ func upTools(ctx context.Context, v *vm, sleep func(time.Duration) bool) (string
 		Servers map[string]string `json:"mcp_servers"`
 	}
 	for end := time.Now().Add(upServersWait); ; {
-		res, err := s.CallTool(cctx, &mcp.CallToolParams{Name: "app_status", Arguments: map[string]any{}})
+		res, err := s.CallTool(cctx, &mcp.CallToolParams{Name: toolPrefix + "app_status", Arguments: map[string]any{}})
 		if err != nil {
 			return "", flap{fmt.Errorf("app_status: %w", err)}
 		}

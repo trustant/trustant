@@ -231,7 +231,7 @@
   var hostInit = null, theme = null;
 
   function tab(id) { for (var i = 0; i < TABS.length; i++) if (TABS[i].id === id) return TABS[i]; return null; }
-  function tabForTool(name) { for (var i = 0; i < TABS.length; i++) if (TABS[i].tool === name) return TABS[i].id; return null; }
+  function tabForTool(name) { name = String(name || ""); if (shellTV.prefix && name.indexOf(shellTV.prefix) === 0) name = name.slice(shellTV.prefix.length); for (var i = 0; i < TABS.length; i++) if (TABS[i].tool === name) return TABS[i].id; return null; }
   function currentTheme() { return document.documentElement.getAttribute("data-theme") || theme || "light"; }
 
   // ---------------------------------------------------------------- tabs
