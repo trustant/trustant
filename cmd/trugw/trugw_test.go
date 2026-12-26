@@ -384,7 +384,19 @@ func (e *env) tokens(name string) (tk tokens) {
 
 func (e *env) mcpStatus(name, method, body string) int {
 	e.Helper()
-	return e.tokenStatus(e.tokens(name).Access, method, body)
+	status := e.tokenStatus(e.tokens(name).Access, method, body)
+	// The answer can arrive just before the gateway lets the pod go.
+	for i := 0; i < 1000; i++ {
+		e.g.pods.mu.Lock()
+		p := e.g.pods.pods[name]
+		busy := p != nil && p.active > 0
+		e.g.pods.mu.Unlock()
+		if !busy {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return status
 }
 
 func (e *env) tokenStatus(access, method, body string) int {
@@ -925,9 +937,23 @@ func TestRemovalByHand(t *testing.T) {
 	e.cluster.kubectlDelete("maria1")
 	e.cluster.failDel = 1
 	minute()
-	if s := e.tokenStatus(tk.Access, http.MethodPost, initialize); s != 401 {
-		t.Errorf("the access must end at once: %d", s)
+	// The app is out of reach at once, and the user is told why.
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "1"}, nil).Connect(ctx,
+		&mcp.StreamableClientTransport{Endpoint: e.srv.URL + "/mcp", HTTPClient: &http.Client{Transport: addBearer{e.srv.Client().Transport, tk.Access}}}, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
+	if text := cs.InitializeResult().Instructions; !strings.Contains(text, goneNotice) {
+		t.Errorf("instructions: %s", text)
+	}
+	if list, err := cs.ListTools(ctx, nil); err != nil || len(list.Tools) != 2 {
+		t.Errorf("tools: %v %v", list, err)
+	}
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "whoami"})
+	if err != nil || !res.IsError || res.Content[0].(*mcp.TextContent).Text != goneNotice || res.StructuredContent.(map[string]any)["trustant/disconnected"] != goneNotice {
+		t.Errorf("a call must answer the notice: %+v %v", res, err)
+	}
+	cs.Close()
 	refresh := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tk.Refresh}, "client_id": {e.authForm().Get("client_id")}}
 	if s, _ := e.token(refresh); s != 400 {
 		t.Errorf("no new access: %d", s)
@@ -947,6 +973,13 @@ func TestRemovalByHand(t *testing.T) {
 	e.account("maria1") // the same email and name again
 	if s, _ := e.token(refresh); s != 400 {
 		t.Error("the tokens of the old user must not reach the new one")
+	}
+	if _, _, ok := e.g.tokenUser(tk.Access); ok {
+		t.Error("the old access token must not reach the new user")
+	}
+	e.clock.add(accessTTL)
+	if s := e.tokenStatus(tk.Access, http.MethodPost, initialize); s != 401 {
+		t.Errorf("then the agent asks to connect again: %d", s)
 	}
 	if e.whoami(e.tokens("bobby1").Access) != "bobby1" {
 		t.Error("the others stay")

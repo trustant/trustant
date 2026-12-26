@@ -183,6 +183,9 @@ func (g *Gateway) handler() http.Handler {
 	}
 
 	verifier := func(_ context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
+		if expires, ok := g.goneToken(token); ok {
+			return &auth.TokenInfo{Expiration: expires}, nil
+		}
 		a, expires, ok := g.tokenUser(token)
 		if !ok {
 			return nil, fmt.Errorf("%w: sign in again", auth.ErrInvalidToken)

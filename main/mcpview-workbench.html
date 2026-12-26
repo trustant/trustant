@@ -657,6 +657,9 @@
     });
   }
   function flatBar(id) {
+    // The write erased the shell's listener: without it Deploy gets no answer
+    // and nobody hears that the account is gone.
+    shellTV.attach();
     var dark = currentTheme() === "dark";
     var nav = document.createElement("nav");
     nav.id = "trustantFlatBar";

@@ -50,6 +50,11 @@ the repository and unpacks the dependencies.
 **Deploy**: the last button of the Trustant view puts the app online at `https://<user>.try.trustant.ai` and shows the address as
 a large link ([22-mcpserver.md](22-mcpserver.md) §6a). It replaces the text "Drag a tab to the right or bottom edge to dock it".
 
+**When the account is removed the user is told** (within two minutes, the time to notice the removal). An open Trustant view
+covers itself with "You are disconnected", the reason and how to connect again; in the chat, every Trustant tool answers the same
+to the agent. This lasts as long as the last access token, one hour at most; then Claude itself asks to connect again. Their
+tokens reach nobody's app meanwhile, not even that of a new user with the same name (`cmd/trugw/gone.go`).
+
 ## Terms page (`/terms`)
 
 A normal full page: test use only; no harm, hacking or illegal purposes; may be removed at any time without notice,
@@ -81,7 +86,7 @@ kubectl -n openserverless delete whisksuser <name>
 
 - **OAuth 2.1** (`oauth.go`), as in #311: metadata, dynamic client registration with signed client ids, PKCE S256, one-use
   codes, rotating refresh tokens, only the callbacks of Claude, ChatGPT and the user's own machine. An access token lasts one hour,
-  a refresh token 180 days from its last use. Only hashes of the tokens are stored. Removing a user stops them at once.
+  a refresh token 180 days from its last use. Only hashes of the tokens are stored. Removing a user stops them at once, but for the notice above.
 - **A sign-in** (`login`, `accounts.go`) lives in memory under a random id that only its page knows, sent only in request bodies. It
   lasts one hour, its code 15 minutes and 5 tries. It is used once. After a gateway restart the page says to enter the email
   again.

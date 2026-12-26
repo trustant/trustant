@@ -52,7 +52,7 @@ type Account struct {
 
 // Token is an OAuth access or refresh token, stored under its hash.
 type Token struct {
-	Kind    string    `json:"kind"` // access, refresh
+	Kind    string    `json:"kind"` // access, refresh, gone
 	User    string    `json:"user"`
 	Client  string    `json:"client"`
 	Family  string    `json:"family"` // all tokens born of one sign-in
@@ -177,6 +177,7 @@ func (st *Store) setState(name, to string, from ...string) error {
 				a.State = to
 				if to == stateRemoving {
 					a.Removing = st.now()
+					s.disconnect(name)
 				}
 				return nil
 			}
@@ -238,6 +239,22 @@ func (st *Store) rename(from, to string) error {
 func (st *Store) nameFree(name string) bool {
 	_, used := st.account(name)
 	return !used
+}
+
+// disconnect ends the tokens of a removed user. The access tokens stay until
+// they expire (an hour at most) as "gone", tied to nobody: with them the agent
+// and the open view are told why they are disconnected (gone.go).
+func (s *state) disconnect(user string) {
+	for k, t := range s.Tokens {
+		if t.User != user {
+			continue
+		}
+		if t.Kind == "access" {
+			t.Kind, t.User = "gone", ""
+		} else {
+			delete(s.Tokens, k)
+		}
+	}
 }
 
 // drop forgets an account and its tokens.

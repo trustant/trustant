@@ -275,6 +275,7 @@ for (const nested of [true, false]) test(`Deploy (hosted mode, ${nested ? 'neste
   link.onclick({ preventDefault() {} });
   assert.deepEqual(v.opened, ['https://maria1.try.example.com']);
   assert.ok(!button().disabled);
+  assert.ok(nested || v.attached() >= 2, 'the shell listens again after writing a page over itself');
   if (!nested) { // the link stays when another tab is written over the page
     v.document.body.children.find((c) => c.id === 'trustantFlatBar').children.find((b) => b.dataset.tab === 'code').onclick();
     await v.settle();

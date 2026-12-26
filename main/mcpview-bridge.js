@@ -67,6 +67,9 @@
     var m = ev.data;
     if (!m || m.jsonrpc !== "2.0") return;
     if (m.id !== undefined && m.id !== null && !m.method) {
+      // The public gateway's answer once the account was removed (cmd/trugw/gone.go).
+      var gone = m.result && m.result.structuredContent && m.result.structuredContent["trustant/disconnected"];
+      if (gone) disconnected(String(gone));
       var p = pending[m.id];
       if (!p) return;
       delete pending[m.id];
@@ -86,6 +89,25 @@
     if (m.method && m.id !== undefined && m.id !== null) {
       send({ jsonrpc: "2.0", id: m.id, result: {} });
     }
+  }
+  // disconnected covers the whole view: nothing in it works any more.
+  function disconnected(why) {
+    if (!document.body || document.getElementById("trustantDisconnected")) return;
+    var dark = document.documentElement.getAttribute("data-theme") === "dark";
+    var d = document.createElement("div");
+    d.id = "trustantDisconnected";
+    d.setAttribute("role", "alert");
+    d.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;" +
+      "box-sizing:border-box;text-align:center;font:15px/1.5 system-ui,-apple-system,sans-serif;background:" + (dark ? "#1c1c1c" : "#fff") + ";color:" + (dark ? "#b3b3b3" : "#555");
+    var h = document.createElement("strong");
+    h.textContent = "You are disconnected";
+    h.style.cssText = "font-size:22px;color:" + (dark ? "#ff5c5c" : "#b91c1c");
+    var p = document.createElement("div");
+    p.textContent = why;
+    p.style.cssText = "max-width:36em";
+    d.appendChild(h);
+    d.appendChild(p);
+    document.body.appendChild(d);
   }
   // attach (re)listens: document.open erases the window's listeners, and the
   // workbench view's flat mode writes tab pages over the shell's document.

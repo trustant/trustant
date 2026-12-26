@@ -187,6 +187,10 @@ func (m *podManager) stopIdle(ctx context.Context) {
 var polling = regexp.MustCompile(`"name"\s*:\s*"app_version"`)
 
 func (g *Gateway) handleMCP(w http.ResponseWriter, r *http.Request) {
+	if _, ok := g.goneToken(bearer(r)); ok {
+		handleGone(w, r)
+		return
+	}
 	a, _, ok := g.tokenUser(bearer(r))
 	if !ok { // the middleware checked; removed since
 		http.Error(w, "invalid token", http.StatusUnauthorized)
