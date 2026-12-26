@@ -535,13 +535,11 @@ func placeholderPage(msg string) []byte {
 	return injectShim([]byte(page), "")
 }
 
+//go:embed mcpview-waiting.html
+var mcpViewWaiting string
+
 // hostedWaitingPage is shown on the public server while the new app is prepared.
-func hostedWaitingPage() []byte {
-	return injectShim([]byte(`<!doctype html><html><head><meta charset="utf-8"><title>Trustant</title></head>`+
-		`<body style="font:16px system-ui,sans-serif;margin:0;padding:24px;min-height:260px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:#fff;color:#374151">`+
-		`<h1 style="margin:0 0 12px;font-size:30px;line-height:1.2;color:#1f2328">Build a full-stack app in Claude <span style="color:#f26a21">FREE</span></h1>`+
-		`<p style="margin:0">Preparing your app: it opens here by itself.</p></body></html>`), "")
-}
+func hostedWaitingPage() []byte { return injectShim([]byte(mcpViewWaiting), "") }
 
 // ---------------------------------------------------------------------------
 // Data kept in the browser

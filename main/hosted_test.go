@@ -296,7 +296,8 @@ func TestHostedCreatesItsApp(t *testing.T) {
 func TestHostedFreshPodListsAndServesAllTools(t *testing.T) {
 	hostedTestEnv(t)
 	mcpInit.state, mcpInit.running = mcpInitState{State: "initializing"}, true
-	if page, err := viewPage(context.Background(), "app"); err != nil || !strings.Contains(page, "Build a full-stack app in Claude") || !strings.Contains(page, "FREE") {
+	if page, err := viewPage(context.Background(), "app"); err != nil || !strings.Contains(page, "Build a full-stack app in Claude") || !strings.Contains(page, "FREE") ||
+		!strings.Contains(page, `id="count">9<`) || strings.Contains(page, "not ready yet") {
 		t.Errorf("the page shown while the app is prepared: %v", err)
 	}
 	cfg, _ := mcpProxies.cfgPath("")

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Trustant</title>
+<!-- Shown on the public server while a new app is prepared (hosted.go, spec/22-mcpserver.md §6a):
+     the countdown of an old film, 9 to 1, again and again until the app is ready. -->
+<style>
+  body { margin:0; min-height:420px; box-sizing:border-box; padding:20px; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    text-align:center; background:#fff; color:#374151; font:16px system-ui,sans-serif; }
+  h1 { margin:0 0 16px; font-size:30px; line-height:1.2; color:#1f2328; }
+  h1 span { color:#f26a21; }
+  p { margin:14px 0 0; }
+  #film { position:relative; width:100%; max-width:480px; aspect-ratio:16/9; overflow:hidden; border:solid #000; border-width:12px 0; color:#0b0b0b; background:#a8a8a8; }
+  #film div { position:absolute; }
+  #sweep { inset:-50%; background:conic-gradient(rgba(0,0,0,.28) var(--turn,0deg), transparent 0); }
+  .across { left:0; right:0; top:50%; height:2px; margin-top:-1px; background:#eee; }
+  .down { top:0; bottom:0; left:50%; width:2px; margin-left:-1px; background:#eee; }
+  .ring { top:50%; left:50%; aspect-ratio:1; transform:translate(-50%,-50%); border:3px solid; border-radius:50%; box-sizing:border-box; }
+  #count { inset:0; display:flex; align-items:center; justify-content:center; font:700 150px/1 Helvetica,Arial,sans-serif; }
+  #scratch { top:0; bottom:0; width:1px; background:rgba(255,255,255,.55); }
+  #edges { inset:0; box-shadow:inset 0 0 40px rgba(0,0,0,.65); }
+</style>
+</head>
+<body>
+<h1>Build a full-stack app in Claude <span>FREE</span></h1>
+<div id="film" aria-hidden="true">
+<div id="sweep"></div><div class="across"></div><div class="down"></div>
+<div class="ring" style="height:92%"></div><div class="ring" style="height:82%"></div>
+<div id="count">9</div><div id="scratch"></div><div id="edges"></div>
+</div>
+<p role="status">Preparing your app: it opens here by itself.</p>
+<script>
+(function () {
+  var film = document.getElementById("film"), sweep = document.getElementById("sweep"), count = document.getElementById("count"), scratch = document.getElementById("scratch");
+  var still = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var start = Date.now(), jitter = 0;
+  var timer = setInterval(function () {
+    if (!film.isConnected) { clearInterval(timer); return; } // the app took the place of this page
+    var t = (Date.now() - start) / 1000;
+    count.textContent = 9 - Math.floor(t) % 9;
+    if (still) return;
+    sweep.style.setProperty("--turn", (t % 1) * 360 + "deg");
+    if (++jitter % 4) return; // the worn film: it trembles, flickers and is scratched
+    count.style.transform = "translate(" + (Math.random() * 2 - 1) + "px," + (Math.random() * 3 - 1.5) + "px)";
+    film.style.filter = "brightness(" + (0.94 + Math.random() * 0.1) + ")";
+    scratch.style.left = Math.random() * 100 + "%";
+  }, 33);
+})();
+</script>
+</body>
+</html>
