@@ -37,11 +37,15 @@ import (
 
 // Cluster is what the gateway needs; tests use a fake.
 type Cluster interface {
-	UserExists(ctx context.Context, name string) (bool, error)
+	// Users are the names of the OpenServerless users.
+	Users(ctx context.Context) ([]string, error)
 	// CreateUser makes the OpenServerless user and waits until it is ready;
 	// errNameTaken when the name is used or retained.
 	CreateUser(ctx context.Context, name, email, password string) error
 	DeleteUser(ctx context.Context, name string) error
+	// CleanUser deletes what OpenServerless keeps of a deleted user, so that
+	// its name can be used again.
+	CleanUser(ctx context.Context, name string) error
 	CreatePod(ctx context.Context, a Account, opsPassword string) error // stopped
 	DeletePod(ctx context.Context, name string) error
 	Scale(ctx context.Context, name string, replicas int) error
@@ -152,6 +156,24 @@ func (k *kubeCluster) userPath(name string) string {
 	return "/apis/openserverless.org/v1/namespaces/" + k.cfg.OpsNamespace + "/whisksusers/" + name
 }
 
+func (k *kubeCluster) Users(ctx context.Context) ([]string, error) {
+	var list struct {
+		Kind  string
+		Items []struct{ Metadata struct{ Name string } }
+	}
+	if err := k.do(ctx, http.MethodGet, strings.TrimSuffix(k.userPath(""), "/"), "", nil, &list); err != nil {
+		return nil, err
+	}
+	if !strings.HasSuffix(list.Kind, "List") {
+		return nil, fmt.Errorf("the list of the users is a %q", list.Kind)
+	}
+	names := make([]string, 0, len(list.Items))
+	for _, u := range list.Items {
+		names = append(names, u.Metadata.Name)
+	}
+	return names, nil
+}
+
 func (k *kubeCluster) UserExists(ctx context.Context, name string) (bool, error) {
 	err := k.do(ctx, http.MethodGet, k.userPath(name), "", nil, nil)
 	if kubeStatus(err) == http.StatusNotFound {
@@ -226,6 +248,23 @@ func (k *kubeCluster) DeleteUser(ctx context.Context, name string) error {
 	return k.deleteAndWait(ctx, k.userPath(name))
 }
 
+func (k *kubeCluster) CleanUser(ctx context.Context, name string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, k.cfg.CleanerURL+"/clean/"+name, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req) // as long as ctx allows
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
+		return fmt.Errorf("cleaner: %d %s", resp.StatusCode, strings.TrimSpace(string(b)))
+	}
+	return nil
+}
+
 func (k *kubeCluster) deleteAndWait(ctx context.Context, path string) error {
 	if err := k.do(ctx, http.MethodDelete, path, "", nil, nil); err != nil {
 		if kubeStatus(err) == http.StatusNotFound {
@@ -284,7 +323,7 @@ func (k *kubeCluster) manifests(a Account, opsPassword, traefikIP string) []stru
 		{"secrets", obj{"apiVersion": "v1", "kind": "Secret", "metadata": meta, "stringData": obj{
 			"TRUSTANT_HOSTED": "1", "TRUSTANT_HOSTED_APP": a.Name, "TRUSTANT_HOSTED_PASSWORD": opsPassword,
 			"TRUSTANT_HOSTED_TOKEN": a.PodToken, "TRUSTANT_PUBLIC_URL": k.cfg.appURL(a.Name),
-			"TRUSTANT_REMOVAL": a.Removal.UTC().Format(time.RFC3339), "OPS_APIHOST": "http://" + d}}},
+			"OPS_APIHOST": "http://" + d}}},
 		{"persistentvolumeclaims", obj{"apiVersion": "v1", "kind": "PersistentVolumeClaim", "metadata": meta, "spec": obj{
 			"accessModes": []string{"ReadWriteOnce"}, "resources": obj{"requests": obj{"storage": "2Gi"}}}}},
 		{"services", obj{"apiVersion": "v1", "kind": "Service", "metadata": meta, "spec": obj{

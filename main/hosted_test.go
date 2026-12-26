@@ -18,6 +18,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -36,7 +37,7 @@ func hostedTestEnv(t *testing.T) *mcp.ClientSession {
 	app, _ := mcpTestEnv(t)
 	saved := hosted
 	hosted = hostedConfig{Enabled: true, App: app, Password: "secret-pw", Token: testMCPToken,
-		PublicURL: "https://" + app + ".try.example.com", Removal: time.Date(2030, 1, 2, 3, 4, 0, 0, time.UTC)}
+		PublicURL: "https://" + app + ".try.example.com"}
 	savedJob := mcpPublish
 	mcpPublish = &mcpPublishJob{}
 	t.Cleanup(func() { hosted, mcpPublish = saved, savedJob })
@@ -71,7 +72,7 @@ const goodDeploy = "ok: updated action hello/hi\nbuild process exited with code 
 
 func TestHostedConfig(t *testing.T) {
 	env := map[string]string{hostedEnv: "1", hostedAppEnv: "maria1", hostedPasswordEnv: "pw", hostedTokenEnv: testMCPToken,
-		hostedURLEnv: "https://maria1.try.example.com/", hostedRemovalEnv: "2030-01-02T03:04:00Z"}
+		hostedURLEnv: "https://maria1.try.example.com/"}
 	get := func(k string) string { return env[k] }
 	c, err := loadHostedConfig(get)
 	if err != nil || !c.Enabled || c.PublicURL != "https://maria1.try.example.com" {
@@ -124,16 +125,16 @@ func TestHostedTools(t *testing.T) {
 	}
 	for _, name := range []string{"app_status", "app_save", "app_show", "app_fetch", "app_publish", "publish_status",
 		"files_write", "files_read", "action_deploy", "db_postgres", "bucket_web",
-		"app_env", "app_api", "app_code", "view_page"} {
+		"app_env", "app_api", "app_code", "view_page", "app_deploy"} {
 		if !tools[name] {
 			t.Errorf("%s is missing in hosted mode", name)
 		}
 	}
 	text := cs.InitializeResult().Instructions
-	if strings.Contains(text, "apps_list") || strings.Contains(text, "license") || strings.Contains(text, "PUBLISH") || !strings.Contains(text, "2 January 2030 at 03:04 UTC") {
+	if strings.Contains(text, "apps_list") || strings.Contains(text, "license") || strings.Contains(text, "PUBLISH") || !strings.Contains(text, "free of charge for 7 days") {
 		t.Errorf("hosted instructions:\n%s", text)
 	}
-	if out, bad := callText(t, cs, "app_status", nil); bad || !strings.Contains(out, "https://mcpapp.try.example.com") || !strings.Contains(out, "2 January 2030") {
+	if out, bad := callText(t, cs, "app_status", nil); bad || !strings.Contains(out, "https://mcpapp.try.example.com") || !strings.Contains(out, "free of charge for 7 days") {
 		t.Errorf("app_status: %s", out)
 	}
 }
@@ -162,8 +163,8 @@ func TestHostedWorkbenchView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(res.Contents[0].Text, `window.TRUSTANT_HIDDEN_TABS = ["publish"];`) {
-		t.Error("the hosted view must hide the PUBLISH tab")
+	if !strings.Contains(res.Contents[0].Text, `window.TRUSTANT_HIDDEN_TABS = ["publish"]; window.TRUSTANT_DEPLOY = true;`) {
+		t.Error("the hosted view must have the Deploy button and no PUBLISH tab")
 	}
 	if out, bad := callText(t, cs, "view_page", map[string]any{"id": "publish"}); !bad || !strings.Contains(out, "unknown view") {
 		t.Errorf("view_page publish: %v %.200s", bad, out)
@@ -179,7 +180,8 @@ func TestHostedPublishReturnsURL(t *testing.T) {
 	cs := hostedTestEnv(t)
 	opsLog := fakeDeploy(t, goodDeploy)
 	out, bad := callText(t, cs, "app_publish", nil)
-	if bad || !strings.Contains(out, `"url": "https://mcpapp.try.example.com"`) || !strings.Contains(out, `"state": "done"`) {
+	if bad || !strings.Contains(out, `"url": "https://mcpapp.try.example.com"`) || !strings.Contains(out, `"state": "done"`) ||
+		!strings.Contains(out, "# [Open your app](https://mcpapp.try.example.com)") {
 		t.Fatalf("app_publish: %v %s", bad, out)
 	}
 	if l := opsLog(); len(l) != 1 || l[0] != "ide deploy AUTH_CHECK=mcpapp:key" {
@@ -187,6 +189,32 @@ func TestHostedPublishReturnsURL(t *testing.T) {
 	}
 	if out, _ := callText(t, cs, "publish_status", nil); !strings.Contains(out, `"url": "https://mcpapp.try.example.com"`) {
 		t.Fatalf("publish_status: %s", out)
+	}
+}
+
+// The Deploy button starts and polls app_deploy, which never waits.
+func TestHostedDeployButton(t *testing.T) {
+	cs := hostedTestEnv(t)
+	for tool, err := range cs.Tools(context.Background(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tool.Name == "app_deploy" && !strings.Contains(fmt.Sprint(tool.Meta["ui"]), "visibility:[app]") {
+			t.Errorf("app_deploy is for the view only: %v", tool.Meta)
+		}
+	}
+	if out, bad := callText(t, cs, "app_deploy", nil); bad || !strings.Contains(out, `"state": "none"`) {
+		t.Fatalf("asking must not deploy: %s", out)
+	}
+	for output, want := range map[string]string{goodDeploy: `"url": "https://mcpapp.try.example.com"`, "nothing": `"state": "failed"`} {
+		fakeDeploy(t, output)
+		if out, bad := callText(t, cs, "app_deploy", map[string]any{"start": true}); bad {
+			t.Fatal(out)
+		}
+		waitPublish(context.Background(), time.After(5*time.Second))
+		if out, bad := callText(t, cs, "app_deploy", nil); bad || !strings.Contains(out, want) {
+			t.Errorf("%v %s", bad, out)
+		}
 	}
 }
 
@@ -268,6 +296,10 @@ func TestHostedCreatesItsApp(t *testing.T) {
 func TestHostedFreshPodListsAndServesAllTools(t *testing.T) {
 	hostedTestEnv(t)
 	mcpInit.state, mcpInit.running = mcpInitState{State: "initializing"}, true
+	if page, err := viewPage(context.Background(), "app"); err != nil || !strings.Contains(page, "Build a full-stack app in Claude") || !strings.Contains(page, "FREE") ||
+		!strings.Contains(page, `id="count">9<`) || strings.Contains(page, "not ready yet") {
+		t.Errorf("the page shown while the app is prepared: %v", err)
+	}
 	cfg, _ := mcpProxies.cfgPath("")
 	exe, err := os.Executable()
 	if err != nil {

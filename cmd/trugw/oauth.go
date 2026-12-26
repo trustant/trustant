@@ -38,7 +38,8 @@ import (
 const (
 	codeTTL    = 5 * time.Minute
 	accessTTL  = time.Hour
-	reuseGrace = time.Minute // a retried refresh is not a theft
+	refreshTTL = 180 * 24 * time.Hour // from the last use: then the user signs in again
+	reuseGrace = time.Minute          // a retried refresh is not a theft
 )
 
 type authCode struct {
@@ -47,8 +48,8 @@ type authCode struct {
 }
 
 // authRequest is a validated /oauth/authorize request. It travels through the
-// pages as hidden fields and is validated again at every step, so a gateway
-// restart does not break a sign-up in progress.
+// page as hidden fields and is validated again at the end, so a gateway restart
+// loses nothing of it.
 type authRequest struct {
 	ClientID, Redirect, State, Challenge, Resource string
 }
@@ -58,7 +59,18 @@ func (q authRequest) values() url.Values {
 		"code_challenge": {q.Challenge}, "code_challenge_method": {"S256"}, "resource": {q.Resource}}
 }
 
-func (q authRequest) Query() string { return q.values().Encode() }
+// Agent is who the user goes back to, for the button.
+func (q authRequest) Agent() string {
+	u, err := url.Parse(q.Redirect)
+	switch {
+	case err != nil:
+	case u.Host == "claude.ai", u.Host == "claude.com":
+		return "Claude"
+	case u.Host == "chatgpt.com":
+		return "ChatGPT"
+	}
+	return "your agent"
+}
 
 // ---------------------------------------------------------------------------
 // Clients: the id is the registration itself, signed, so nothing is stored
@@ -143,13 +155,6 @@ func oauthError(w http.ResponseWriter, status int, code, description string) {
 	writeJSON(w, status, map[string]string{"error": code, "error_description": description})
 }
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
-}
-
 func (g *Gateway) handleServerMetadata(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"issuer":                                         g.cfg.BaseURL,
@@ -164,7 +169,7 @@ func (g *Gateway) handleServerMetadata(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (g *Gateway) handleRegister(w http.ResponseWriter, r *http.Request) {
+func (g *Gateway) handleClient(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		RedirectURIs []string `json:"redirect_uris"`
 		ClientName   string   `json:"client_name"`
@@ -233,11 +238,11 @@ func (g *Gateway) redirectBack(w http.ResponseWriter, r *http.Request, q authReq
 	http.Redirect(w, r, u.String(), http.StatusSeeOther)
 }
 
-// grantCode ends a sign-in: only ever for an activated account.
+// grantCode ends a sign-in whose email was proven, and only for an active account.
 func (g *Gateway) grantCode(w http.ResponseWriter, r *http.Request, q authRequest, user string) {
 	a, ok := g.store.account(user)
 	if !ok || a.State != stateActive {
-		g.errorPage(w, http.StatusForbidden, "This account is not active.")
+		g.errorPage(w, http.StatusForbidden, "This app is not available. Connect Trustant again.")
 		return
 	}
 	code := randomToken()
@@ -350,9 +355,9 @@ func (g *Gateway) issueTokens(w http.ResponseWriter, user, client, family, rotat
 				old.Rotated = now
 			}
 		}
-		expires = earliest(now.Add(accessTTL), a.Removal)
+		expires = now.Add(accessTTL)
 		s.Tokens[hashToken(access)] = &Token{Kind: "access", User: user, Client: client, Family: family, Expires: expires}
-		s.Tokens[hashToken(refresh)] = &Token{Kind: "refresh", User: user, Client: client, Family: family, Expires: a.Removal}
+		s.Tokens[hashToken(refresh)] = &Token{Kind: "refresh", User: user, Client: client, Family: family, Expires: now.Add(refreshTTL)}
 		return nil
 	})
 	if errors.Is(err, errInvalidGrant) {
@@ -376,7 +381,7 @@ func (g *Gateway) tokenUser(access string) (Account, time.Time, bool) {
 		return Account{}, time.Time{}, false
 	}
 	a := g.store.s.Accounts[t.User]
-	if a == nil || a.State != stateActive || g.now().After(a.Removal) {
+	if a == nil || a.State != stateActive {
 		return Account{}, time.Time{}, false
 	}
 	return *a, t.Expires, true

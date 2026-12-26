@@ -1,0 +1,268 @@
+<!--
+  ~ Copyright 2025-2026 Nuvolaris Inc
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU Affero General Public License as published
+  ~ by the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU Affero General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU Affero General Public License
+  ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+
+{{template "head" .}}
+<style>
+.page{max-width:none;min-height:100vh;padding:1.75rem clamp(1rem,4vw,4rem);display:flex;flex-direction:column}
+.logo img{display:block;width:240px;height:auto}
+.cols{flex:1;display:grid;grid-template-columns:minmax(18rem,26rem) minmax(0,1fr);gap:clamp(1.5rem,4vw,4rem);align-items:start;align-content:start;padding:clamp(1.5rem,7vh,5rem) 0 1.5rem}
+.page h1{font-size:clamp(1.7rem,2.6vw,2.4rem)}
+.one{white-space:nowrap}
+.check{display:flex;gap:.6rem;align-items:flex-start;font-weight:400;font-size:.95rem;color:var(--text);margin:0 0 .8rem}
+.check input:not([type=hidden]){display:inline-block;width:1.1rem;height:1.1rem;margin:.2rem 0 0;flex:none;accent-color:var(--act)}
+.go{width:100%;margin-top:.3rem;padding:.8rem 1.25rem;font-size:1.05rem}
+#code{font:600 1.9rem/1.2 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.45em;text-align:center;padding-left:calc(.75rem + .45em)}
+.links{display:flex;gap:1.25rem;margin:.9rem 0 0;font-size:.925rem}
+.links button{background:none;color:var(--act);padding:0;font-weight:400;border-radius:0;text-decoration:underline}
+.bar{height:14px;border-radius:7px;background:var(--bg);border:1px solid var(--line2);overflow:hidden;margin:.5rem 0 1rem}
+.bar div{height:100%;width:0;background:var(--act);transition:width .6s ease}
+.kit{margin:1.25rem 0 0;padding:.9rem 1.1rem;border:1px solid var(--line);border-radius:12px;font-size:.925rem}
+.kit a{font-weight:600;font-size:1.05rem}.kit ul{margin:.3rem 0 0;padding-left:1.1rem}.kit li{margin:0}
+section:focus{outline:none}
+.tour-stage{position:relative;margin:0 auto;max-width:100%;max-height:calc(100vh - 15rem);overflow:hidden;border-radius:12px;background:#0d0d0f;container-type:inline-size;--len:6cqw;--tx:50%;--ty:50%}
+.tour-stage img{position:absolute;inset:0;width:100%;height:100%}
+/* The highlight: its shadow dims the rest of the image. */
+.tour-box {
+  position: absolute;
+  border: max(2px, 0.25cqw) solid var(--act);
+  border-radius: 0.6cqw;
+  box-shadow: 0 0 0 200cqw rgba(13, 13, 15, 0.62);
+  transition: left 0.45s, top 0.45s, width 0.45s, height 0.45s, opacity 0.3s;
+}
+
+.tour-box.off {
+  opacity: 0;
+}
+
+/* The closing message: no box, a darker image. */
+.tour-box.dim {
+  border-color: transparent;
+  box-shadow: 0 0 0 200cqw rgba(13, 13, 15, 0.86);
+}
+
+.tour-arrow,
+.tour-label {
+  position: absolute;
+  left: var(--tx);
+  top: var(--ty);
+  opacity: 0;
+  transition: left 0.45s, top 0.45s, opacity 0.3s;
+}
+
+.tour-stage:not([data-dir=""]) .tour-arrow,
+.tour-stage:not([data-dir=""]) .tour-label {
+  opacity: 1;
+}
+
+/* The arrow is drawn pointing left, its tip on the left edge. */
+.tour-arrow {
+  width: var(--len);
+  transform-origin: 0 50%;
+  fill: none;
+  stroke: var(--act);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 1px 2px #000);
+}
+
+[data-dir="left"] .tour-arrow { transform: translateY(-50%); }
+[data-dir="up"] .tour-arrow { transform: translateY(-50%) rotate(90deg); }
+[data-dir="right"] .tour-arrow { transform: translateY(-50%) rotate(180deg); }
+[data-dir="down"] .tour-arrow { transform: translateY(-50%) rotate(270deg); }
+.tour-stage[data-dir="none"] .tour-arrow { opacity: 0; }
+
+.tour-label {
+  margin: 0;
+  padding: 0.5cqw 1.1cqw;
+  border-radius: 0.8cqw;
+  background: var(--act);
+  color: var(--on-act);
+  font-size: max(10px, 1.9cqw);
+  font-weight: 700;
+  line-height: 1.3;
+  /* One line on a desktop; it wraps on a phone, where the font has a minimum. */
+  width: max-content;
+  max-width: 56cqw;
+}
+
+[data-dir="left"] .tour-label { transform: translate(calc(var(--len) + 0.6cqw), -50%); }
+[data-dir="up"] .tour-label { transform: translate(-50%, calc(var(--len) + 0.6cqw)); }
+[data-dir="none"] .tour-label { transform: translate(-50%, -50%); }
+[data-dir="up"] .tour-label.start { transform: translate(-1.2cqw, calc(var(--len) + 0.6cqw)); }
+[data-dir="up"] .tour-label.end { transform: translate(calc(-100% + 1.2cqw), calc(var(--len) + 0.6cqw)); }
+[data-dir="right"] .tour-label { transform: translate(calc(-100% - var(--len) - 0.6cqw), -50%); }
+[data-dir="down"] .tour-label { transform: translate(-50%, calc(-100% - var(--len) - 0.6cqw)); }
+
+.tour-big {
+  position: absolute;
+  /* In the upper part, like the caption: the page may show only the top of the image. */
+  left: 8%;
+  right: 8%;
+  top: 13%;
+  margin: 0;
+  color: #fff;
+  font-size: max(15px, 4cqw);
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.tour-caption {
+  position: absolute;
+  /* On top: the page may show only the upper part of the image. */
+  left: 50%;
+  top: 0.4%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 94%;
+  margin: 0;
+  padding: 0.5cqw 2cqw;
+  border-radius: 999px;
+  background: rgba(13, 13, 15, 0.88);
+  color: #fff;
+  font-size: max(12px, 2.2cqw);
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.tour-caption[hidden] {
+  display: none;
+}
+
+.tour-parts{display:grid;grid-template-columns:repeat(4,1fr);gap:.5rem;margin:0 0 .9rem}
+.tour-parts button{background:none;color:var(--soft);border:1px solid var(--line);border-radius:10px;padding:.55rem .6rem;font-size:.875rem;line-height:1.3}
+.tour-parts button:hover{background:var(--hover);color:var(--ink)}
+.tour-parts button[aria-pressed=true]{color:var(--ink);border-color:var(--act);background:var(--card)}
+.tour-bar{display:flex;align-items:center;gap:.4rem;margin:.6rem 0 0}
+.tour-bar button{background:none;color:var(--ink);padding:0;width:2.2rem;height:2.2rem;font-size:.9rem}
+.tour-bar button:hover{color:var(--act)}
+.tour-bar input:not([type=hidden]){flex:1;min-width:0;width:auto;margin:0;padding:0;border:0;background:none;accent-color:var(--act)}
+@media (max-width:60rem){.cols{grid-template-columns:minmax(0,1fr);padding-top:1.5rem}.tour-stage{max-height:none}.tour-parts{grid-template-columns:repeat(2,1fr)}}
+</style>
+<main class="page">
+<a class="logo" href="https://trustant.ai" target="_blank" rel="noopener"><img src="/static/logo-trustant-ai-white.png" width="240" height="57" alt="Trustant.AI"></a>
+<div class="cols">
+<div>
+<h1>Try Building <span class="one">Full-Stack</span> in Claude</h1>
+<div class="card">
+<p class="error" id="error" role="alert" hidden></p>
+<form id="email">
+<label>Email<input type="email" name="email" autocomplete="email" maxlength="254" required autofocus></label>
+<label class="check"><input type="checkbox" name="terms" value="yes" required><span>I have read and accept the <a href="/terms" target="_blank" rel="noopener">terms of use</a></span></label>
+<label class="check"><input type="checkbox" name="privacy" value="yes" required><span>I have read and accept the <a href="{{.PrivacyURL}}" target="_blank" rel="noopener">privacy policy</a></span></label>
+<button class="go">Send me the activation code</button>
+</form>
+<form id="activate" hidden>
+<p>We sent an activation code to <b id="to"></b>.</p>
+<label>Activation code<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,9}" maxlength="9" placeholder="000000" title="The 6 digits in the email" required></label>
+<button class="go">Continue</button>
+<p class="links"><button type="button" id="again">Send a new code</button><button type="button" id="change">Change email</button></p>
+</form>
+<section id="wait" tabindex="-1" hidden>
+<p id="step" role="status"></p>
+<div class="bar" id="bar" role="progressbar" aria-label="Creating your app" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div></div></div>
+<p class="soft">It takes about half a minute. Keep this page open.</p>
+</section>
+<section id="retry" hidden><button class="go" type="button">Try again</button></section>
+<form id="confirm" method="post" action="/connect/confirm" tabindex="-1" hidden>
+<input type="hidden" name="response_type" value="code">
+<input type="hidden" name="client_id" value="{{.Auth.ClientID}}">
+<input type="hidden" name="redirect_uri" value="{{.Auth.Redirect}}">
+<input type="hidden" name="state" value="{{.Auth.State}}">
+<input type="hidden" name="code_challenge" value="{{.Auth.Challenge}}">
+<input type="hidden" name="code_challenge_method" value="S256">
+<input type="hidden" name="resource" value="{{.Auth.Resource}}">
+<input type="hidden" name="id">
+<p><b>Your app is ready.</b> Back in {{.Auth.Agent}}, ask in a new chat: <b>Show Trustant app</b>. Then build what you want.</p>
+<button class="go">Confirm and return to {{.Auth.Agent}}</button>
+</form>
+<noscript><p class="error">Enable JavaScript to connect Trustant.</p></noscript>
+</div>
+<div class="kit"><a href="{{.DevKitURL}}" target="_blank" rel="noopener">Get the Developer Kit</a>
+<ul><li>Use local AI</li><li>Build on your desktop machine</li><li>Publish on your own servers</li></ul></div>
+</div>
+<div class="tour" aria-label="What you can do with Trustant">
+<div class="tour-parts">
+<button type="button" data-part="claude">Build full-stack apps with Claude</button>
+<button type="button" data-part="trustant">Code privately with local AI</button>
+<button type="button" data-part="deploy">Deploy on your own servers</button>
+<button type="button" data-part="control">Keep control of your code and data</button>
+</div>
+<div class="tour-stage" data-dir=""><img src="/static/tour/claude-1.webp" alt="">
+<div class="tour-box off"></div>
+<svg class="tour-arrow" viewBox="0 0 60 24" aria-hidden="true"><path d="M58 12H5M15 3 4 12l11 9"/></svg>
+<p class="tour-label"></p><p class="tour-big"></p><p class="tour-caption"></p></div>
+<div class="tour-bar">
+<button type="button" class="tour-play" aria-label="Play or pause the animation"></button>
+<button type="button" class="tour-prev" aria-label="Previous step">&#9664;&#xFE0E;</button>
+<input type="range" class="tour-range" min="0" value="0" step="1" aria-label="Animation step">
+<button type="button" class="tour-next" aria-label="Next step">&#9654;&#xFE0E;</button>
+</div>
+</div>
+</div>
+</main>
+<script src="/static/tour.js" defer></script>
+<script nonce="{{.Nonce}}">
+const $=s=>document.querySelector(s),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const post=async(path,data)=>{const r=await fetch(path,{method:'POST',body:new URLSearchParams(data)});return r.json()};
+const lost='The server does not answer: try again.';
+let id='',mail=null;
+const show=what=>{for(const s of ['email','activate','wait','retry','confirm'])$('#'+s).hidden=s!==what;$('#error').hidden=true};
+const expired=m=>{if(/^This page has expired/.test(m))show('email')};
+const fail=m=>{$('#error').textContent=m;$('#error').hidden=false};
+// Runs a request with the buttons off; the answer, or null with its error shown.
+async function ask(path,data){
+ $('#error').hidden=true;
+ const buttons=document.querySelectorAll('.card button');buttons.forEach(b=>b.disabled=true);
+ let r;try{r=await post(path,data)}catch{r={error:lost}}
+ buttons.forEach(b=>b.disabled=false);
+ if(r.error){if(path!=='/connect/email')expired(r.error);fail(r.error);return null}
+ return r;
+}
+async function send(){
+ const r=await ask('/connect/email',mail);if(!r)return false;
+ id=r.id;$('#to').textContent=mail.get('email').trim();show('activate');$('#code').value='';$('#code').focus();return true;
+}
+$('#email').addEventListener('submit',e=>{e.preventDefault();mail=new FormData(e.target);send()});
+$('#again').addEventListener('click',send);
+$('#change').addEventListener('click',()=>{show('email');$('#email input').focus()});
+$('#code').addEventListener('input',e=>{if(e.target.value.replace(/\D/g,'').length===6&&!$('#activate button').disabled)$('#activate').requestSubmit()});
+$('#activate').addEventListener('submit',async e=>{e.preventDefault();if(await ask('/connect/code',{id,code:$('#code').value}))follow();else $('#code').select()});
+$('#retry button').addEventListener('click',async()=>{if(await ask('/connect/code',{id}))follow()});
+// Where the bar starts and where it slows down to, for each real step.
+const steps={account:[4,45,'Creating your account…'],app:[45,96,'Starting your app…'],done:[100,100,'Ready']};
+let at=0,step='account';
+const draw=()=>{$('#bar div').style.width=at+'%';$('#bar').setAttribute('aria-valuenow',Math.round(at))};
+function go(s){if(!steps[s])return;step=s;at=Math.max(at,steps[s][0]);if($('#step').textContent!==steps[s][2])$('#step').textContent=steps[s][2];draw()}
+setInterval(()=>{if(!$('#wait').hidden){at+=(steps[step][1]-at)*.06;draw()}},600);
+async function follow(){
+ at=0;show('wait');$('#wait').focus();go('account');
+ for(let errors=0;;){
+  let s=null;try{s=await post('/connect/progress',{id});errors=0}catch{if(++errors>30){show('retry');fail(lost);return}}
+  if(s&&s.step==='failed'){show('retry');expired(s.message);fail(s.message);return}
+  if(s){go(s.step);if(s.step==='done')break}
+  await sleep(1000);
+ }
+ await sleep(500);
+ $('#confirm [name=id]').value=id;show('confirm');$('#confirm button').focus();
+}
+$('#confirm').addEventListener('submit',()=>setTimeout(()=>{$('#confirm button').disabled=true},0));
+</script>
+{{template "foot"}}

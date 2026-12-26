@@ -136,7 +136,7 @@ root_file() {
   sudo sh -c 'umask 077; mkdir -p "$(dirname "$1")" && cat >"$1.tmp" && chmod "$2" "$1.tmp" && mv -f "$1.tmp" "$1"' sh "$1" "$2"
 }
 
-# Other settings of the gateway (MAIL_NOTIFY, LIFETIME, MAX_ACCOUNTS...) may be
+# Other settings of the gateway (MAIL_NOTIFY, MAX_ACCOUNTS, IDLE...) may be
 # added to the file by hand: they are kept.
 others="$(grep -vE '^(FASTMAIL_TOKEN|MAIL_FROM)=' <<<"$saved" || true)"
 {
@@ -226,11 +226,17 @@ node_cidrs="$(kube get nodes -o json | jq -r '[.items[].status.addresses[]
   | select(.type == "InternalIP" or .type == "ExternalIP") | .address | select(test("^[0-9.]+$")) + "/32"] | unique | join(", ")')"
 [[ -n "$node_cidrs" ]] || fail "the node has no IPv4 address"
 
+# Its name has a hash: the one CouchDB itself runs with.
+couchdb_secret="$(kube -n openserverless get statefulset couchdb -o json | jq -r \
+  '[.spec.template.spec.containers[].env[]? | select(.name == "COUCHDB_USER") | .valueFrom.secretKeyRef.name][0] // empty')"
+[[ -n "$couchdb_secret" ]] || fail "cannot find the CouchDB credentials of OpenServerless"
+
 sum() { sha256sum | cut -c1-16; }
 render() {
   sed -e '/^#/d' -e "s|__DOMAIN__|$DOMAIN|g" -e "s|__DOMAIN_RE__|${DOMAIN//./\\\\.}|g" \
     -e "s|__NODE_CIDRS__|$node_cidrs|g" -e "s|__USER_IMAGE__|$USER_IMAGE|g" \
     -e "s|__GATEWAY_IMAGE__|$GATEWAY_IMAGE|g" -e "s|__SETTINGS_SUM__|$(sum <<<"$secret")|g" \
+    -e "s|__COUCHDB_SECRET__|$couchdb_secret|g" \
     -e "s|__PROXY_SUM__|$(sed -n '/^data:/,/^---/p' cmd/trugw/k8s/proxy.yaml | sum)|g" "$1"
 }
 
@@ -240,6 +246,8 @@ kube apply --server-side --force-conflicts -f - <<<"$secret" >/dev/null
 render cmd/trugw/k8s/gateway.yaml | kube apply -f - >/dev/null
 kube -n trustant-gateway rollout status deployment/trugw --timeout=180s \
   || fail "the gateway does not start: sudo k3s kubectl -n trustant-gateway logs deployment/trugw"
+kube -n openserverless rollout status deployment/trugw-cleaner --timeout=180s \
+  || fail "the cleaner does not start: sudo k3s kubectl -n openserverless logs deployment/trugw-cleaner"
 
 echo "Installing the certificate and its renewal"
 root_file "$SBIN/trustant-renew-cert" 755 <util/gateway/renew-cert
@@ -274,7 +282,7 @@ node="${node_cidrs%%/*}"
 for _ in $(seq 30); do
   if curl -fsS --max-time 5 --resolve "$DOMAIN:443:$node" "https://$DOMAIN/healthz" 2>/dev/null; then
     echo
-    echo "The gateway answers at https://$DOMAIN (MCP: https://$DOMAIN/mcp)"
+    echo "The gateway answers at https://$DOMAIN: it opens Claude to add the connector https://$DOMAIN/mcp"
     exit 0
   fi
   sleep 2

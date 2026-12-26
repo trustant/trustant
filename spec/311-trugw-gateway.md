@@ -1,5 +1,8 @@
 # trugw, the Trustant gateway: public multi-user MCP server over HTTPS
 
+**Registration, sign-in, removal and the mails were reworked in issue #373: [373-gateway-registration.md](373-gateway-registration.md) describes them.** There is no
+password or automatic removal any more. This file describes the rest.
+
 ## Context
 
 Today `trumcp` is a stdio bridge on the user's own machine, talking to their own
@@ -16,10 +19,10 @@ their own code on the server (`npm install`, `vite build`).
 - One k3s pod per user. A new program, `trugw` (`cmd/trugw/`, own Dockerfile), is the
   gateway in front of the pods. `trumcp` stays the stdio bridge it is today.
 - App files live on the server, edited through the existing MCP tools.
-- Everything is created on form confirmation; the email only unlocks access.
+- The user proves the email with the code mailed to it, and only then the app is created (#373).
 - Mail goes through Fastmail, with an API token. Nobody is in Cc; `info@trustant.ai`
   gets a separate notice of each registration.
-- Applications are for testing only and are **removed one day after registration**.
+- Applications are for testing only. They are removed by hand, after contacting the users (#373).
 - The cluster is the Trustant Serverless one (`truserverless`, domain `miniops.me`). It is
   published with the proxy that the `trulicense` command of that package sets up
   (`sciabarracom/easylife`, `trulicense/proxy.go`), plus the Let's Encrypt certificate.
@@ -28,40 +31,17 @@ their own code on the server (`npm install`, `vite build`).
 
 ## What the user sees
 
-1. `https://try.trustant.ai` shows the tabs **Claude** and **ChatGPT**.
-   - Claude: an "Add Trustant to Claude" button opening the documented install link
-     `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Trustant&connectorUrl=https%3A%2F%2Ftry.trustant.ai%2Fmcp`.
-   - ChatGPT: an animation over one annotated screenshot (`cmd/trugw/static/codex.png`) that zooms
-     on its numbered markers, one per step: open the menu, Settings, Plugins, Add, Add MCP
-     server, type `Trustant`, Streamable HTTP, type the URL. The same steps are a list under it
-     (a click goes to that step), with Pause/Play and the URL to copy. It runs only while its
-     tab is open, and does not start by itself with `prefers-reduced-motion`.
-   - Below both tabs, *After installing*: ask "Show Trustant app" (with a copy button), then ask
-     for what you want.
-   - Claude Code is not on the page any more, but can still sign in.
-2. Claude shows its own dialog (image 2), then opens our sign-in page.
-3. The page opens on *Sign in*: user name (or email) and password. A failed sign-in says
-   "wrong user name or password", without saying which, and offers *Create account*.
-   *Create account* (email, user name, password) is one click away and keeps what was
-   typed. The user name is proposed from the email: the part before `@`, letters and
-   digits only, plus the first number that makes it free (`maria1`). It is editable.
-4. On confirmation the app is created and the mail is sent. The page says "check
-   your email" and waits, with a *Resend* button. This page and *Create account* say that
-   applications are for testing only and are removed after one day.
-5. The mail link opens a page with an *Activate* button (a button, because mail
-   scanners open links). The waiting page then returns to Claude, connected.
-6. `app_show`, file editing and function deploys work on that user's one app; there is
+1. `https://try.trustant.ai` opens Claude with the connector filled in. **Connect** opens our page: email, activation code,
+   creation of the app, return to Claude: [373-gateway-registration.md](373-gateway-registration.md).
+2. `app_show`, file editing and function deploys work on that user's one app; there is
    no app list.
-7. `app_publish` puts the frontend, until then visible only through `app_show`, online at
+3. `app_publish` puts the frontend, until then visible only through `app_show`, online at
    `https://<user>.try.trustant.ai`.
-8. One day after registration the account and its app are removed, published page included.
-   Claude then gets a 401 and opens the sign-in page, where the user can register again
-   with the same email and a new user name.
 
 **Look.** Every page wears the trustant.ai look (the website's "Terracotta theme"):
 dark only, ground `#100c0a`, cards `#1c1512`, text `#f0e9e4`/`#c2b3a8`, the burnt
 orange `#e2703a` for buttons (dark ink `#17100c` on it), links and the active tab,
-Inter, 8–16px radii. Each page starts with the Trustant logo (`logo-trustant.png`,
+Inter, 8–16px radii. The terms page starts with the Trustant logo (`logo-trustant.png`,
 inverted as on the website), linking to `https://trustant.ai`. The logo and
 `InterVariable.woff2` are embedded in `trugw` (`cmd/trugw/static/`, with the Inter
 OFL licence) and served at `/static/` (no directory listing); the page CSP allows
@@ -73,9 +53,9 @@ OFL licence) and served at `/static/` (no directory listing); the page CSP allow
 Claude --HTTPS :443--> Traefik: Ingress for <domain> and *.<domain>, with the certificate
                          '--> nginx proxy (as trulicense-proxy)
                                 |- try.trustant.ai          --> trugw
-                                |    |- /                        home page
-                                |    |- /.well-known, /oauth/*   OAuth server
-                                |    |- /mcp                     token -> user -> that user's pod /mcp
+                                |    |- /                        opens Claude's connector dialog (/terms: terms of use)
+                                |    |- /oauth/*, /connect/*     sign-in: email, code, creation
+                                |    |- /mcp                      token -> user -> that user's pod /mcp
                                 |    '- creates users, pods, volumes; sends mail
                                 |- s3.try.trustant.ai       --> SeaweedFS, Host unchanged (S3 signs it)
                                 |- trustant. truacp. vite.  --> 404, never forwarded
@@ -88,72 +68,32 @@ the cluster.
 
 ### 1. Gateway: `cmd/trugw/` (new Go module, like `cmd/trumcp/`)
 
-Its only direct dependency is the go-sdk, at the version pinned in `main/go.mod`.
+Standard library plus the go-sdk (`auth`, `oauthex`), at the version pinned in `main/go.mod`.
 `cmd/trugw/Dockerfile` builds a small image of its own, holding only the binary: users are
 created over HTTP (below), so it needs neither the `ops` CLI nor an admin kubeconfig.
 
-- **OAuth**, as Claude requires: 401 with `resource_metadata`, protected resource and
-  authorization server metadata, dynamic client registration, authorization code with
-  PKCE S256, public clients. Reuse `auth.RequireBearerToken` and
-  `auth.ProtectedResourceMetadataHandler` from the pinned go-sdk.
-  - Redirects accepted: `https://claude.ai/api/mcp/auth_callback`, ChatGPT's
-    callback, and `localhost`/`127.0.0.1` on any port (Codex, Claude Code).
-  - Access token 1 hour; refresh token valid until the account is removed, rotated. Only hashes are stored.
-  - No code is issued to an account that is not activated.
-- **Accounts**: one JSON file on the gateway's volume, written atomically, single
-  replica. Passwords use PBKDF2, as in `main/auth.go`. One account per email.
-  *Forgot password* uses the same mail-link mechanism.
-- **User name** = app name = OpenServerless user: `^[a-z][a-z0-9]{5,19}$`. Refused if
-  reserved (`trustant`, `truacp`, `vite`, `admin`, ...), in the accounts file, or
-  already an OpenServerless user. Reserved under a lock, so two sign-ups cannot take the
-  same name. The name of a deleted user stays taken: OpenServerless answers 409 for it.
+- **Sign-in (OAuth), accounts, names and the removal**: [373-gateway-registration.md](373-gateway-registration.md). One JSON file on the gateway's volume, written
+  atomically, single replica.
+- **User name** = app name = OpenServerless user: `^[a-z][a-z0-9]{5,19}$`.
 - **Creation**: `POST /system/api/v1/users`, the OpenServerless provisioning API that
-  `trulicense` enables, with a random password separate from the account password. It
+  `trulicense` enables, with a random password that nobody sees. It
   answers before the user is ready, so the gateway waits for it; then Secret, volume and pod. A failure undoes what was
   created and is shown on the page.
-- **`/mcp`**: streaming reverse proxy. It replaces the user's token with the pod's own,
+- **`/mcp`**: streaming reverse proxy. It sends the pod's own token, never the user's,
   and starts a sleeping pod and waits for it. Pods idle for 30 minutes stop; the volume stays.
   A pod counts as started only when it answers through its Service: Kubernetes reports it
   ready some seconds before the network policy lets the gateway in.
 - **Mail**: Fastmail's JMAP API over HTTPS (`https://api.fastmail.com/jmap/session`), with
   `net/http` only: an API token does not work for SMTP. Settings: `FASTMAIL_TOKEN`, `MAIL_FROM`,
   `MAIL_NOTIFY` (default `info@trustant.ai`).
-  - **To the user**, from `MAIL_FROM`, no Cc: the activation or password link. Links work once
-    and expire: activation when the account is removed, password reset after 1 hour.
-  - The activation mail also says: "Applications on this server are for test purposes only
-    and are removed after one day. To build unlimited apps, get your own local Trustant and
-    the server software at https://trustant.ai", with the removal date and time.
-  - **To `MAIL_NOTIFY`**, one mail per registration (not on *Resend*): user name, email,
-    time, app address. Never a link or a password. If it fails it is logged, and the
-    registration goes on.
+  - **To the user**, from `MAIL_FROM`, no Cc: the activation code, see [373-gateway-registration.md](373-gateway-registration.md).
+  - **To `MAIL_NOTIFY`**, one mail per registration: user name, email, time, app address and the command that removes
+    it. Never the code. If it fails it is logged, and the registration goes on.
   - The token is a secret: never logged, never in a user pod.
 
-### 1a. A removed user's name can be used again (planned)
+### 1a. A removed user's name can be used again
 
-Asked by the user on 2026-12-20: only the names of existing accounts are refused. Today a name stays taken for ever,
-in `used_names` of `state.json` and in OpenServerless, whose provisioning API (`namespace_guard.py`) answers 409 while
-CouchDB has the deleted subject or any function or activation under `<name>/`. Checked on the server: deleting the
-`WhiskUser` leaves those behind (one removed user still had 5 functions and 50 activations), so removal does not delete
-everything as promised, and a new user with the same name would inherit them.
-
-1. **Refused names**: existing accounts, existing OpenServerless users, and exactly `openserverless`, `trustant`,
-   `vite`, `truacp`, `www`, `s3` (chosen by the user) and `stream` (`stream.<domain>` is the OpenServerless streamer). The
-   rest of `reservedNames` goes, and so does the rule on names that contain `trustant` or `trustable`. The provisioning
-   API still refuses a few of its own (`system`, `controller`, `invoker`, ...). `used_names` is dropped.
-2. **Removal deletes everything**, in this order: pod; the user's functions, packages, triggers and rules through the
-   OpenWhisk API with the user's own key (so the controller's cache forgets them too); the `WhiskUser`; then, in
-   CouchDB, the activations and functions left under `<name>/` and the deleted subject (`_purge`). The account goes, and
-   the name is free, only when all of it worked; otherwise it stays in `removing` and the cleanup job tries again.
-3. **CouchDB access stays out of the public gateway**: a small internal service (`trugw cleaner`, same image, its own
-   deployment in `openserverless`) holds the CouchDB credentials. It has one operation, clean `<name>`, and refuses when
-   the `WhiskUser` still exists or the name is not a valid user name. A NetworkPolicy lets only the gateway call it.
-4. **Names used before this change**: at its first start the gateway cleans each name in `used_names` the same way,
-   then frees it.
-5. **A name OpenServerless still refuses** (409 for a user the gateway does not know) is reported as taken; nothing is
-   deleted.
-6. **Tests**: sign up, remove, sign up again with the same name; a failed cleanup keeps the account and the name; the
-   cleaner refuses an existing user and never touches `<name>2/` when cleaning `<name>`; migration of `used_names`. On
-   the cluster: a test user with a function, removed and created again, finds no function, activation or data.
+Done in #373 with `trugw cleaner`: [373-gateway-registration.md](373-gateway-registration.md).
 
 ### 2. Hosted mode in the Trustant server (`main/`, `TRUSTANT_HOSTED=1`)
 
@@ -170,7 +110,7 @@ everything as promised, and a new user with the same name would inherit them.
 - The app is shown in the tabbed workbench view (`ui://trustant/workbench.html`, #322),
   **without its PUBLISH tab**: `view_page` refuses that page and the MCP instructions do not
   name it.
-- The MCP instructions and `app_status` give the removal time, so Claude can tell the user.
+- The MCP instructions and `app_status` say that the app is for testing and can be removed at any time.
 - The MCP instructions drop `apps_list` and the license text, and say that `app_publish`
   makes the app public.
 - `miniops.me` resolves to `127.0.0.1` inside pods, so the pod gets host aliases sending
@@ -196,7 +136,7 @@ deployed when written.
 
 - There is no license, host or password to ask for, so it takes no arguments, opens no
   view. The call itself publishes, waits for the end and returns the URL of the published
-  app, `{app, state: "done", url}`, or the error.
+  app, `{app, state: "done", url}`, or the error. Its `message` asks the agent to show the link as a large clickable heading.
 - It runs `ops ide deploy` in the app's folder, as the app's user: functions, frontend
   build, upload to the web bucket. It does not use `/api/publish/remote`, so the license
   check does not apply on this server.
@@ -253,23 +193,20 @@ stayed on "App initializing…". Reproduced in Chromium with the app's bundle.
   OpenServerless data services (5432, 6379, 19530, 9000) and the internet. Not the Kubernetes
   API, other user pods, private addresses or the node's own public address.
 - The gateway never runs user code and has no admin credentials: the provisioning token,
-  plus a narrow role to manage the objects in `trustant-users` and to read and delete
-  OpenServerless users (the provisioning API cannot delete).
+  plus a narrow role to manage the objects in `trustant-users` and to list and delete
+  OpenServerless users (the provisioning API cannot delete). The CouchDB credentials are only in `trugw cleaner`.
 - **The Trustant UI is not installed on this server.** It needs its own installation
   (`ops truinst trustant deploy`), which nothing here runs: the only Trustant pods are the
   users' ones, in hosted mode, which serve MCP and no UI or terminal.
 
 ### 4. Abuse limits
 
-Creating everything before activation lets strangers consume the cluster, so:
+Nothing is created before the email is proven, but emails are cheap, so:
 
-- at most 3 sign-ups per hour per address and 20 in total, and 100 accounts (configurable);
+- at most 5 codes mailed per hour to one person, 10 per address and 200 in total;
+- at most 3 apps created per hour per address and 20 in total, and 100 accounts (configurable);
 - at most 20 pods running at once (configurable); beyond that a clear "try later";
-- **every account is deleted 24 hours after registration**, activated or not (configurable):
-  tokens, OpenServerless user with its data and published page, pod and volume. A job in
-  the gateway checks every few minutes and at startup, and retries what failed. Only the
-  user name is remembered, because it cannot be used again;
-- sign-in attempts are limited, as in `main/auth.go`.
+- nothing is removed automatically: when the 100 accounts are taken the page says so, and `MAIL_NOTIFY` gets one mail.
 
 ### 5. Images: `util/build.sh --k3s`
 
@@ -313,7 +250,7 @@ so do its errors when k3s or OpenServerless is missing.
      caller has the cluster's address and the limit per address cannot work (the gateway then
      applies the global limits only). A `HelmChartConfig` of somebody else is left alone, with
      a warning.
-   - Other settings (`MAIL_NOTIFY`, `LIFETIME`, `IDLE`, `MAX_ACCOUNTS`, `MAX_PODS`,
+   - Other settings (`MAIL_NOTIFY`, `IDLE`, `MAX_ACCOUNTS`, `MAX_PODS`,
      `SIGNUPS_PER_ADDRESS`, `SIGNUPS_PER_HOUR`, `POD_CPU`, `POD_MEMORY`) can be added by hand to
      `/etc/trustant/gateway.env`; a new run applies them.
 5. **Proxy**: applies `cmd/trugw/k8s/proxy.yaml`, modelled on `trulicense/proxy.go`: the
@@ -366,6 +303,8 @@ page, CAPTCHA, more than one server node. The default k3s storage does not enfor
 volume size, so disk use must be watched.
 
 ## Verification
+
+(As first built; #373 replaced the parts on passwords, activation and removal: [373-gateway-registration.md](373-gateway-registration.md).)
 
 - Go tests (`cmd/trugw`, `main`): the full OAuth flow with the SDK's own client;
   PKCE, redirect and refresh-reuse failures; name proposal and simultaneous sign-ups;

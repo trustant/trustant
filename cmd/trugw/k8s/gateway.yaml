@@ -70,7 +70,7 @@ metadata:
 rules:
   - apiGroups: [openserverless.org]
     resources: [whisksusers]
-    verbs: [get, delete]
+    verbs: [get, list, delete]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -187,3 +187,90 @@ spec:
             limits: {memory: 512Mi}
           volumeMounts: [{name: data, mountPath: /data}]
       volumes: [{name: data, persistentVolumeClaim: {claimName: trugw}}]
+---
+# "trugw cleaner" (cleaner.go) frees the names of removed users. It has the
+# CouchDB credentials, so it is not the public gateway, and only that may call it.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: trugw-cleaner
+  namespace: openserverless
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: trugw-cleaner
+  namespace: openserverless
+rules:
+  - apiGroups: [openserverless.org]
+    resources: [whisksusers]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: trugw-cleaner
+  namespace: openserverless
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: trugw-cleaner}
+subjects:
+  - {kind: ServiceAccount, name: trugw-cleaner, namespace: openserverless}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: trugw-cleaner
+  namespace: openserverless
+spec:
+  podSelector: {matchLabels: {app: trugw-cleaner}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: trustant-gateway}}
+          podSelector: {matchLabels: {app: trugw}}
+      ports: [{port: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: trugw-cleaner
+  namespace: openserverless
+spec:
+  selector: {app: trugw-cleaner}
+  ports: [{port: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trugw-cleaner
+  namespace: openserverless
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector: {matchLabels: {app: trugw-cleaner}}
+  template:
+    metadata:
+      labels: {app: trugw-cleaner}
+    spec:
+      serviceAccountName: trugw-cleaner
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: cleaner
+          image: __GATEWAY_IMAGE__
+          imagePullPolicy: IfNotPresent
+          args: [cleaner]
+          env:
+            - {name: COUCHDB_USER, valueFrom: {secretKeyRef: {name: __COUCHDB_SECRET__, key: db_username}}}
+            - {name: COUCHDB_PASSWORD, valueFrom: {secretKeyRef: {name: __COUCHDB_SECRET__, key: db_password}}}
+          ports: [{containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /healthz, port: 8080}, periodSeconds: 2}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 128Mi}

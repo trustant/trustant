@@ -44,7 +44,6 @@ const (
 	hostedPasswordEnv = "TRUSTANT_HOSTED_PASSWORD"
 	hostedTokenEnv    = "TRUSTANT_HOSTED_TOKEN"
 	hostedURLEnv      = "TRUSTANT_PUBLIC_URL"
-	hostedRemovalEnv  = "TRUSTANT_REMOVAL"
 )
 
 // Claude cuts a tool call at 240 s: hosted tools answer before that.
@@ -56,7 +55,6 @@ type hostedConfig struct {
 	Password  string // of the OpenServerless user
 	Token     string // bearer the gateway uses for this pod
 	PublicURL string // https://<user>.<domain>
-	Removal   time.Time
 }
 
 var hosted hostedConfig
@@ -82,11 +80,6 @@ func loadHostedConfig(getenv func(string) string) (hostedConfig, error) {
 	if u, err := url.Parse(c.PublicURL); err != nil || u.Host == "" {
 		return c, fmt.Errorf("%s must be a URL", hostedURLEnv)
 	}
-	removal, err := time.Parse(time.RFC3339, getenv(hostedRemovalEnv))
-	if err != nil {
-		return c, fmt.Errorf("%s must be an RFC 3339 time: %v", hostedRemovalEnv, err)
-	}
-	c.Removal = removal
 	return c, nil
 }
 
@@ -123,10 +116,15 @@ func createHostedApp(ctx context.Context) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
 		return err
 	}
-	cmd := gitCommand("", "clone", "--bare", hostedStarterURL, tmp)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		os.RemoveAll(tmp)
-		return fmt.Errorf("cannot clone %s: %s", mcpDefaultStarter, strings.TrimSpace(string(out)))
+	source := hostedStarterURL
+	if seed := filepath.Join(starterSeedDir, "repo.git"); workspaceRepoExists(seed) {
+		source = seed // in the image: no download
+	}
+	for _, args := range [][]string{{"clone", "--bare", source, tmp}, {"--git-dir", tmp, "remote", "set-url", "origin", hostedStarterURL}} {
+		if out, err := gitCommand("", args...).CombinedOutput(); err != nil {
+			os.RemoveAll(tmp)
+			return fmt.Errorf("cannot clone %s: %s", mcpDefaultStarter, strings.TrimSpace(string(out)))
+		}
 	}
 	return os.Rename(tmp, dest)
 }
@@ -160,10 +158,9 @@ func publicAppHost(app string) (string, error) {
 	return opsHostFor(app)
 }
 
-func hostedRemovalText() string {
-	return "This is a test server: the app, its data and its published page are removed on " +
-		hosted.Removal.UTC().Format("2 January 2006 at 15:04 UTC") + ". For unlimited apps, the user can get their own local Trustant at https://trustant.ai."
-}
+const hostedRemovalText = "This is a server for testing only: the app, its data and its published page are kept free of charge for 7 days, then removed. " +
+	"If the user buys the Developer Kit subscription (€99/year, https://trustant.ai/?buy=developer) with the same email they connected Trustant with, the app is kept, and stays published, as long as the subscription is active; they can also build multiple apps on their machine, use local AI to build them, and package them to publish on their own servers. " +
+	"For unlimited apps, the user can get their own local Trustant at https://trustant.ai."
 
 // ---------------------------------------------------------------------------
 // Publishing
@@ -219,6 +216,7 @@ func hostedPublishResult() *mcp.CallToolResult {
 	switch snap["state"] {
 	case "done":
 		out["url"] = hosted.PublicURL
+		out["message"] = "Show the user this link alone on its line, as a large clickable heading: # [Open your app](" + hosted.PublicURL + ")"
 	case "running":
 		out["message"] = "still publishing: call publish_status for the URL"
 	case "failed":
@@ -244,6 +242,10 @@ func waitPublish(ctx context.Context, deadline <-chan time.Time) {
 	}
 }
 
+type mcpDeployArgs struct {
+	Start bool `json:"start,omitempty" jsonschema:"start publishing; otherwise only the state is returned"`
+}
+
 func registerHostedPublishTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{Name: "app_publish",
 		Description: "Publish the app: deploys its functions, builds the frontend, puts it online and returns its public URL. " +
@@ -264,5 +266,23 @@ func registerHostedPublishTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{Name: "publish_status", Description: "Outcome of the last app_publish: state (none, running, done, failed) and the public URL or the error."},
 		func(context.Context, *mcp.CallToolRequest, mcpNoArgs) (*mcp.CallToolResult, any, error) {
 			return hostedPublishResult(), nil, nil
+		})
+
+	// The view's Deploy button: it never waits, since a host may cut a view's
+	// call short, and a failed deployment is an answer, not a failed call.
+	mcp.AddTool(s, &mcp.Tool{Name: "app_deploy", Description: "Start publishing the app, or tell how it is going (for the Deploy button of the workbench view).", Meta: appOnly()},
+		func(_ context.Context, _ *mcp.CallToolRequest, a mcpDeployArgs) (*mcp.CallToolResult, any, error) {
+			if a.Start {
+				if st := mcpInit.snapshot(); st.State != "ready" {
+					return mcpError("the app is not ready yet (%s): try again in a moment", st.State), nil, nil
+				}
+				// Already running: join it.
+				if err := mcpPublish.start(hosted.App, "publish", hostedPublish); err != nil {
+					log.Printf("app_deploy: %s", err)
+				}
+			}
+			res := hostedPublishResult()
+			res.IsError = false
+			return res, nil, nil
 		})
 }

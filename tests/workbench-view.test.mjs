@@ -35,7 +35,7 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 class El {
   constructor(tag) {
     this.tag = tag; this.children = []; this.className = ''; this.style = {}; this.dataset = {}; this.attrs = {};
-    this.on = {}; this.textContent = ''; this.parent = null;
+    this.on = {}; this.text = ''; this.parent = null;
     if (tag === 'iframe') this.contentWindow = { posted: [], postMessage(m) { this.posted.push(m); } };
   }
   get classList() {
@@ -46,6 +46,8 @@ class El {
       contains: (c) => this.className.split(' ').includes(c),
     };
   }
+  get textContent() { return this.text; }
+  set textContent(v) { this.text = v; this.children = []; }
   setAttribute(k, v) { this.attrs[k] = v; }
   appendChild(c) { c.parent = this; this.children.push(c); return c; }
   insertBefore(c) { return this.appendChild(c); }
@@ -58,7 +60,7 @@ class El {
   get clientHeight() { return 600; }
 }
 
-async function load({ toolInfo, theme = 'dark', nested = true, hidden } = {}) {
+async function load({ toolInfo, theme = 'dark', nested = true, hidden, deploy } = {}) {
   const ids = {};
   const byId = (id) => (ids[id] ||= new El(id));
   const created = [];
@@ -75,6 +77,8 @@ async function load({ toolInfo, theme = 'dark', nested = true, hidden } = {}) {
   const winListeners = {};
   const window = { addEventListener: (n, f) => ((winListeners[n] ||= []).push(f)) };
   if (hidden) window.TRUSTANT_HIDDEN_TABS = hidden;
+  if (deploy) window.TRUSTANT_DEPLOY = true;
+  const opened = [];
   let attached = 0;
   const listeners = {}; const calls = []; const rpcs = [];
   let rpcAnswer = async () => ({ ok: true });
@@ -85,6 +89,8 @@ async function load({ toolInfo, theme = 'dark', nested = true, hidden } = {}) {
     rpc: (method, params) => { rpcs.push([method, params]); return rpcAnswer(method, params); },
     on: (m, f) => ((listeners[m] ||= []).push(f)),
     notice() {},
+    data: (r) => r.structuredContent,
+    open: (u) => opened.push(u),
     attach() { attached++; },
   };
   const timers = [];
@@ -98,7 +104,7 @@ async function load({ toolInfo, theme = 'dark', nested = true, hidden } = {}) {
   const button = (id) => created.find((e) => e.tag === 'button' && e.dataset.tab === id);
   return {
     ids, calls, rpcs, frames, button, timers, settle, probe, document, window, written, created,
-    attached: () => attached,
+    attached: () => attached, opened,
     setRpc: (f) => { rpcAnswer = f; },
     setCall: (f) => { callAnswer = f; },
     notify: (m, p) => (listeners[m] || []).forEach((f) => f(p)),
@@ -239,6 +245,59 @@ test('a hidden tab (PUBLISH in hosted mode) is in neither the strip nor the flat
   const bar = f.document.body.children[0];
   assert.equal(bar.children.length, 10, 'nine tabs and Reload');
   assert.ok(!bar.children.some((b) => b.dataset.tab === 'publish'));
+});
+
+for (const nested of [true, false]) test(`Deploy (hosted mode, ${nested ? 'nested' : 'flat'}) puts the app online and shows the link`, async () => {
+  const v = await load({ toolInfo: { tool: { name: 'app_show' } }, hidden: ['publish'], deploy: true, nested });
+  if (!nested) { v.timers[0](); await v.settle(); }
+  const bar = () => (nested ? v.ids.deploySlot : v.document.body).children.find((c) => c.id === 'deployBar');
+  const button = () => (nested ? v.ids.strip : v.document.body.children.find((c) => c.id === 'trustantFlatBar')).children.at(-1);
+  assert.equal(button().className, 'deploy');
+  assert.equal(bar().style.cssText, 'display:none');
+  const answers = [{ state: 'running' }, new Error('lost'), { state: 'done', url: 'https://maria1.try.example.com' }];
+  v.setCall(async (name, args) => {
+    if (name !== 'app_deploy') return { content: [{ type: 'text', text: 'p' }] };
+    const a = answers.shift();
+    if (a instanceof Error) throw a;
+    return { structuredContent: a };
+  });
+  const before = v.calls.length;
+  button().onclick();
+  button().onclick(); // a second click does nothing
+  await v.settle();
+  assert.match(bar().children[0].textContent, /Deploying/);
+  assert.ok(button().disabled);
+  v.timers.at(-1)(); await v.settle();
+  v.timers.at(-1)(); await v.settle();
+  assert.deepEqual(plain(v.calls.slice(before)), [['app_deploy', { start: true }], ['app_deploy', { start: false }], ['app_deploy', { start: false }]]);
+  const link = bar().children.find((c) => c.tag === 'a');
+  assert.equal(link.href, 'https://maria1.try.example.com');
+  link.onclick({ preventDefault() {} });
+  assert.deepEqual(v.opened, ['https://maria1.try.example.com']);
+  // How long it stays, and how to keep it.
+  const note = bar().children.at(-1);
+  assert.match(note.textContent, /free of charge for 7 days/);
+  assert.match(note.children.at(-1).textContent, /same email .* multiple apps .* local AI.* your own servers/);
+  note.children.find((c) => c.tag === 'a').onclick({ preventDefault() {} });
+  assert.equal(v.opened.at(-1), 'https://trustant.ai/?buy=developer');
+  assert.ok(!button().disabled);
+  assert.ok(nested || v.attached() >= 2, 'the shell listens again after writing a page over itself');
+  if (!nested) { // the link stays when another tab is written over the page
+    v.document.body.children.find((c) => c.id === 'trustantFlatBar').children.find((b) => b.dataset.tab === 'code').onclick();
+    await v.settle();
+    assert.ok(bar().children.some((c) => c.tag === 'a'));
+  }
+  // A refused start is shown.
+  v.setCall(async () => { throw new Error('the app is not ready yet'); });
+  button().onclick();
+  await v.settle();
+  assert.match(bar().children[0].textContent, /Not deployed: the app is not ready yet/);
+});
+
+test('without hosted mode there is no Deploy button, and no drag hint', async () => {
+  const v = await load({ toolInfo: { tool: { name: 'app_show' } } });
+  assert.ok(!v.created.some((e) => e.className === 'deploy'));
+  assert.doesNotMatch(html, /Drag a tab to the/);
 });
 
 test('a late probe answer changes nothing once the view went flat', async () => {
