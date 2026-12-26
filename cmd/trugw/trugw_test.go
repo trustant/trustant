@@ -36,7 +36,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/modelcontextprotocol/go-sdk/oauthex"
 )
 
 // ---------------------------------------------------------------------------
@@ -227,8 +229,7 @@ func newEnv(t *testing.T) *env {
 	var h http.Handler
 	e.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
 	cfg := Config{Domain: "try.example.com", BaseURL: e.srv.URL, MailNotify: "info@example.com", MailFrom: "noreply@example.com",
-		MaxAccounts: 5, MaxPods: 2, SignupsPerAddr: 3, SignupsPerHour: 10, Idle: 30 * time.Minute,
-		FrameAncestors: "https://trustant.example"}
+		MaxAccounts: 5, MaxPods: 2, SignupsPerAddr: 3, SignupsPerHour: 10, Idle: 30 * time.Minute}
 	store, err := openStore(filepath.Join(t.TempDir(), "state.json"), e.clock.now)
 	if err != nil {
 		t.Fatal(err)
@@ -264,15 +265,39 @@ func (e *env) post(c *http.Client, path string, form url.Values) (*http.Response
 	return resp, string(b)
 }
 
-// register sends the form and waits for the end of the creation.
-func (e *env) register(email string) (step, message string) {
+var codeRe = regexp.MustCompile(`code is: (\d{6})\n`)
+
+// code is the last one mailed to that email.
+func (e *env) code(email string) string {
 	e.Helper()
-	id, err := e.g.register(email, "")
+	mails := e.mail.to(email)
+	if len(mails) == 0 {
+		e.Fatalf("no mail to %s", email)
+	}
+	m := codeRe.FindStringSubmatch(mails[len(mails)-1].Text)
+	if m == nil {
+		e.Fatalf("no code in %q", mails[len(mails)-1].Text)
+	}
+	return m[1]
+}
+
+// proven is a sign-in whose code was entered and whose creation is over.
+func (e *env) proven(email string) (id string) {
+	e.Helper()
+	id, err := e.g.startLogin(context.Background(), email, "")
 	if err != nil {
 		e.Fatalf("%s: %v", email, err)
 	}
+	if err := e.g.proveLogin(id, e.code(email), ""); err != nil {
+		e.Fatalf("%s: %v", email, err)
+	}
 	e.g.work.Wait()
-	return e.g.jobStatus(id)
+	return id
+}
+
+func (e *env) register(email string) (step, message string) {
+	e.Helper()
+	return e.g.loginStatus(e.proven(email))
 }
 
 // account makes an account with that name.
@@ -286,19 +311,86 @@ func (e *env) account(name string) {
 	}
 }
 
-func (e *env) key(name string) string {
-	a, _ := e.g.store.account(name)
-	return a.Key
+const (
+	callback = "http://localhost:4321/callback"
+	verifier = "verifier-0123456789-0123456789-0123456789-012"
+)
+
+// browser stops at the redirect to the callback.
+func (e *env) browser() *http.Client {
+	c := *e.srv.Client()
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &c
+}
+
+func (e *env) authForm() url.Values {
+	q := authRequest{ClientID: e.g.newClientID([]string{callback}), Redirect: callback, State: "st", Resource: e.srv.URL + "/mcp",
+		Challenge: challengeOf(verifier)}
+	return q.values()
+}
+
+func with(form url.Values, kv ...string) url.Values {
+	out := url.Values{}
+	for k, v := range form {
+		out[k] = v
+	}
+	for i := 0; i < len(kv); i += 2 {
+		out.Set(kv[i], kv[i+1])
+	}
+	return out
+}
+
+type tokens struct {
+	Access  string `json:"access_token"`
+	Refresh string `json:"refresh_token"`
+	Expires int    `json:"expires_in"`
+	Error   string `json:"error"`
+}
+
+func (e *env) token(form url.Values) (int, tokens) {
+	e.Helper()
+	resp, body := e.post(e.srv.Client(), "/oauth/token", form)
+	var tk tokens
+	json.Unmarshal([]byte(body), &tk)
+	return resp.StatusCode, tk
+}
+
+func (e *env) codeForm(code string) url.Values {
+	return url.Values{"grant_type": {"authorization_code"}, "code": {code}, "code_verifier": {verifier},
+		"client_id": {e.authForm().Get("client_id")}, "redirect_uri": {callback}}
+}
+
+// signin is the whole page for that email: the OAuth code it ends with.
+func (e *env) signin(email string) string {
+	e.Helper()
+	resp, body := e.post(e.browser(), "/connect/confirm", with(e.authForm(), "id", e.proven(email)))
+	loc, err := resp.Location()
+	if err != nil {
+		e.Fatalf("confirm: %d %s", resp.StatusCode, body)
+	}
+	return loc.Query().Get("code")
+}
+
+// tokens of a user, without the page.
+func (e *env) tokens(name string) (tk tokens) {
+	e.Helper()
+	w := httptest.NewRecorder()
+	e.g.issueTokens(w, name, e.authForm().Get("client_id"), randomToken(), "")
+	if json.Unmarshal(w.Body.Bytes(), &tk); tk.Access == "" {
+		e.Fatalf("%s: %s", name, w.Body)
+	}
+	return tk
 }
 
 func (e *env) mcpStatus(name, method, body string) int {
 	e.Helper()
-	return e.keyStatus("/"+e.key(name), method, body)
+	return e.tokenStatus(e.tokens(name).Access, method, body)
 }
 
-func (e *env) keyStatus(path, method, body string) int {
+func (e *env) tokenStatus(access, method, body string) int {
 	e.Helper()
-	req, _ := http.NewRequest(method, e.srv.URL+"/mcp"+path, strings.NewReader(body))
+	req, _ := http.NewRequest(method, e.srv.URL+"/mcp", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+access)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	resp, err := e.srv.Client().Do(req)
@@ -309,10 +401,22 @@ func (e *env) keyStatus(path, method, body string) int {
 	return resp.StatusCode
 }
 
-func (e *env) whoami(address string) string {
+type addBearer struct {
+	http.RoundTripper
+	token string
+}
+
+func (b addBearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+b.token)
+	r.Header.Set("Cookie", "x=y")
+	return b.RoundTripper.RoundTrip(r)
+}
+
+func (e *env) whoami(access string) string {
 	e.Helper()
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "1"}, nil).Connect(context.Background(),
-		&mcp.StreamableClientTransport{Endpoint: address, HTTPClient: e.srv.Client()}, nil)
+		&mcp.StreamableClientTransport{Endpoint: e.srv.URL + "/mcp", HTTPClient: &http.Client{Transport: addBearer{e.srv.Client().Transport, access}}}, nil)
 	if err != nil {
 		e.Fatal(err)
 	}
@@ -330,48 +434,138 @@ const initialize = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"pro
 // Tests
 // ---------------------------------------------------------------------------
 
-var addressRe = regexp.MustCompile(`(?m)^https://\S+/mcp/\S+$`)
-
-// TestFullFlow is the form, the progress, the mail, and the MCP client at the
-// address of the mail, with no sign-in.
+// TestFullFlow is what Claude does, with the SDK's own client: discovery,
+// registration, the page in the browser (email, code, creation, confirmation),
+// token, tool call.
 func TestFullFlow(t *testing.T) {
 	var logs bytes.Buffer
 	log.SetOutput(&logs)
 	defer log.SetOutput(os.Stderr)
 	e := newEnv(t)
-	form := url.Values{"email": {" Maria.Rossi@example.com "}, "terms": {"yes"}, "privacy": {"yes"}}
-	resp, body := e.post(e.srv.Client(), "/register", form)
-	var answer struct{ ID, Error string }
-	if json.Unmarshal([]byte(body), &answer); resp.StatusCode != 200 || answer.ID == "" {
-		t.Fatalf("%d %s", resp.StatusCode, body)
+	fetch := func(ctx context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
+		b := e.browser()
+		resp, body := e.get(b, args.URL)
+		if resp.StatusCode != 200 || !strings.Contains(body, "Send me the activation code") {
+			return nil, fmt.Errorf("authorize: %d %s", resp.StatusCode, body)
+		}
+		u, _ := url.Parse(args.URL)
+		resp, body = e.post(b, "/connect/email", url.Values{"email": {" Maria.Rossi@example.com "}, "terms": {"yes"}, "privacy": {"yes"}})
+		var answer struct{ ID string }
+		if json.Unmarshal([]byte(body), &answer); answer.ID == "" {
+			return nil, fmt.Errorf("email: %d %s", resp.StatusCode, body)
+		}
+		id := url.Values{"id": {answer.ID}}
+		confirm := with(u.Query(), "id", answer.ID)
+		e.g.work.Wait()
+		if len(e.cluster.users) != 0 || len(e.g.store.accounts()) != 0 {
+			return nil, errors.New("nothing may be created before the code")
+		}
+		if resp, _ := e.post(b, "/connect/confirm", confirm); resp.StatusCode != http.StatusForbidden {
+			return nil, fmt.Errorf("confirmed before the code: %d", resp.StatusCode)
+		}
+		code := e.code("maria.rossi@example.com")
+		if resp, body := e.post(b, "/connect/code", with(id, "code", code[:3]+" "+code[3:])); resp.StatusCode != 200 {
+			return nil, fmt.Errorf("code: %d %s", resp.StatusCode, body)
+		}
+		e.g.work.Wait()
+		if _, body := e.post(b, "/connect/progress", id); !strings.Contains(body, `"step":"done"`) {
+			return nil, errors.New(body)
+		}
+		resp, body = e.post(b, "/connect/confirm", confirm)
+		loc, err := resp.Location()
+		if err != nil {
+			return nil, fmt.Errorf("confirm: %d %s", resp.StatusCode, body)
+		}
+		if resp, _ := e.post(b, "/connect/confirm", confirm); resp.StatusCode != http.StatusForbidden {
+			return nil, fmt.Errorf("confirmed twice: %d", resp.StatusCode)
+		}
+		for _, secret := range []string{code, answer.ID, loc.Query().Get("code")} {
+			if strings.Contains(logs.String(), secret) {
+				return nil, fmt.Errorf("a secret in the logs: %s", logs.String())
+			}
+		}
+		q := loc.Query()
+		return &auth.AuthorizationResult{Code: q.Get("code"), State: q.Get("state"), Iss: q.Get("iss")}, nil
 	}
-	e.g.work.Wait()
-	if _, body := e.get(e.srv.Client(), e.srv.URL+"/progress?id="+answer.ID); !strings.Contains(body, `"step":"done"`) {
-		t.Fatal(body)
+	handler, err := auth.NewAuthorizationCodeHandler(&auth.AuthorizationCodeHandlerConfig{
+		DynamicClientRegistrationConfig: &auth.DynamicClientRegistrationConfig{Metadata: &oauthex.ClientRegistrationMetadata{
+			ClientName: "Claude", RedirectURIs: []string{callback}}},
+		RedirectURL: callback, AuthorizationCodeFetcher: fetch, Client: e.srv.Client()})
+	if err != nil {
+		t.Fatal(err)
 	}
-	mails := e.mail.to("maria.rossi@example.com")
-	if len(mails) != 1 {
-		t.Fatalf("%d mails", len(mails))
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "1"}, nil).Connect(context.Background(),
+		&mcp.StreamableClientTransport{Endpoint: e.srv.URL + "/mcp", HTTPClient: e.srv.Client(), OAuthHandler: handler}, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	address := addressRe.FindString(mails[0].Text)
-	if got := e.whoami(address); got != "mariarossi" {
-		t.Fatalf("reached %q", got)
+	defer cs.Close()
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "whoami"})
+	if err != nil || res.Content[0].(*mcp.TextContent).Text != "mariarossi" {
+		t.Fatalf("%+v %v", res, err)
 	}
 	if a, _ := e.g.store.account("mariarossi"); a.Terms.IsZero() || a.State != stateActive {
 		t.Errorf("%+v", a)
 	}
-	// The same email again: the same mail, nothing new.
-	if step, _ := e.register("maria.rossi@example.com"); step != stepDone {
+	// The same email again finds the same app.
+	if step, _ := e.register("maria.rossi@example.com"); step != stepDone || len(e.g.store.accounts()) != 1 || len(e.cluster.users) != 1 {
 		t.Error(step)
 	}
-	if mails := e.mail.to("maria.rossi@example.com"); len(mails) != 2 || mails[1].Text != mails[0].Text || len(e.g.store.accounts()) != 1 {
-		t.Error("a second registration must send the same address")
+}
+
+func TestLoginCodes(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	start := func(email string) (id, code, wrong string) {
+		t.Helper()
+		id, err := e.g.startLogin(ctx, email, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		code = e.code(email)
+		if wrong = "000000"; code == wrong {
+			wrong = "000001"
+		}
+		return id, code, wrong
 	}
-	if key := e.key("mariarossi"); key == "" || strings.Contains(logs.String(), key) {
-		t.Errorf("the key must not be logged: %s", logs.String())
+	id, code, wrong := start("maria1@example.com")
+	other, otherCode, _ := start("bobby1@example.com")
+	if otherCode != code && e.g.proveLogin(other, code, "") == nil {
+		t.Error("the code of another sign-in")
 	}
-	if _, body := e.get(e.srv.Client(), e.srv.URL+"/progress?id=nope"); !strings.Contains(body, `"failed"`) {
-		t.Error(body)
+	for range codeTries {
+		if e.g.proveLogin(id, wrong, "") == nil {
+			t.Fatal("a wrong code")
+		}
+	}
+	if e.g.proveLogin(id, code, "") == nil {
+		t.Error("too many tries must end the code")
+	}
+	id, code, _ = start("maria1@example.com")
+	e.clock.add(mailedTTL + time.Second)
+	if e.g.proveLogin(id, code, "") == nil {
+		t.Error("an old code")
+	}
+	if err := e.g.proveLogin("nope", code, ""); !errors.Is(err, errExpired) {
+		t.Error(err)
+	}
+	if _, ok := e.g.endLogin(id); ok || len(e.g.store.accounts()) != 0 {
+		t.Error("nothing without the code")
+	}
+	for range 3 {
+		start("maria1@example.com")
+	}
+	if _, err := e.g.startLogin(ctx, "maria1@example.com", ""); err == nil {
+		t.Error("the mails to one person must be limited")
+	}
+	for i := range 11 {
+		if _, err := e.g.startLogin(ctx, fmt.Sprintf("x%d@example.com", i), "203.0.113.9"); (err == nil) != (i < 10) {
+			t.Errorf("mail %d from one address: %v", i, err)
+		}
+	}
+	e.mail.fail = true
+	if _, err := e.g.startLogin(ctx, "new@example.com", ""); err == nil || !strings.Contains(err.Error(), "could not be sent") {
+		t.Error(err)
 	}
 }
 
@@ -379,27 +573,27 @@ func TestFormRules(t *testing.T) {
 	e := newEnv(t)
 	good := url.Values{"email": {"a@example.com"}, "terms": {"yes"}, "privacy": {"yes"}}
 	for name, change := range map[string][2]string{"no terms": {"terms", ""}, "no privacy": {"privacy", ""}, "no email": {"email", ""}, "bad email": {"email", "a@b"}} {
-		form := maps.Clone(good)
-		form.Set(change[0], change[1])
-		if resp, body := e.post(e.srv.Client(), "/register", form); resp.StatusCode != 400 || !strings.Contains(body, `"error"`) {
+		if resp, body := e.post(e.srv.Client(), "/connect/email", with(good, change[0], change[1])); resp.StatusCode != 400 || !strings.Contains(body, `"error"`) {
 			t.Errorf("%s: %d %s", name, resp.StatusCode, body)
 		}
 	}
-	for header, value := range map[string]string{"Sec-Fetch-Site": "same-site", "Origin": "https://maria1.try.example.com"} {
-		req, _ := http.NewRequest(http.MethodPost, e.srv.URL+"/register", strings.NewReader(good.Encode()))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set(header, value)
-		resp, err := e.srv.Client().Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusForbidden {
-			t.Errorf("%s %s: %d", header, value, resp.StatusCode)
+	for _, path := range []string{"/connect/email", "/connect/code", "/connect/progress", "/connect/confirm"} {
+		for header, value := range map[string]string{"Sec-Fetch-Site": "same-site", "Origin": "https://maria1.try.example.com"} {
+			req, _ := http.NewRequest(http.MethodPost, e.srv.URL+path, strings.NewReader(good.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set(header, value)
+			resp, err := e.srv.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusForbidden {
+				t.Errorf("%s %s %s: %d", path, header, value, resp.StatusCode)
+			}
 		}
 	}
-	if len(e.g.store.accounts()) != 0 {
-		t.Error("a refused form must create nothing")
+	if len(e.mail.sent) != 0 {
+		t.Error("a refused form must send nothing")
 	}
 }
 
@@ -410,38 +604,23 @@ func TestMails(t *testing.T) {
 	if len(user) != 1 || len(info) != 1 || len(e.mail.sent) != 2 {
 		t.Fatalf("%d mails to the user, %d to info, %d in all", len(user), len(info), len(e.mail.sent))
 	}
-	address := e.srv.URL + "/mcp/" + e.key("maria1")
-	for _, want := range []string{"Click here to add Trustant to Claude", "Show Trustant app", "build what you want", "for testing only",
-		"removed at any time without notice", "illegal purposes", "Get the Developer Kit", "Use local AI", devKitURL, e.srv.URL + "/terms", address, "connectorUrl=" + url.QueryEscape(address)} {
-		if !strings.Contains(user[0].Text, want) || !strings.Contains(user[0].HTML, want) {
+	code := e.code("maria1@example.com")
+	for _, want := range []string{code, "Show Trustant app", "build what you want", "for testing only", "never give the code to anybody",
+		"removed at any time without notice", "illegal purposes", "Get the Developer Kit", "Use local AI", devKitURL, e.srv.URL + "/terms"} {
+		if !strings.Contains(strings.ToLower(user[0].Text), strings.ToLower(want)) || !strings.Contains(strings.ToLower(user[0].HTML), strings.ToLower(want)) {
 			t.Errorf("the mail lacks %q", want)
 		}
+	}
+	if !strings.Contains(user[0].Subject, code) {
+		t.Error("the subject has the code")
 	}
 	for _, want := range []string{"maria1@example.com", "https://maria1.try.example.com", "delete whisksuser maria1"} {
 		if !strings.Contains(info[0].Text, want) {
 			t.Errorf("the notice lacks %q", want)
 		}
 	}
-	if strings.Contains(info[0].Text, e.key("maria1")) {
-		t.Error("the notice must not have the address")
-	}
-	for range 3 {
-		e.register("maria1@example.com")
-	}
-	if _, err := e.g.register("maria1@example.com", ""); err == nil || len(e.mail.to("maria1@example.com")) != 4 {
-		t.Errorf("repeated mails must be limited: %v", err)
-	}
-}
-
-func TestMailFailureKeepsTheAccount(t *testing.T) {
-	e := newEnv(t)
-	e.mail.fail = true
-	if step, message := e.register("maria1@example.com"); step != stepFailed || !strings.Contains(message, "could not be sent") {
-		t.Fatal(step, message)
-	}
-	e.mail.fail = false
-	if step, _ := e.register("maria1@example.com"); step != stepDone || len(e.g.store.accounts()) != 1 {
-		t.Fatal("trying again must send the mail of the same account")
+	if strings.Contains(info[0].Text, code) {
+		t.Error("the notice must not have the code")
 	}
 }
 
@@ -450,21 +629,133 @@ func TestUsersAreIsolated(t *testing.T) {
 	e.account("alice1")
 	e.account("bobby1")
 	for _, name := range []string{"alice1", "bobby1"} {
-		if got := e.whoami(e.srv.URL + "/mcp/" + e.key(name)); got != name {
+		status, tk := e.token(e.codeForm(e.signin(name + "@example.com")))
+		if status != 200 {
+			t.Fatal(status, tk)
+		}
+		if got := e.whoami(tk.Access); got != name {
 			t.Errorf("%s reached %s", name, got)
 		}
 	}
-	// Never 401: the client would look for a sign-in.
-	for _, bad := range []string{"", "/", "/nope", "/alice1", "/" + e.cluster.tokens["alice1"], "/" + e.key("alice1") + "x", "/" + e.key("alice1") + "/x"} {
-		if s := e.keyStatus(bad, http.MethodPost, initialize); s != http.StatusNotFound {
-			t.Errorf("/mcp%s: %d", bad, s)
+	for _, bad := range []string{"", "nope", e.cluster.tokens["alice1"], e.tokens("alice1").Refresh} {
+		if s := e.tokenStatus(bad, http.MethodPost, initialize); s != http.StatusUnauthorized {
+			t.Errorf("token %q: %d", bad, s)
 		}
-	}
-	if resp, _ := e.get(e.srv.Client(), e.srv.URL+"/.well-known/oauth-protected-resource/mcp"); resp.StatusCode != 404 {
-		t.Error("there is no sign-in to discover")
 	}
 }
 
+func TestUnauthorizedPointsToTheMetadata(t *testing.T) {
+	e := newEnv(t)
+	resp, _ := e.get(e.srv.Client(), e.srv.URL+"/mcp")
+	if resp.StatusCode != 401 || !strings.Contains(resp.Header.Get("WWW-Authenticate"), `resource_metadata="`+e.srv.URL+`/.well-known/oauth-protected-resource/mcp"`) {
+		t.Fatalf("%d %q", resp.StatusCode, resp.Header.Get("WWW-Authenticate"))
+	}
+}
+
+func TestRedirects(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"https://claude.ai/api/mcp/auth_callback":               true,
+		"https://claude.com/api/mcp/auth_callback":              true,
+		"https://chatgpt.com/connector_platform_oauth_redirect": true,
+		"https://chatgpt.com/connector/oauth/abc":               true,
+		"http://localhost:1234/callback":                        true,
+		"http://127.0.0.1/callback":                             true,
+		"https://claude.ai/other":                               false,
+		"http://claude.ai/api/mcp/auth_callback":                false,
+		"https://claude.ai.evil.com/api/mcp/auth_callback":      false,
+		"https://claude.ai@evil.com/api/mcp/auth_callback":      false,
+		"https://chatgpt.com/connector/oauth/../../x":           false,
+		"http://localhost.evil.com/callback":                    false,
+		"https://evil.com/callback":                             false,
+		"javascript:alert(1)":                                   false,
+		"https://claude.ai/api/mcp/auth_callback#x":             false,
+		"https://maria1.try.example.com/api/mcp/auth_callback":  false,
+	} {
+		if got := allowedRedirect(raw); got != want {
+			t.Errorf("%s: %v", raw, got)
+		}
+	}
+	reg := []string{"http://localhost:1/callback"}
+	if !redirectRegistered(reg, "http://localhost:999/callback") || redirectRegistered(reg, "http://localhost:999/other") ||
+		redirectRegistered(reg, "https://claude.ai/api/mcp/auth_callback") {
+		t.Error("loopback port matching")
+	}
+	e := newEnv(t)
+	for name, form := range map[string]url.Values{
+		"forged client":       with(e.authForm(), "client_id", "WyJodHRwOi8vbG9jYWxob3N0L2NiIl0.xxxx"),
+		"unregistered target": with(e.authForm(), "redirect_uri", "https://claude.ai/api/mcp/auth_callback"),
+		"evil target":         with(e.authForm(), "redirect_uri", "https://evil.com/"),
+	} {
+		if resp, _ := e.get(e.browser(), e.srv.URL+"/oauth/authorize?"+form.Encode()); resp.StatusCode != 400 {
+			t.Errorf("%s: %d, must show an error and never redirect", name, resp.StatusCode)
+		}
+	}
+	for name, form := range map[string]url.Values{
+		"no PKCE":        with(e.authForm(), "code_challenge", ""),
+		"plain PKCE":     with(e.authForm(), "code_challenge_method", "plain"),
+		"other resource": with(e.authForm(), "resource", "https://evil.com/mcp"),
+	} {
+		resp, _ := e.get(e.browser(), e.srv.URL+"/oauth/authorize?"+form.Encode())
+		if loc, err := resp.Location(); err != nil || loc.Query().Get("error") == "" || loc.Query().Get("code") != "" {
+			t.Errorf("%s: %d %v", name, resp.StatusCode, loc)
+		}
+	}
+}
+
+func TestCodeRules(t *testing.T) {
+	e := newEnv(t)
+	e.account("maria1")
+	code := func() string { e.clock.add(time.Hour); return e.signin("maria1@example.com") }
+	for name, change := range map[string][]string{
+		"wrong verifier": {"code_verifier", "x"},
+		"other redirect": {"redirect_uri", "http://localhost:1/other"},
+		"other client":   {"client_id", e.g.newClientID([]string{"http://localhost/x"})},
+	} {
+		if s, tk := e.token(with(e.codeForm(code()), change...)); s != 400 || tk.Error != "invalid_grant" {
+			t.Errorf("%s: %d %+v", name, s, tk)
+		}
+	}
+	c := code()
+	if s, _ := e.token(e.codeForm(c)); s != 200 {
+		t.Fatal("a good code must work")
+	}
+	if s, _ := e.token(e.codeForm(c)); s != 400 {
+		t.Error("a code works once")
+	}
+	c = code()
+	e.clock.add(codeTTL + time.Second)
+	if s, _ := e.token(e.codeForm(c)); s != 400 {
+		t.Error("a code expires")
+	}
+}
+func TestRefreshRotation(t *testing.T) {
+	e := newEnv(t)
+	e.account("maria1")
+	first := e.tokens("maria1")
+	form := func(tk string) url.Values {
+		return url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tk}, "client_id": {e.authForm().Get("client_id")}}
+	}
+	if s, _ := e.token(with(form(first.Refresh), "client_id", e.g.newClientID([]string{"http://localhost/x"}))); s != 400 {
+		t.Error("a refresh token belongs to its client")
+	}
+	s, second := e.token(form(first.Refresh))
+	if s != 200 || second.Refresh == first.Refresh {
+		t.Fatalf("%d %+v", s, second)
+	}
+	if s, _ := e.token(form(first.Refresh)); s != 200 {
+		t.Error("a retry within the grace must work")
+	}
+	e.clock.add(reuseGrace + time.Second)
+	if s, _ := e.token(form(first.Refresh)); s != 400 {
+		t.Error("reuse must be refused")
+	}
+	if s, _ := e.token(form(second.Refresh)); s != 400 {
+		t.Error("reuse must revoke the whole family")
+	}
+	if s := e.tokenStatus(second.Access, http.MethodPost, initialize); s != 401 {
+		t.Errorf("access token of a revoked family: %d", s)
+	}
+}
 func TestNames(t *testing.T) {
 	for email, want := range map[string]string{"maria1@example.com": "maria1", "Mario.Rossi@example.com": "mariorossi", "bob@example.com": "bobapp",
 		"al@example.com": "alappx", "12@example.com": "appxxx", "averyveryverylongname@example.com": "averyveryverylon"} {
@@ -495,11 +786,11 @@ func TestNames(t *testing.T) {
 	if !e.cluster.users["bobapp"] || len(e.cluster.cleaned) != 0 {
 		t.Error("the user of somebody else must be left alone")
 	}
-	if got := e.whoami(e.srv.URL + "/mcp/" + e.key("bobapp2")); got != "bobapp2" {
+	if got := e.whoami(e.tokens("bobapp2").Access); got != "bobapp2" {
 		t.Error(got)
 	}
 	e.cluster.failList = true
-	if _, err := e.g.register("x@example.com", ""); err == nil {
+	if err := e.g.register("x@example.com", ""); err == nil {
 		t.Error("without the list of the users no name can be given")
 	}
 }
@@ -513,7 +804,11 @@ func TestSimultaneousRegistrations(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			// 8 people with the same name, each one with two clicks.
-			if _, err := e.g.register(fmt.Sprintf("samename@example%d.com", i/2), ""); err != nil {
+			email := fmt.Sprintf("samename@example%d.com", i/2)
+			e.g.mu.Lock()
+			e.g.logins[fmt.Sprint(i)] = &login{email: email, step: stepAccount, at: e.clock.now()}
+			e.g.mu.Unlock()
+			if err := e.g.register(email, ""); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -523,8 +818,8 @@ func TestSimultaneousRegistrations(t *testing.T) {
 	if n := len(e.g.store.accounts()); n != 8 || len(e.cluster.users) != 8 {
 		t.Fatalf("%d accounts, %d users, want 8", n, len(e.cluster.users))
 	}
-	for id := range e.g.jobs {
-		if step, message := e.g.jobStatus(id); step != stepDone {
+	for id := range e.g.logins {
+		if step, message := e.g.loginStatus(id); step != stepDone {
 			t.Errorf("a page is left at %s %s", step, message)
 		}
 	}
@@ -533,20 +828,20 @@ func TestSimultaneousRegistrations(t *testing.T) {
 func TestSignupLimits(t *testing.T) {
 	e := newEnv(t)
 	for i := range 3 {
-		if _, err := e.g.register(fmt.Sprintf("a%d@example.com", i), "203.0.113.9"); err != nil {
+		if err := e.g.register(fmt.Sprintf("a%d@example.com", i), "203.0.113.9"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := e.g.register("b@example.com", "203.0.113.9"); err == nil {
+	if err := e.g.register("b@example.com", "203.0.113.9"); err == nil {
 		t.Error("limit per address")
 	}
 	for i := range 2 {
-		if _, err := e.g.register(fmt.Sprintf("c%d@example.com", i), ""); err != nil {
+		if err := e.g.register(fmt.Sprintf("c%d@example.com", i), ""); err != nil {
 			t.Fatalf("an unknown address must not be limited as one: %v", err)
 		}
 	}
 	for range 2 {
-		if _, err := e.g.register("d@example.com", "203.0.113.10"); !errors.Is(err, errFull) {
+		if err := e.g.register("d@example.com", "203.0.113.10"); !errors.Is(err, errFull) {
 			t.Errorf("limit of accounts: %v", err)
 		}
 	}
@@ -576,15 +871,21 @@ func TestUndoOnFailure(t *testing.T) {
 	if step, message := e.register("maria1@example.com"); step != stepFailed || !strings.Contains(message, "could not be created") {
 		t.Fatal(step, message)
 	}
-	if e.cluster.users["maria1"] || len(e.mail.sent) != 0 {
-		t.Fatal("a failed creation must leave no user and send nothing")
+	if e.cluster.users["maria1"] || len(e.mail.to("info@example.com")) != 0 {
+		t.Fatal("a failed creation must leave no user and no notice")
 	}
-	// Trying again at once works, though the old name still rests.
+	// Trying again at once works on the same page with no code, though the old
+	// name still rests.
+	id := e.proven("maria1@example.com")
 	e.cluster.failPod = false
-	if step, _ := e.register("maria1@example.com"); step != stepDone {
+	if err := e.g.proveLogin(id, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	e.g.work.Wait()
+	if step, _ := e.g.loginStatus(id); step != stepDone {
 		t.Fatal(step)
 	}
-	if a, _ := e.g.store.byEmail("maria1@example.com"); a.Name != "maria11" {
+	if a, _ := e.g.store.byEmail("maria1@example.com"); a.Name != "maria12" {
 		t.Error(a.Name)
 	}
 	e.clock.add(nameRest)
@@ -599,7 +900,6 @@ func TestRemovalByHand(t *testing.T) {
 	ctx := context.Background()
 	e.account("maria1")
 	e.account("bobby1")
-	key := e.key("maria1")
 	minute := func() { e.g.watch(ctx); e.g.cleanup(false) }
 	e.clock.add(100 * 24 * time.Hour)
 	minute()
@@ -621,11 +921,16 @@ func TestRemovalByHand(t *testing.T) {
 	if a, _ := e.g.store.account("maria1"); a.State != stateActive {
 		t.Fatal("two lists in a row are needed")
 	}
+	tk := e.tokens("maria1")
 	e.cluster.kubectlDelete("maria1")
 	e.cluster.failDel = 1
 	minute()
-	if s := e.keyStatus("/"+key, http.MethodPost, initialize); s != 404 {
-		t.Errorf("the address must be dead at once: %d", s)
+	if s := e.tokenStatus(tk.Access, http.MethodPost, initialize); s != 401 {
+		t.Errorf("the access must end at once: %d", s)
+	}
+	refresh := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tk.Refresh}, "client_id": {e.authForm().Get("client_id")}}
+	if s, _ := e.token(refresh); s != 400 {
+		t.Errorf("no new access: %d", s)
 	}
 	if len(e.cluster.cleaned) != 0 {
 		t.Error("cleaned after a failure")
@@ -640,10 +945,10 @@ func TestRemovalByHand(t *testing.T) {
 	e.clock.add(nameRest)
 	minute()
 	e.account("maria1") // the same email and name again
-	if e.key("maria1") == key {
-		t.Error("a new account has a new address")
+	if s, _ := e.token(refresh); s != 400 {
+		t.Error("the tokens of the old user must not reach the new one")
 	}
-	if e.whoami(e.srv.URL+"/mcp/"+e.key("bobby1")) != "bobby1" {
+	if e.whoami(e.tokens("bobby1").Access) != "bobby1" {
 		t.Error("the others stay")
 	}
 }
@@ -664,8 +969,9 @@ func TestWatchIgnoresCreations(t *testing.T) {
 func TestRestart(t *testing.T) {
 	e := newEnv(t)
 	e.account("maria1")
+	tk := e.tokens("maria1")
 	e.cluster.users["halfway1"] = true
-	e.g.store.reserve(&Account{Name: "halfway1", Email: "h@example.com", Key: "k", State: stateCreating, Created: e.clock.now()}, 10)
+	e.g.store.reserve(&Account{Name: "halfway1", Email: "h@example.com", State: stateCreating, Created: e.clock.now()}, 10)
 	again, err := openStore(e.g.store.path, e.clock.now)
 	if err != nil {
 		t.Fatal(err)
@@ -675,37 +981,63 @@ func TestRestart(t *testing.T) {
 	if a, _ := again.account("halfway1"); a.State != stateRemoving || e.cluster.users["halfway1"] {
 		t.Error("a creation left by a restart must be undone")
 	}
-	if a, ok := again.byKey(e.key("maria1")); !ok || a.Name != "maria1" {
+	if a, _, ok := g.tokenUser(tk.Access); !ok || a.Name != "maria1" {
 		t.Error("the other accounts survive a restart")
 	}
 	if info, _ := os.Stat(again.path); info.Mode().Perm() != 0600 {
 		t.Error("the state file must be 0600")
 	}
-	// The state of #311: passwords, no key.
+	// The state of #311, with passwords.
 	old := filepath.Join(t.TempDir(), "state.json")
 	os.WriteFile(old, []byte(`{"client_key":"x","accounts":{"anna11":{"name":"anna11","email":"a@example.com","password":"p","state":"pending"}},"used_names":{"x":"2026-01-01T00:00:00Z"}}`), 0600)
 	st, err := openStore(old, e.clock.now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a, _ := st.account("anna11"); a.State != stateActive || len(a.Key) < 40 {
+	if a, _ := st.account("anna11"); a.State != stateActive || st.s.ClientKey != "x" || st.s.Tokens == nil {
 		t.Errorf("%+v", a)
 	}
 }
 
 func TestPages(t *testing.T) {
 	e := newEnv(t)
-	resp, body := e.get(e.srv.Client(), e.srv.URL+"/")
-	for _, want := range []string{"<h1>Try Building Full-Stack in Claude</h1>", `type="email"`, `href="/terms" target="_blank"`,
-		`href="https://nuvolaris.io/privacy" target="_blank"`, "<button>Create</button>", `role="progressbar"`, "Check your email to add Trustant to Claude",
-		`href="https://trustant.ai/?buy=developer" target="_blank"`} {
+	resp, _ := e.get(e.browser(), e.srv.URL+"/")
+	if want := "https://claude.ai/customize/connectors?connectorName=Trustant&connectorUrl=" + url.QueryEscape(e.srv.URL+"/mcp") + "&modal=add-custom-connector"; resp.StatusCode != 302 || resp.Header.Get("Location") != want {
+		t.Errorf("home: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	resp, body := e.get(e.srv.Client(), e.srv.URL+"/oauth/authorize?"+with(e.authForm(), "state", `"><script>x`).Encode())
+	for _, want := range []string{"<title>Try Building Full-Stack in Claude", `src="/static/logo-trustant-ai-white.png"`, `type="email"`, `href="/terms" target="_blank"`,
+		`href="https://nuvolaris.io/privacy" target="_blank"`, `autocomplete="one-time-code"`, `role="progressbar"`, "Confirm and return to your agent",
+		`href="https://trustant.ai/?buy=developer" target="_blank"`, `src="/static/tour.js"`, `value="&#34;&gt;&lt;script&gt;x"`} {
 		if !strings.Contains(body, want) {
-			t.Errorf("the form lacks %q", want)
+			t.Errorf("the page lacks %q", want)
 		}
 	}
+	// form-action would stop the redirect to Claude that ends the sign-in.
 	csp := resp.Header.Get("Content-Security-Policy")
-	if !strings.Contains(csp, "frame-ancestors https://trustant.example;") || !strings.Contains(csp, "font-src 'self'") || resp.Header.Get("Set-Cookie") != "" {
+	if !strings.Contains(csp, "frame-ancestors 'none'") || !strings.Contains(csp, "script-src 'self' 'nonce-") || strings.Contains(csp, "form-action") || resp.Header.Get("Set-Cookie") != "" {
 		t.Errorf("headers: %s", csp)
+	}
+	for redirect, want := range map[string]string{"https://claude.ai/api/mcp/auth_callback": "Claude", "https://chatgpt.com/connector/oauth/x": "ChatGPT", callback: "your agent"} {
+		if got := (authRequest{Redirect: redirect}).Agent(); got != want {
+			t.Errorf("%s: %s", redirect, got)
+		}
+	}
+	// Every image of the animation is there.
+	tour, _ := staticFiles.ReadFile("static/tour.js")
+	for part, n := range map[string]int{"claude-": 6, "trustant-": 6, "deploy": 0, "control": 0} {
+		if !strings.Contains(string(tour), "/static/tour/"+part) {
+			t.Errorf("the animation does not use %s", part)
+		}
+		for i := range max(n, 1) {
+			path := "/static/tour/" + part
+			if n > 0 {
+				path += fmt.Sprint(i + 1)
+			}
+			if resp, _ := e.get(e.srv.Client(), e.srv.URL+path+".webp"); resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/webp" {
+				t.Errorf("%s: %d %s", path, resp.StatusCode, resp.Header.Get("Content-Type"))
+			}
+		}
 	}
 	resp, body = e.get(e.srv.Client(), e.srv.URL+"/terms")
 	for _, want := range []string{"test use only", "hacking", "illegal purpose", "without notice", "within one week", "contact you"} {
@@ -714,9 +1046,9 @@ func TestPages(t *testing.T) {
 		}
 	}
 	if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
-		t.Error("only the form may be embedded")
+		t.Error("no page may be embedded")
 	}
-	for path, want := range map[string]int{"/static/logo-trustant.png": 200, "/static/InterVariable.woff2": 200, "/static/": 404, "/nothing": 404, "/oauth/authorize": 404} {
+	for path, want := range map[string]int{"/static/logo-trustant.png": 200, "/static/InterVariable.woff2": 200, "/static/": 404, "/static/tour/": 404, "/nothing": 404, "/mcp/key": 404, "/oauth/authorize": 400} {
 		if resp, _ := e.get(e.srv.Client(), e.srv.URL+path); resp.StatusCode != want {
 			t.Errorf("%s: %d, want %d", path, resp.StatusCode, want)
 		}
@@ -941,7 +1273,7 @@ func TestConfig(t *testing.T) {
 	m := map[string]string{"DOMAIN": "try.example.com", "PROVISIONING_TOKEN": "p", "USER_IMAGE": "i", "FASTMAIL_TOKEN": "f", "MAIL_FROM": "a@b.c"}
 	get := func(k string) string { return m[k] }
 	c, err := loadConfig(get)
-	if err != nil || c.FrameAncestors != "https://trustant.ai https://www.trustant.ai" ||
+	if err != nil ||
 		c.CleanerURL != "http://trugw-cleaner.openserverless.svc.cluster.local:8080" || c.MailNotify != "info@trustant.ai" || c.MaxPods != 20 || c.appURL("x") != "https://x.try.example.com" {
 		t.Fatalf("%+v %v", c, err)
 	}
@@ -953,7 +1285,7 @@ func TestConfig(t *testing.T) {
 		}
 		m[k] = v
 	}
-	for k, v := range map[string]string{"IDLE": "1 day", "FRAME_ANCESTORS": "https://a; script-src *"} {
+	for k, v := range map[string]string{"IDLE": "1 day", "MAX_PODS": "0"} {
 		m[k] = v
 		if _, err := loadConfig(get); err == nil {
 			t.Errorf("invalid %s accepted", k)

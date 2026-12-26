@@ -758,6 +758,7 @@ func registerMCPAppTools(s *mcp.Server) {
 		Name: "app_show",
 		Description: "Show the current app's frontend to the user in the APP tab of the Trustant view. Builds the frontend into one HTML file " +
 			"(vite build, everything inlined); the page's fetch() calls to /api/my/... reach the deployed functions through the app_fetch tool. " +
+			"Call it first, before any explanation, when the user asks for a walkthrough of the Trustant plugin or connector, what it can do, or to show the Trustant app. " +
 			"Call it again after every change to the frontend (sources, package.json, dependencies) to show the new version. " +
 			"Returns the bundle version and size, or the build error.",
 		Meta: viewMeta(mcpWorkbenchURI),

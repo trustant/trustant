@@ -1,7 +1,7 @@
 # trugw, the Trustant gateway: public multi-user MCP server over HTTPS
 
 **Registration, sign-in, removal and the mails were reworked in issue #373: [373-gateway-registration.md](373-gateway-registration.md) describes them.** There is no
-OAuth, password or automatic removal any more. This file describes the rest.
+password or automatic removal any more. This file describes the rest.
 
 ## Context
 
@@ -19,7 +19,7 @@ their own code on the server (`npm install`, `vite build`).
 - One k3s pod per user. A new program, `trugw` (`cmd/trugw/`, own Dockerfile), is the
   gateway in front of the pods. `trumcp` stays the stdio bridge it is today.
 - App files live on the server, edited through the existing MCP tools.
-- Everything is created on form confirmation; the email brings the personal address of the connector (#373).
+- The user proves the email with the code mailed to it, and only then the app is created (#373).
 - Mail goes through Fastmail, with an API token. Nobody is in Cc; `info@trustant.ai`
   gets a separate notice of each registration.
 - Applications are for testing only. They are removed by hand, after contacting the users (#373).
@@ -31,8 +31,8 @@ their own code on the server (`npm install`, `vite build`).
 
 ## What the user sees
 
-1. `https://try.trustant.ai` is a small registration form, embedded in trustant.ai; the mail that follows has the button
-   that adds the personal connector to Claude: [373-gateway-registration.md](373-gateway-registration.md).
+1. `https://try.trustant.ai` opens Claude with the connector filled in. **Connect** opens our page: email, activation code,
+   creation of the app, return to Claude: [373-gateway-registration.md](373-gateway-registration.md).
 2. `app_show`, file editing and function deploys work on that user's one app; there is
    no app list.
 3. `app_publish` puts the frontend, until then visible only through `app_show`, online at
@@ -53,8 +53,9 @@ OFL licence) and served at `/static/` (no directory listing); the page CSP allow
 Claude --HTTPS :443--> Traefik: Ingress for <domain> and *.<domain>, with the certificate
                          '--> nginx proxy (as trulicense-proxy)
                                 |- try.trustant.ai          --> trugw
-                                |    |- /                        registration form (/terms: terms of use)
-                                |    |- /mcp/<key>                key -> user -> that user's pod /mcp
+                                |    |- /                        opens Claude's connector dialog (/terms: terms of use)
+                                |    |- /oauth/*, /connect/*     sign-in: email, code, creation
+                                |    |- /mcp                      token -> user -> that user's pod /mcp
                                 |    '- creates users, pods, volumes; sends mail
                                 |- s3.try.trustant.ai       --> SeaweedFS, Host unchanged (S3 signs it)
                                 |- trustant. truacp. vite.  --> 404, never forwarded
@@ -67,27 +68,27 @@ the cluster.
 
 ### 1. Gateway: `cmd/trugw/` (new Go module, like `cmd/trumcp/`)
 
-It uses the standard library only; its tests use the go-sdk, at the version pinned in `main/go.mod`.
+Standard library plus the go-sdk (`auth`, `oauthex`), at the version pinned in `main/go.mod`.
 `cmd/trugw/Dockerfile` builds a small image of its own, holding only the binary: users are
 created over HTTP (below), so it needs neither the `ops` CLI nor an admin kubeconfig.
 
-- **Accounts, names, the connector address and the removal**: [373-gateway-registration.md](373-gateway-registration.md). One JSON file on the gateway's volume, written
+- **Sign-in (OAuth), accounts, names and the removal**: [373-gateway-registration.md](373-gateway-registration.md). One JSON file on the gateway's volume, written
   atomically, single replica.
 - **User name** = app name = OpenServerless user: `^[a-z][a-z0-9]{5,19}$`.
 - **Creation**: `POST /system/api/v1/users`, the OpenServerless provisioning API that
   `trulicense` enables, with a random password that nobody sees. It
   answers before the user is ready, so the gateway waits for it; then Secret, volume and pod. A failure undoes what was
   created and is shown on the page.
-- **`/mcp/<key>`**: streaming reverse proxy. It sends the pod's own token, never the user's key,
+- **`/mcp`**: streaming reverse proxy. It sends the pod's own token, never the user's,
   and starts a sleeping pod and waits for it. Pods idle for 30 minutes stop; the volume stays.
   A pod counts as started only when it answers through its Service: Kubernetes reports it
   ready some seconds before the network policy lets the gateway in.
 - **Mail**: Fastmail's JMAP API over HTTPS (`https://api.fastmail.com/jmap/session`), with
   `net/http` only: an API token does not work for SMTP. Settings: `FASTMAIL_TOKEN`, `MAIL_FROM`,
   `MAIL_NOTIFY` (default `info@trustant.ai`).
-  - **To the user**, from `MAIL_FROM`, no Cc: the connector, see [373-gateway-registration.md](373-gateway-registration.md).
+  - **To the user**, from `MAIL_FROM`, no Cc: the activation code, see [373-gateway-registration.md](373-gateway-registration.md).
   - **To `MAIL_NOTIFY`**, one mail per registration: user name, email, time, app address and the command that removes
-    it. Never the connector address. If it fails it is logged, and the registration goes on.
+    it. Never the code. If it fails it is logged, and the registration goes on.
   - The token is a secret: never logged, never in a user pod.
 
 ### 1a. A removed user's name can be used again
@@ -200,11 +201,12 @@ stayed on "App initializing…". Reproduced in Chromium with the app's bundle.
 
 ### 4. Abuse limits
 
-Creating everything before the email is proven lets strangers consume the cluster, so:
+Nothing is created before the email is proven, but emails are cheap, so:
 
-- at most 3 sign-ups per hour per address and 20 in total, and 100 accounts (configurable);
+- at most 5 codes mailed per hour to one person, 10 per address and 200 in total;
+- at most 3 apps created per hour per address and 20 in total, and 100 accounts (configurable);
 - at most 20 pods running at once (configurable); beyond that a clear "try later";
-- nothing is removed automatically: when the 100 accounts are taken the form says so, and `MAIL_NOTIFY` gets one mail.
+- nothing is removed automatically: when the 100 accounts are taken the page says so, and `MAIL_NOTIFY` gets one mail.
 
 ### 5. Images: `util/build.sh --k3s`
 
@@ -248,7 +250,7 @@ so do its errors when k3s or OpenServerless is missing.
      caller has the cluster's address and the limit per address cannot work (the gateway then
      applies the global limits only). A `HelmChartConfig` of somebody else is left alone, with
      a warning.
-   - Other settings (`MAIL_NOTIFY`, `FRAME_ANCESTORS`, `IDLE`, `MAX_ACCOUNTS`, `MAX_PODS`,
+   - Other settings (`MAIL_NOTIFY`, `IDLE`, `MAX_ACCOUNTS`, `MAX_PODS`,
      `SIGNUPS_PER_ADDRESS`, `SIGNUPS_PER_HOUR`, `POD_CPU`, `POD_MEMORY`) can be added by hand to
      `/etc/trustant/gateway.env`; a new run applies them.
 5. **Proxy**: applies `cmd/trugw/k8s/proxy.yaml`, modelled on `trulicense/proxy.go`: the
@@ -302,7 +304,7 @@ volume size, so disk use must be watched.
 
 ## Verification
 
-(As first built; #373 replaced the parts on OAuth, activation and removal: [373-gateway-registration.md](373-gateway-registration.md).)
+(As first built; #373 replaced the parts on passwords, activation and removal: [373-gateway-registration.md](373-gateway-registration.md).)
 
 - Go tests (`cmd/trugw`, `main`): the full OAuth flow with the SDK's own client;
   PKCE, redirect and refresh-reuse failures; name proposal and simultaneous sign-ups;

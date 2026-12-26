@@ -20,9 +20,12 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"log"
+	"math/big"
 	"net"
 	"net/http"
 	"regexp"
@@ -39,7 +42,6 @@ const (
 	nameRest = 10 * time.Minute
 	// Names OpenServerless may refuse in a row before we give up.
 	nameTries = 20
-	jobTTL    = time.Hour
 )
 
 var (
@@ -166,70 +168,172 @@ func clientAddr(r *http.Request) string {
 }
 
 // ---------------------------------------------------------------------------
-// Registration
+// Sign-in: an email, the code mailed to it, then the app
 // ---------------------------------------------------------------------------
 
-// Steps of a registration, as the progress bar shows them.
+// Steps of a sign-in, as its page shows them.
 const (
+	stepCode    = "code" // waiting for the code
 	stepAccount = "account"
 	stepApp     = "app"
-	stepMail    = "mail"
 	stepDone    = "done"
 	stepFailed  = "failed"
 )
 
-// job is a registration in progress, known to its page by a random id.
-type job struct {
+const (
+	loginTTL  = time.Hour
+	mailedTTL = 15 * time.Minute // life of a mailed code
+	codeTries = 5
+)
+
+// login is a sign-in in progress, known to its page by a random id. In memory:
+// after a restart the page says to start again.
+type login struct {
 	email   string
+	code    string // hash; empty once proven
+	tries   int
 	step    string
 	message string // why it failed
 	at      time.Time
 }
 
-func (g *Gateway) newJob(email, step string) string {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	for id, j := range g.jobs {
-		if g.now().Sub(j.at) > jobTTL {
-			delete(g.jobs, id)
-		}
-	}
-	id := randomToken()
-	g.jobs[id] = &job{email: email, step: step, at: g.now()}
-	return id
-}
+var (
+	errExpired     = errors.New("this page has expired: enter your email again")
+	errUnavailable = errors.New("the server is not available now: try again in a few minutes")
+)
 
-// progress moves every page that waits for this email.
-func (g *Gateway) progress(email, step, message string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	for _, j := range g.jobs {
-		if j.email == email && j.step != stepDone && j.step != stepFailed {
-			j.step, j.message = step, message
-		}
-	}
-}
+const createFailed = "Your app could not be created. Try again in a few minutes."
 
-func (g *Gateway) jobStatus(id string) (step, message string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if j := g.jobs[id]; j != nil {
-		return j.step, j.message
-	}
-	return stepFailed, "This page has expired: create the account again."
-}
-
-var errUnavailable = errors.New("the server is not available now: try again in a few minutes")
-
-// register starts the creation of an account, or mails its address again to who
-// has one already, and returns the id of the job the page follows.
-func (g *Gateway) register(email, addr string) (string, error) {
+// startLogin mails a code to the email. The answer is the same whether there
+// is an account or not.
+func (g *Gateway) startLogin(ctx context.Context, email, addr string) (string, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	if !validEmail(email) {
 		return "", errors.New("this email address is not valid")
 	}
+	now := g.now()
+	if addr != "" && !g.mails.take("addr "+addr, 10, now) {
+		return "", errors.New("too many codes sent to your network: try again in an hour")
+	}
+	if !g.mails.take("to "+email, 5, now) {
+		return "", errors.New("we already sent you several codes: look in the spam folder, or try again in an hour")
+	}
+	if !g.mails.take("all", 200, now) {
+		return "", errors.New("too many people are connecting now: try again in an hour")
+	}
+	code := randomCode()
+	if err := g.mail.Send(ctx, codeMail(g.cfg, email, code)); err != nil {
+		log.Printf("a code was not sent: %v", err)
+		return "", errors.New("the email could not be sent: try again in a few minutes")
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for id, l := range g.logins {
+		if now.Sub(l.at) > loginTTL {
+			delete(g.logins, id)
+		}
+	}
+	id := randomToken()
+	g.logins[id] = &login{email: email, code: hashToken(id + code), step: stepCode, at: now}
+	return id, nil
+}
+
+// randomCode is 6 digits, each one as likely.
+func randomCode() string {
+	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
+	if err != nil {
+		panic(err) // crypto/rand never fails
+	}
+	return fmt.Sprintf("%06d", n)
+}
+
+// proveLogin checks the code and starts the creation of the app, unless there
+// is one. Called again on a proven login it tries a failed creation again.
+func (g *Gateway) proveLogin(id, code, addr string) error {
+	code = strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, code)
+	g.mu.Lock()
+	l := g.logins[id]
+	if l == nil || g.now().Sub(l.at) > loginTTL {
+		g.mu.Unlock()
+		return errExpired
+	}
+	if l.code != "" {
+		if g.now().Sub(l.at) > mailedTTL || l.tries >= codeTries {
+			g.mu.Unlock()
+			return errors.New("this code is not valid any more: ask for a new one")
+		}
+		if l.tries++; subtle.ConstantTimeCompare([]byte(hashToken(id+code)), []byte(l.code)) != 1 {
+			g.mu.Unlock()
+			return errors.New("the code is wrong: check the last email we sent you")
+		}
+		l.code = ""
+	} else if l.step != stepFailed && l.step != stepCode {
+		g.mu.Unlock()
+		return nil // already going on
+	}
+	email := l.email
+	l.step, l.message = stepAccount, ""
+	g.mu.Unlock()
+	if err := g.register(email, addr); err != nil {
+		g.setStep(id, stepCode) // proven: the next try needs no code
+		return err
+	}
+	return nil
+}
+
+func (g *Gateway) setStep(id, step string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if l := g.logins[id]; l != nil {
+		l.step = step
+	}
+}
+
+// progress moves every proven login of this email that waits for its app.
+func (g *Gateway) progress(email, step, message string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, l := range g.logins {
+		if l.email == email && (l.step == stepAccount || l.step == stepApp) {
+			l.step, l.message = step, message
+		}
+	}
+}
+
+func (g *Gateway) loginStatus(id string) (step, message string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if l := g.logins[id]; l != nil {
+		return l.step, l.message
+	}
+	return stepFailed, sentence(errExpired)
+}
+
+// endLogin gives the account of a finished login, once.
+func (g *Gateway) endLogin(id string) (Account, bool) {
+	g.mu.Lock()
+	l := g.logins[id]
+	if l == nil || l.code != "" || l.step != stepDone || g.now().Sub(l.at) > loginTTL {
+		g.mu.Unlock()
+		return Account{}, false
+	}
+	delete(g.logins, id)
+	g.mu.Unlock()
+	a, ok := g.store.byEmail(l.email)
+	return a, ok && a.State == stateActive
+}
+
+// register makes sure that the owner of the email has an app; the login pages
+// follow it with progress.
+func (g *Gateway) register(email, addr string) error {
 	if a, ok := g.store.byEmail(email); ok {
-		return g.again(a)
+		g.follow(a)
+		return nil
 	}
 	// Taken names are the users in the cluster. Any user with our name found
 	// later is ours, so a failed creation may delete it.
@@ -238,7 +342,7 @@ func (g *Gateway) register(email, addr string) (string, error) {
 	users, err := g.cluster.Users(ctx)
 	if err != nil {
 		log.Printf("listing the users: %v", err)
-		return "", errUnavailable
+		return errUnavailable
 	}
 	taken := map[string]bool{}
 	for _, u := range users {
@@ -246,37 +350,37 @@ func (g *Gateway) register(email, addr string) (string, error) {
 	}
 	now := g.now()
 	if addr != "" && !g.signups.take("addr "+addr, g.cfg.SignupsPerAddr, now) {
-		return "", errors.New("too many accounts created from your network: try again in an hour")
+		return errors.New("too many apps created from your network: try again in an hour")
 	}
 	if !g.signups.take("all", g.cfg.SignupsPerHour, now) {
-		return "", errors.New("too many people are registering now: try again in an hour")
+		return errors.New("too many people are registering now: try again in an hour")
 	}
-	a := &Account{Email: email, Key: randomToken(), PodToken: randomToken(), State: stateCreating, Created: now, Terms: now}
+	a := &Account{Email: email, PodToken: randomToken(), State: stateCreating, Created: now, Terms: now}
 	for {
 		if a.Name, err = g.freeName(email, taken); err != nil {
-			return "", errUnavailable
+			return errUnavailable
 		}
 		if err = g.store.reserve(a, g.cfg.MaxAccounts); !errors.Is(err, errNameTaken) {
 			break // else somebody took it in the meantime: the next one
 		}
 	}
-	if errors.Is(err, errEmailTaken) { // the same form, sent twice
+	if errors.Is(err, errEmailTaken) { // the same person, on two pages
 		if a, ok := g.store.byEmail(email); ok {
-			return g.again(a)
+			g.follow(a)
+			return nil
 		}
 	}
 	g.noticeFull(errors.Is(err, errFull))
 	if errors.Is(err, errFull) {
-		return "", err
+		return err
 	}
 	if err != nil {
 		log.Printf("registering: %v", err)
-		return "", errUnavailable
+		return errUnavailable
 	}
-	id := g.newJob(email, stepAccount)
 	account := *a
 	g.background(func() { g.create(account, taken) })
-	return id, nil
+	return nil
 }
 
 func (g *Gateway) background(fn func()) {
@@ -287,36 +391,19 @@ func (g *Gateway) background(fn func()) {
 	}()
 }
 
-// again is a registration with an email that has an account.
-func (g *Gateway) again(a Account) (string, error) {
-	if a.State == stateCreating { // follow the one in progress
-		id := g.newJob(a.Email, stepAccount)
-		// It may have ended before the job existed.
+// follow is a login of an email that has an account: ready, or being created
+// for another page. In that case create moves this login too, unless it ended
+// just before this login waited for it.
+func (g *Gateway) follow(a Account) {
+	if a.State == stateCreating {
 		if b, ok := g.store.byEmail(a.Email); ok && b.State == stateCreating {
-			return id, nil
+			return
 		} else if !ok {
-			return "", errUnavailable
+			g.progress(a.Email, stepFailed, createFailed)
+			return
 		}
-		g.progress(a.Email, stepDone, "")
-		return id, nil
-	}
-	if !g.mails.take(a.Name, 3, g.now()) {
-		return "", errors.New("we already sent you the email several times: look in the spam folder, or try again in an hour")
-	}
-	id := g.newJob(a.Email, stepMail)
-	g.background(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		g.sendConnector(ctx, a)
-	})
-	return id, nil
-}
-
-func (g *Gateway) sendConnector(ctx context.Context, a Account) {
-	if err := g.mail.Send(ctx, connectorMail(g.cfg, a)); err != nil {
-		log.Printf("mail to %s not sent: %v", a.Name, err)
-		g.progress(a.Email, stepFailed, "Your app is ready, but the email could not be sent. Try again in a few minutes.")
-		return
+	} else if err := g.pods.warm(context.Background(), a.Name); err != nil {
+		log.Printf("%s: not started now: %v", a.Name, err) // it starts at the first request
 	}
 	g.progress(a.Email, stepDone, "")
 }
@@ -362,7 +449,7 @@ func (g *Gateway) create(a Account, taken map[string]bool) {
 		if err := g.store.drop(a.Name); err != nil {
 			log.Printf("%s: %v", a.Name, err)
 		}
-		g.progress(a.Email, stepFailed, "Your app could not be created. Try again in a few minutes.")
+		g.progress(a.Email, stepFailed, createFailed)
 		return
 	}
 	if err == nil {
@@ -375,7 +462,7 @@ func (g *Gateway) create(a Account, taken map[string]bool) {
 		} else {
 			release()
 		}
-		err = g.store.setState(a.Name, stateActive, stateCreating) // before the mail: the address may be used at once
+		err = g.store.setState(a.Name, stateActive, stateCreating)
 	}
 	if err != nil {
 		log.Printf("creating %s failed: %v", a.Name, err)
@@ -384,12 +471,11 @@ func (g *Gateway) create(a Account, taken map[string]bool) {
 		} else {
 			g.remove(a.Name)
 		}
-		g.progress(a.Email, stepFailed, "Your app could not be created. Try again in a few minutes.")
+		g.progress(a.Email, stepFailed, createFailed)
 		return
 	}
 	log.Printf("created %s", a.Name)
-	g.progress(a.Email, stepMail, "")
-	g.sendConnector(ctx, a)
+	g.progress(a.Email, stepDone, "")
 	if err := g.mail.Send(ctx, registrationNotice(g.cfg, a)); err != nil {
 		log.Printf("registration notice for %s not sent: %v", a.Name, err)
 	}
@@ -444,6 +530,9 @@ func (g *Gateway) cleanup(starting bool) {
 		if a.State == stateRemoving {
 			g.remove(a.Name)
 		}
+	}
+	if err := g.store.prune(); err != nil {
+		log.Printf("pruning: %v", err)
 	}
 }
 

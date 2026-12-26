@@ -145,8 +145,7 @@ func TestSetupGatewayInstalls(t *testing.T) {
 	}
 	for _, want := range []string{"image: localhost/trugw:k3s_new", `value: "ghcr.io/trustant/trustant:k3s_new"`,
 		"100.64.0.0/10, 1.2.3.4/32]", "externalTrafficPolicy: Local", "server_name try.trustant.ai;",
-		`(?<app>[a-z0-9-]+)\.try\.trustant\.ai$"`, `"PROVISIONING_TOKEN": "newtoken"`, "{name: couchdb-auth-abc, key: db_password}",
-		"access_log off;"} {
+		`(?<app>[a-z0-9-]+)\.try\.trustant\.ai$"`, `"PROVISIONING_TOKEN": "newtoken"`, "{name: couchdb-auth-abc, key: db_password}"} {
 		if !strings.Contains(first, want) {
 			t.Errorf("missing %q in the manifests", want)
 		}

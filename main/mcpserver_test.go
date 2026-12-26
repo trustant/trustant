@@ -463,9 +463,9 @@ func TestMCPInstructionsWalkthrough(t *testing.T) {
 		hosted.Enabled = h
 		text := mcpInstructions()
 		hosted.Enabled = old
-		for _, want := range []string{"walked through it: first call app_show", "Describe the app you want, and I will build it"} {
-			if !strings.Contains(text, want) {
-				t.Errorf("hosted=%v: instructions lack %q", h, want)
+		for _, want := range []string{"Please walk me through what it can do", "call app_show FIRST", "Describe the app you want, and I will build it"} {
+			if i := strings.Index(text, want); i < 0 || i > 2500 {
+				t.Errorf("hosted=%v: %q must be near the start of the instructions, it is at %d", h, want, i)
 			}
 		}
 	}

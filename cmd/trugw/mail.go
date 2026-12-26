@@ -27,7 +27,6 @@ import (
 	"html"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 )
@@ -163,7 +162,7 @@ func (f *fastmail) Send(ctx context.Context, m Mail) error {
 		"bodyValues": obj{"t": obj{"value": m.Text}, "h": obj{"value": m.HTML}},
 		"textBody":   []obj{{"partId": "t", "type": "text/plain"}}, "htmlBody": []obj{{"partId": "h", "type": "text/html"}},
 	}
-	// The message is destroyed once sent: it holds a secret address.
+	// The message is destroyed once sent: it holds a code.
 	answers, err := f.call(ctx, t.api,
 		[]any{"Email/set", obj{"accountId": t.mailAccount, "create": obj{"m": email}}, "0"},
 		[]any{"EmailSubmission/set", obj{"accountId": t.submitAccount,
@@ -198,31 +197,25 @@ const whenFormat = "2 January 2006 at 15:04 UTC"
 
 const testWarning = "This account is for testing only. It can be removed at any time without notice, and must not be used for illegal purposes."
 
-// claudeLink opens Claude's own dialog for a new connector, filled in.
-func claudeLink(connector string) string {
-	return "https://claude.ai/customize/connectors?" + url.Values{"modal": {"add-custom-connector"},
-		"connectorName": {"Trustant"}, "connectorUrl": {connector}}.Encode()
-}
-
-// connectorMail has the personal address and what to do with it.
-func connectorMail(cfg Config, a Account) Mail {
-	address := cfg.connectorURL(a)
-	link, terms := claudeLink(address), cfg.BaseURL+"/terms"
-	text := "Your Trustant app is ready.\n\n" +
-		"1. Click here to add Trustant to Claude, and confirm in Claude:\n" + link + "\n\n" +
-		"2. In a new chat, ask: Show Trustant app\n\n" +
-		"3. Then build what you want.\n\n" +
-		"If the link does not work, add a custom connector named Trustant with this address:\n" + address + "\n" +
-		"The address is yours only: whoever has it can change your app.\n\n" +
+// codeMail has the code of a sign-in, and what to do next.
+func codeMail(cfg Config, email, code string) Mail {
+	terms := cfg.BaseURL + "/terms"
+	text := "Your Trustant activation code is: " + code + "\n\n" +
+		"1. Enter the code in the page where you connect Trustant. It is valid for 15 minutes.\n\n" +
+		"2. When your app is ready, confirm: you go back to Claude.\n\n" +
+		"3. In a new chat, ask: Show Trustant app\n\n" +
+		"4. Then build what you want.\n\n" +
 		"Get the Developer Kit:\n- Use local AI\n- Build on your desktop machine\n- Publish on your own servers\n" + devKitURL + "\n\n" +
 		"--\n" + testWarning + "\nTerms of use: " + terms + "\n" +
-		"If you did not ask for this account, ignore this email.\n\nTrustant by Nuvolaris\n"
-	return Mail{To: a.Email, Subject: "Add Trustant to Claude", Text: text, HTML: connectorHTML(address, link, terms)}
+		noRequest + "\n\nTrustant by Nuvolaris\n"
+	return Mail{To: email, Subject: code + " is your Trustant activation code", Text: text, HTML: codeHTML(code, terms)}
 }
 
-// connectorHTML has the look of the mails of the website (cloudflare/shop/mail.js
+const noRequest = "If you did not ask for this code, ignore this email, and never give the code to anybody."
+
+// codeHTML has the look of the mails of the website (cloudflare/shop/mail.js
 // there): mail clients drop <style>, so one 600 px table with inline styles.
-func connectorHTML(address, link, terms string) string {
+func codeHTML(code, terms string) string {
 	const (
 		orange = "#f26a21"
 		ink    = "#1f2328"
@@ -238,9 +231,9 @@ func connectorHTML(address, link, terms string) string {
 	e := html.EscapeString
 	return `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your Trustant app is ready</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your Trustant activation code</title></head>
 <body style="margin:0;padding:0;background:#f3efeb;">
-<div style="display:none;max-height:0;overflow:hidden;">Add Trustant to Claude and build what you want.</div>
+<div style="display:none;max-height:0;overflow:hidden;">Enter the code to connect Trustant to Claude.</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3efeb;">
 <tr><td align="center" style="padding:32px 12px;">
   <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:16px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;">
@@ -250,22 +243,20 @@ func connectorHTML(address, link, terms string) string {
     <tr><td style="height:4px;background:` + orange + `;font-size:0;line-height:0;">&nbsp;</td></tr>
     <tr><td style="padding:40px 40px 8px;color:` + ink + `;">
       <p style="margin:0 0 16px;font-size:16px;">Hello,</p>
-      <h1 style="margin:0 0 16px;font-size:26px;line-height:1.25;font-weight:700;">Your Trustant app is ready</h1>
-      <p style="margin:0 0 28px;font-size:16px;line-height:1.6;color:` + muted + `;">Add Trustant to Claude, then build full-stack apps just by chatting.</p>
+      <h1 style="margin:0 0 16px;font-size:26px;line-height:1.25;font-weight:700;">Your activation code</h1>
+      <p style="margin:0 0 28px;font-size:16px;line-height:1.6;color:` + muted + `;">Enter it in the page where you connect Trustant. It is valid for 15 minutes.</p>
     </td></tr>
     <tr><td align="center" style="padding:0 40px 32px;">
-      <a href="` + e(link) + `" style="display:inline-block;background:` + orange + `;color:#ffffff;text-decoration:none;font-size:16px;font-weight:700;padding:16px 36px;border-radius:999px;">Click here to add Trustant to Claude</a>
+      <div style="display:inline-block;background:#fbf7f4;border:2px solid ` + orange + `;border-radius:12px;padding:14px 20px 14px 32px;font-family:'SFMono-Regular',Menlo,Consolas,monospace;font-size:36px;font-weight:700;letter-spacing:12px;color:` + ink + `;">` + e(code) + `</div>
     </td></tr>
     ` + box(`<table role="presentation" cellpadding="0" cellspacing="0" style="font-size:16px;line-height:1.6;color:`+ink+`;">`+
-		step("1", "Click the button above, and confirm in Claude")+
-		step("2", "In a new chat, ask: <strong>Show Trustant app</strong>")+
-		step("3", "Then build what you want")+`</table>`) + `
-    ` + box(`If the button does not work, add a custom connector named <strong>Trustant</strong> with this address:`+
-		`<div style="margin:8px 0;padding:12px;background:#ffffff;border:1px solid #efe6df;border-radius:8px;font-family:'SFMono-Regular',Menlo,Consolas,monospace;font-size:12px;line-height:1.5;word-break:break-all;">`+e(address)+`</div>`+
-		`The address is yours only: whoever has it can change your app.`) + `
+		step("1", "Enter the code")+
+		step("2", "When your app is ready, confirm: you go back to Claude")+
+		step("3", "In a new chat, ask: <strong>Show Trustant app</strong>")+
+		step("4", "Then build what you want")+`</table>`) + `
     ` + box(`<a href="`+devKitURL+`" style="color:`+orange+`;font-size:18px;font-weight:700;">Get the Developer Kit</a>`+
 		`<ul style="margin:8px 0 0;padding-left:20px;font-size:16px;line-height:1.6;"><li>Use local AI</li><li>Build on your desktop machine</li><li>Publish on your own servers</li></ul>`) + `
-    <tr><td style="padding:0 40px 40px;font-size:14px;line-height:1.6;color:` + muted + `;"><strong style="color:` + ink + `;">` + e(testWarning) + `</strong> <a href="` + e(terms) + `" style="color:` + orange + `;">Terms of use</a>.<br>If you did not ask for this account, ignore this email.</td></tr>
+    <tr><td style="padding:0 40px 40px;font-size:14px;line-height:1.6;color:` + muted + `;"><strong style="color:` + ink + `;">` + e(testWarning) + `</strong> <a href="` + e(terms) + `" style="color:` + orange + `;">Terms of use</a>.<br>` + noRequest + `</td></tr>
     <tr><td style="padding:20px 40px;border-top:1px solid #eeeeee;font-size:12px;line-height:1.6;color:` + muted + `;">
       Trustant by Nuvolaris &middot; <a href="https://trustant.ai" style="color:` + muted + `;">trustant.ai</a>
     </td></tr>
@@ -281,7 +272,7 @@ func operatorMail(cfg Config, subject, text string) Mail {
 }
 
 // registrationNotice tells the operator about a new account and how to remove
-// it. Never its address.
+// it.
 func registrationNotice(cfg Config, a Account) Mail {
 	return operatorMail(cfg, "New Trustant registration: "+a.Name, fmt.Sprintf(
 		"New registration on %s\n\nUser name: %s\nEmail: %s\nRegistered: %s\nApplication: %s\n\nTo remove it, on the server:\nsudo k3s kubectl -n %s delete whisksuser %s\n",

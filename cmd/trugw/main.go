@@ -14,10 +14,10 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 // trugw is the Trustant gateway (spec/311-trugw-gateway.md): the public,
-// multi-user MCP server. It registers users with their email only, gives each one
-// an application in a pod of its own, and forwards the personal address
-// /mcp/<key> to that pod (spec/373-gateway-registration.md). "trugw cleaner" is
-// its internal helper that frees the names of removed users.
+// multi-user MCP server. It signs users in (OAuth) with their email and a code
+// mailed to it, gives each one an application in a pod of its own, and forwards
+// /mcp to that pod (spec/373-gateway-registration.md). "trugw cleaner" is its
+// internal helper that frees the names of removed users.
 package main
 
 import (
@@ -35,6 +35,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/auth"
+	"github.com/modelcontextprotocol/go-sdk/oauthex"
 )
 
 type Config struct {
@@ -57,12 +60,8 @@ type Config struct {
 	SignupsPerAddr    int
 	SignupsPerHour    int
 	CleanerURL        string
-	FrameAncestors    string // sites that may embed the form
 	Idle              time.Duration
 }
-
-// connectorURL is the personal address of an account: a secret.
-func (c Config) connectorURL(a Account) string { return c.BaseURL + "/mcp/" + a.Key }
 
 func (c Config) appURL(name string) string { return "https://" + name + "." + c.Domain }
 
@@ -110,13 +109,9 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		FastmailToken: str("FASTMAIL_TOKEN", ""), FastmailSession: str("FASTMAIL_SESSION", fastmailSession), MailFrom: str("MAIL_FROM", ""), MailNotify: str("MAIL_NOTIFY", "info@trustant.ai"),
 		MaxAccounts: num("MAX_ACCOUNTS", 100), MaxPods: num("MAX_PODS", 20),
 		SignupsPerAddr: num("SIGNUPS_PER_ADDRESS", 3), SignupsPerHour: num("SIGNUPS_PER_HOUR", 20),
-		Idle:           dur("IDLE", 30*time.Minute),
-		FrameAncestors: str("FRAME_ANCESTORS", "https://trustant.ai https://www.trustant.ai"),
+		Idle: dur("IDLE", 30*time.Minute),
 	}
 	c.CleanerURL = str("CLEANER_URL", "http://trugw-cleaner."+c.OpsNamespace+".svc.cluster.local:8080")
-	if strings.ContainsAny(c.FrameAncestors, ";,\r\n") {
-		errs = append(errs, errors.New("FRAME_ANCESTORS must be site addresses separated by spaces"))
-	}
 	c.BaseURL = "https://" + c.Domain
 	if u, err := url.Parse(c.BaseURL); err != nil || u.Host != c.Domain || strings.ContainsAny(c.Domain, "/:@ ") {
 		errs = append(errs, fmt.Errorf("DOMAIN %q is not a host name", c.Domain))
@@ -133,10 +128,11 @@ type Gateway struct {
 	now     func() time.Time
 
 	signups *limiter // per hour
-	mails   *limiter // repeated mails per hour
+	mails   *limiter // codes sent per hour
 
 	mu      sync.Mutex
-	jobs    map[string]*job // registrations, by the id their page has
+	logins  map[string]*login // sign-ins in progress, by the id their page has
+	codes   map[string]authCode
 	full    bool            // the operator was told that the server is full
 	missing map[string]bool // accounts whose user was not in the last list (watch)
 	work    sync.WaitGroup  // work in the background
@@ -145,16 +141,56 @@ type Gateway struct {
 func newGateway(cfg Config, store *Store, cluster Cluster, mail Mailer, now func() time.Time) *Gateway {
 	return &Gateway{cfg: cfg, store: store, cluster: cluster, mail: mail, now: now,
 		pods:    newPodManager(cluster, cfg.MaxPods, cfg.Idle, now),
-		signups: newLimiter(time.Hour), mails: newLimiter(time.Hour), jobs: map[string]*job{}}
+		signups: newLimiter(time.Hour), mails: newLimiter(time.Hour), logins: map[string]*login{}, codes: map[string]authCode{}}
+}
+
+func bearer(r *http.Request) string {
+	if f := strings.Fields(r.Header.Get("Authorization")); len(f) == 2 && strings.EqualFold(f[0], "bearer") {
+		return f[1]
+	}
+	return ""
 }
 
 func (g *Gateway) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 
-	mux.HandleFunc("/mcp/{key}", g.handleMCP)
-	// Without a key. Never 401, which makes a client look for a sign-in.
-	mux.HandleFunc("/mcp", g.unknownAddress)
+	metadataURL := g.cfg.BaseURL + "/.well-known/oauth-protected-resource/mcp"
+	resource := auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
+		Resource: g.cfg.BaseURL + "/mcp", AuthorizationServers: []string{g.cfg.BaseURL},
+		BearerMethodsSupported: []string{"header"}, ResourceName: "Trustant"})
+	mux.Handle("/.well-known/oauth-protected-resource", resource)
+	mux.Handle("/.well-known/oauth-protected-resource/mcp", resource)
+	// Public documents and endpoints without cookies: any origin may call them.
+	open := func(h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, MCP-Protocol-Version")
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			h(w, r)
+		}
+	}
+	for _, p := range []string{"/.well-known/oauth-authorization-server", "/.well-known/oauth-authorization-server/mcp"} {
+		mux.HandleFunc("GET "+p, open(g.handleServerMetadata))
+		mux.HandleFunc("OPTIONS "+p, open(nil))
+	}
+	for p, h := range map[string]http.HandlerFunc{"/oauth/register": g.handleClient, "/oauth/token": g.handleToken} {
+		mux.HandleFunc("POST "+p, open(h))
+		mux.HandleFunc("OPTIONS "+p, open(nil))
+	}
+
+	verifier := func(_ context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
+		a, expires, ok := g.tokenUser(token)
+		if !ok {
+			return nil, fmt.Errorf("%w: sign in again", auth.ErrInvalidToken)
+		}
+		return &auth.TokenInfo{UserID: a.Name, Expiration: expires}, nil
+	}
+	mux.Handle("/mcp", auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOptions{ResourceMetadataURL: metadataURL})(http.HandlerFunc(g.handleMCP)))
+
 	g.registerPages(mux)
 	return mux
 }

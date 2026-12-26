@@ -15,13 +15,15 @@
 
 package main
 
-// store.go keeps the accounts in one JSON file on the gateway's volume, written
-// atomically. One replica only.
+// store.go keeps the accounts and the OAuth tokens in one JSON file on the
+// gateway's volume, written atomically. Only hashes of the tokens are stored. One
+// replica only.
 
 import (
 	"crypto/rand"
-	"crypto/subtle"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,15 +37,12 @@ import (
 const (
 	stateCreating = "creating" // the OpenServerless user and the pod are being made
 	stateActive   = "active"
-	stateRemoving = "removing" // the address is dead; the name is not free yet
+	stateRemoving = "removing" // nobody gets in; the name is not free yet
 )
 
 type Account struct {
-	Name  string `json:"name"`
-	Email string `json:"email"`
-	// Key is the secret in the connector address. In clear, like PodToken: the
-	// same address is mailed again to who lost it.
-	Key      string    `json:"key"`
+	Name     string    `json:"name"`
+	Email    string    `json:"email"`
 	PodToken string    `json:"pod_token"`
 	State    string    `json:"state"`
 	Created  time.Time `json:"created"`
@@ -51,8 +50,20 @@ type Account struct {
 	Removing time.Time `json:"removing,omitzero"` // since when
 }
 
+// Token is an OAuth access or refresh token, stored under its hash.
+type Token struct {
+	Kind    string    `json:"kind"` // access, refresh
+	User    string    `json:"user"`
+	Client  string    `json:"client"`
+	Family  string    `json:"family"` // all tokens born of one sign-in
+	Expires time.Time `json:"expires"`
+	Rotated time.Time `json:"rotated,omitzero"`
+}
+
 type state struct {
-	Accounts map[string]*Account `json:"accounts"`
+	ClientKey string              `json:"client_key"` // signs the OAuth client ids
+	Accounts  map[string]*Account `json:"accounts"`
+	Tokens    map[string]*Token   `json:"tokens"`
 }
 
 type Store struct {
@@ -77,12 +88,15 @@ func openStore(path string, now func() time.Time) (*Store, error) {
 	if st.s.Accounts == nil {
 		st.s.Accounts = map[string]*Account{}
 	}
+	if st.s.Tokens == nil {
+		st.s.Tokens = map[string]*Token{}
+	}
+	if st.s.ClientKey == "" {
+		st.s.ClientKey = randomToken()
+	}
 	for _, a := range st.s.Accounts {
-		if a.Key == "" { // made when users had a password (#311)
-			a.Key = randomToken()
-			if a.State == "pending" {
-				a.State = stateActive
-			}
+		if a.State == "pending" { // of #311; the email is proven at each sign-in now
+			a.State = stateActive
 		}
 	}
 	return st, st.saveLocked()
@@ -140,16 +154,6 @@ func (st *Store) account(name string) (Account, bool) {
 // byEmail ignores the accounts being removed: their email is free at once.
 func (st *Store) byEmail(email string) (Account, bool) {
 	return st.find(func(a *Account) bool { return a.Email == email && a.State != stateRemoving })
-}
-
-// byKey is the account a connector address belongs to.
-func (st *Store) byKey(key string) (Account, bool) {
-	if key == "" {
-		return Account{}, false
-	}
-	return st.find(func(a *Account) bool {
-		return a.State == stateActive && subtle.ConstantTimeCompare([]byte(a.Key), []byte(key)) == 1
-	})
 }
 
 func (st *Store) accounts() []Account {
@@ -236,11 +240,36 @@ func (st *Store) nameFree(name string) bool {
 	return !used
 }
 
+// drop forgets an account and its tokens.
 func (st *Store) drop(name string) error {
 	return st.update(func(s *state) error {
+		for k, t := range s.Tokens {
+			if t.User == name {
+				delete(s.Tokens, k)
+			}
+		}
 		delete(s.Accounts, name)
 		return nil
 	})
+}
+
+// prune drops the expired tokens, and the refresh tokens replaced a day ago: by
+// then they are only refused, like any unknown one.
+func (st *Store) prune() error {
+	return st.update(func(s *state) error {
+		now := st.now()
+		for k, t := range s.Tokens {
+			if now.After(t.Expires) || (!t.Rotated.IsZero() && now.Sub(t.Rotated) > 24*time.Hour) {
+				delete(s.Tokens, k)
+			}
+		}
+		return nil
+	})
+}
+
+func hashToken(t string) string {
+	sum := sha256.Sum256([]byte(t))
+	return hex.EncodeToString(sum[:])
 }
 
 func randomToken() string {

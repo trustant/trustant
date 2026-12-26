@@ -136,7 +136,7 @@ root_file() {
   sudo sh -c 'umask 077; mkdir -p "$(dirname "$1")" && cat >"$1.tmp" && chmod "$2" "$1.tmp" && mv -f "$1.tmp" "$1"' sh "$1" "$2"
 }
 
-# Other settings of the gateway (MAIL_NOTIFY, MAX_ACCOUNTS, FRAME_ANCESTORS...) may be
+# Other settings of the gateway (MAIL_NOTIFY, MAX_ACCOUNTS, IDLE...) may be
 # added to the file by hand: they are kept.
 others="$(grep -vE '^(FASTMAIL_TOKEN|MAIL_FROM)=' <<<"$saved" || true)"
 {
@@ -282,7 +282,7 @@ node="${node_cidrs%%/*}"
 for _ in $(seq 30); do
   if curl -fsS --max-time 5 --resolve "$DOMAIN:443:$node" "https://$DOMAIN/healthz" 2>/dev/null; then
     echo
-    echo "The gateway answers at https://$DOMAIN: everybody gets a personal connector address by mail"
+    echo "The gateway answers at https://$DOMAIN: it opens Claude to add the connector https://$DOMAIN/mcp"
     exit 0
   fi
   sleep 2
