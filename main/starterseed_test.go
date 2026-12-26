@@ -23,19 +23,20 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStarterSeed(t *testing.T) {
-	saved := starterSeedDir
+	saved, path := starterSeedDir, os.Getenv("PATH")
 	t.Cleanup(func() { starterSeedDir = saved })
 	starterSeedDir = t.TempDir()
 	write := func(dir, name, text string) {
 		t.Helper()
-		path := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		file := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte(text), 0644); err != nil {
+		if err := os.WriteFile(file, []byte(text), 0644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -49,6 +50,11 @@ func TestStarterSeed(t *testing.T) {
 	}
 	src := t.TempDir()
 	write(src, "node_modules/vite/index.js", "vite")
+	write(src, "node_modules/.package-lock.json", "{}")
+	old := time.Now().Add(-24 * time.Hour) // the image is older than the checkout
+	if err := os.Chtimes(filepath.Join(src, "node_modules/.package-lock.json"), old, old); err != nil {
+		t.Fatal(err)
+	}
 	if out, err := exec.Command("tar", "-czf", filepath.Join(starterSeedDir, "node_modules.tgz"), "-C", src, "node_modules").CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
@@ -63,6 +69,11 @@ func TestStarterSeed(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(app, "node_modules/vite/index.js")); string(b) != "vite" {
 		t.Error("not unpacked")
 	}
+	t.Setenv("PATH", t.TempDir()) // no npm: running it would fail
+	if err := ensureFreshNodeModules(context.Background(), app); err != nil {
+		t.Errorf("npm install must not run again: %v", err)
+	}
+	t.Setenv("PATH", path)
 	if left, _ := filepath.Glob(filepath.Join(app, ".seed-*")); len(left) != 0 {
 		t.Errorf("left behind: %v", left)
 	}

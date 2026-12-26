@@ -113,6 +113,9 @@ func viewPage(ctx context.Context, id string) (string, error) {
 	case "app":
 		app := mcpApp()
 		if st := mcpInit.snapshot(); st.State != "ready" {
+			if hosted.Enabled && st.State != "failed" {
+				return string(hostedWaitingPage()), nil
+			}
 			return string(placeholderPage(mcpAppLabel() + " is not ready yet (" + st.State + "): the view reloads by itself.")), nil
 		}
 		if b := mcpBundle.ensure(ctx, app); b.Version != "" {

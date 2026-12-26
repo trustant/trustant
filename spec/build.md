@@ -124,7 +124,7 @@ repository, its package files and `node_modules.tgz`). `image/image.sh` passes t
 current commit of `trustable-ai/trureact` as `TRUREACT_REF`, so a new version rebuilds that
 layer. `main/starterseed.go` uses it: a hosted app (issue #373) is cloned from there, and any
 checkout with exactly the same `package.json` and `package-lock.json` gets its dependencies
-unpacked (about 3 s) instead of running `npm install`, which took two minutes in a user's
+unpacked (about 3 s, and dated now, so that the init does not find them older than the checkout) instead of running `npm install`, which took two minutes in a user's
 pod. It adds about 70 MB. With other dependencies, or outside the image, `npm install` runs.
 
 It stages `openserverless-mcp` from the pinned

@@ -27,6 +27,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // starterSeedDir holds repo.git (the starter, bare), its package.json and
@@ -59,6 +60,12 @@ func unpackStarterModules(workbenchPath string) error {
 	defer os.RemoveAll(tmp)
 	if out, err := exec.Command("tar", "-xzf", archive, "-C", tmp).CombinedOutput(); err != nil {
 		return fmt.Errorf("unpacking %s: %v %s", archive, err, strings.TrimSpace(string(out)))
+	}
+	// tar keeps the date of the image: older than the checkout, it would make
+	// ensureFreshNodeModules run npm install all the same.
+	now := time.Now()
+	if err := os.Chtimes(filepath.Join(tmp, "node_modules", ".package-lock.json"), now, now); err != nil {
+		return err
 	}
 	return os.Rename(filepath.Join(tmp, "node_modules"), filepath.Join(workbenchPath, "node_modules"))
 }
