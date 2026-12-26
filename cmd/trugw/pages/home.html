@@ -29,6 +29,9 @@ form button{width:100%;margin-top:.2rem}
 .bar{height:10px;border-radius:5px;background:var(--card);border:1px solid var(--line2);overflow:hidden;margin:1.2rem 0 .8rem}
 .bar div{height:100%;width:0;background:var(--act);transition:width .6s ease}
 #done p{margin:0 0 .6rem}#done:focus{outline:none}
+.kit{margin-top:1rem;padding:.8rem 1rem;background:var(--card);border:1px solid var(--line2);border-radius:12px}
+.kit a{font-weight:600;font-size:1.05rem}
+.kit ul{margin:.4rem 0 0;padding-left:1.1rem;font-size:.9rem}.kit li{margin:0}
 </style>
 <main>
 <h1>{{.Title}}</h1>
@@ -46,6 +49,10 @@ form button{width:100%;margin-top:.2rem}
 <section id="done" role="status" tabindex="-1" hidden>
 <p><b>Check your email to add Trustant to Claude.</b></p>
 <p class="soft">We sent it to <b id="to"></b>. If it does not arrive, look in the spam folder.</p>
+<div class="kit">
+<a href="{{.DevKitURL}}" target="_blank" rel="noopener">Get the Developer Kit</a>
+<ul><li>Use local AI</li><li>Build on your desktop machine</li><li>Publish on your own servers</li></ul>
+</div>
 </section>
 <noscript><p class="error">Enable JavaScript to create your account.</p></noscript>
 </main>

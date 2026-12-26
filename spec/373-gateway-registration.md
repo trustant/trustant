@@ -151,6 +151,11 @@ Differences from the plan, and findings:
   `setup-gateway.sh` reads it from the CouchDB StatefulSet at each run.
 - **The published app's link**, asked for during the implementation: large and clickable in the PUBLISH tab, in the publish
   dialog of the web UI, and in the answer of `app_publish` on this server, which has no publish view.
+- **"Get the Developer Kit"** (use local AI, build on your desktop machine, publish on your own servers), asked for after the
+  implementation: in the mail and on the form's last screen. It opens `https://trustant.ai/?buy=developer`, the website's home page
+  with the Local AI Developer Kit dialog open.
+- **The website must change with the deployment**: its "Try full-stack in Claude" button adds `https://try.trustant.ai/mcp`, which
+  has no key and answers 404 now. It must open the form instead.
 
 Checked: all the tests; the purge, deleted subject and more than 100 documents included, on a real CouchDB 2.3; the form in a
 real iframe at 320 and 700 px, its progress, an error and the end; the mail and the terms page in Chromium. Not yet: anything

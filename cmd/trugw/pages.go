@@ -38,15 +38,20 @@ var pages = template.Must(template.ParseFS(pageFiles, "pages/*.html"))
 //go:embed static/logo-trustant.png static/InterVariable.woff2
 var staticFiles embed.FS
 
-const privacyURL = "https://nuvolaris.io/privacy"
+const (
+	privacyURL = "https://nuvolaris.io/privacy"
+	// The home page of the website, with its Local AI Developer Kit dialog open
+	// (?buy=developer, static/js/main.js there).
+	devKitURL = "https://trustant.ai/?buy=developer"
+)
 
 type pageData struct {
-	Title, Nonce, PrivacyURL string
+	Title, Nonce, PrivacyURL, DevKitURL string
 }
 
 // render writes a page. frames are the sites that may embed it.
 func (g *Gateway) render(w http.ResponseWriter, page, title, frames string) {
-	d := pageData{Title: title, Nonce: randomToken(), PrivacyURL: privacyURL}
+	d := pageData{Title: title, Nonce: randomToken(), PrivacyURL: privacyURL, DevKitURL: devKitURL}
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")

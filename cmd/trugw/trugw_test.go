@@ -412,7 +412,7 @@ func TestMails(t *testing.T) {
 	}
 	address := e.srv.URL + "/mcp/" + e.key("maria1")
 	for _, want := range []string{"Click here to add Trustant to Claude", "Show Trustant app", "build what you want", "for testing only",
-		"removed at any time without notice", "illegal purposes", e.srv.URL + "/terms", address, "connectorUrl=" + url.QueryEscape(address)} {
+		"removed at any time without notice", "illegal purposes", "Get the Developer Kit", "Use local AI", devKitURL, e.srv.URL + "/terms", address, "connectorUrl=" + url.QueryEscape(address)} {
 		if !strings.Contains(user[0].Text, want) || !strings.Contains(user[0].HTML, want) {
 			t.Errorf("the mail lacks %q", want)
 		}
@@ -697,7 +697,8 @@ func TestPages(t *testing.T) {
 	e := newEnv(t)
 	resp, body := e.get(e.srv.Client(), e.srv.URL+"/")
 	for _, want := range []string{"<h1>Try Building Full-Stack in Claude</h1>", `type="email"`, `href="/terms" target="_blank"`,
-		`href="https://nuvolaris.io/privacy" target="_blank"`, "<button>Create</button>", `role="progressbar"`, "Check your email to add Trustant to Claude"} {
+		`href="https://nuvolaris.io/privacy" target="_blank"`, "<button>Create</button>", `role="progressbar"`, "Check your email to add Trustant to Claude",
+		`href="https://trustant.ai/?buy=developer" target="_blank"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the form lacks %q", want)
 		}

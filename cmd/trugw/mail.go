@@ -214,6 +214,7 @@ func connectorMail(cfg Config, a Account) Mail {
 		"3. Then build what you want.\n\n" +
 		"If the link does not work, add a custom connector named Trustant with this address:\n" + address + "\n" +
 		"The address is yours only: whoever has it can change your app.\n\n" +
+		"Get the Developer Kit:\n- Use local AI\n- Build on your desktop machine\n- Publish on your own servers\n" + devKitURL + "\n\n" +
 		"--\n" + testWarning + "\nTerms of use: " + terms + "\n" +
 		"If you did not ask for this account, ignore this email.\n\nTrustant by Nuvolaris\n"
 	return Mail{To: a.Email, Subject: "Add Trustant to Claude", Text: text, HTML: connectorHTML(address, link, terms)}
@@ -262,6 +263,8 @@ func connectorHTML(address, link, terms string) string {
     ` + box(`If the button does not work, add a custom connector named <strong>Trustant</strong> with this address:`+
 		`<div style="margin:8px 0;padding:12px;background:#ffffff;border:1px solid #efe6df;border-radius:8px;font-family:'SFMono-Regular',Menlo,Consolas,monospace;font-size:12px;line-height:1.5;word-break:break-all;">`+e(address)+`</div>`+
 		`The address is yours only: whoever has it can change your app.`) + `
+    ` + box(`<a href="`+devKitURL+`" style="color:`+orange+`;font-size:18px;font-weight:700;">Get the Developer Kit</a>`+
+		`<ul style="margin:8px 0 0;padding-left:20px;font-size:16px;line-height:1.6;"><li>Use local AI</li><li>Build on your desktop machine</li><li>Publish on your own servers</li></ul>`) + `
     <tr><td style="padding:0 40px 40px;font-size:14px;line-height:1.6;color:` + muted + `;"><strong style="color:` + ink + `;">` + e(testWarning) + `</strong> <a href="` + e(terms) + `" style="color:` + orange + `;">Terms of use</a>.<br>If you did not ask for this account, ignore this email.</td></tr>
     <tr><td style="padding:20px 40px;border-top:1px solid #eeeeee;font-size:12px;line-height:1.6;color:` + muted + `;">
       Trustant by Nuvolaris &middot; <a href="https://trustant.ai" style="color:` + muted + `;">trustant.ai</a>
