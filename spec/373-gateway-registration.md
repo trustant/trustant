@@ -39,8 +39,11 @@ The page also has "Get the Developer Kit" (use local AI, build on your desktop m
 **The mail** has the look of the website's mails, with the code in the subject and in a large box, what to do next (enter
 the code, confirm, ask **Show Trustant app** in a new chat, build what you want), the Developer Kit, and:
 
-> *This account is for testing only, and must not be used for illegal purposes. Your app and its data are removed after 7 days.* If you
-> buy the Developer Kit (€99/year) with this same email, your app is kept, and stays published, as long as your subscription is active.
+> **Your app is kept free of charge for 7 days.** Buy the Developer Kit subscription (€99/year) to keep the app and additionally get to:
+> build multiple apps on your machine; use local AI to build apps; package your apps to publish them on your own servers.
+> Buy it with this same email: your app is kept, and stays published, as long as your subscription is active.
+>
+> *This account is for testing only, and must not be used for illegal purposes.*
 
 The terms, the Deploy bar (with a link to buy) and the agent's instructions say the same. These are texts only: removing accounts
 after 7 days, and keeping those with a subscription, is done by hand.
@@ -61,7 +64,7 @@ tokens reach nobody's app meanwhile, not even that of a new user with the same n
 
 ## Terms page (`/terms`)
 
-A normal full page: test use only; no harm, hacking or illegal purposes; removed after 7 days without notice, or at any
+A normal full page. First the text above about the 7 free days and the subscription, then the rules: test use only; no harm, hacking or illegal purposes; removed after 7 days without notice, or at any
 time if the terms are broken; kept while a Developer Kit subscription (€99/year) bought with the same email is active; we may contact you.
 
 ## Names

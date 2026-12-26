@@ -174,14 +174,14 @@
   function keepNote(dark) {
     var note = document.createElement("div"), kit = document.createElement("a"), after = document.createElement("span");
     note.style.cssText = "flex-basis:100%;font-size:14px;color:" + (dark ? "#b3b3b3" : "#555");
-    note.textContent = "It is removed after 7 days. To keep it published, ";
+    note.textContent = "It is kept free of charge for 7 days. To keep it, ";
     kit.href = "https://trustant.ai/?buy=developer";
     kit.target = "_blank";
     kit.rel = "noopener";
-    kit.textContent = "buy the Developer Kit (€99/year)";
+    kit.textContent = "buy the Developer Kit subscription (€99/year)";
     kit.style.cssText = "font-weight:600;color:" + (dark ? "#38bdf8" : "#0369a1");
     kit.onclick = function (e) { e.preventDefault(); shellTV.open(kit.href); };
-    after.textContent = " with the same email you connected with: it stays as long as your subscription is active.";
+    after.textContent = " with the same email you connected with. The kit also lets you build multiple apps on your machine, use local AI, and package them to publish on your own servers.";
     note.appendChild(kit);
     note.appendChild(after);
     return note;

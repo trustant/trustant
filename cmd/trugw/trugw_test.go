@@ -618,7 +618,7 @@ func TestMails(t *testing.T) {
 	}
 	code := e.code("maria1@example.com")
 	for _, want := range []string{code, "Show Trustant app", "build what you want", "for testing only", "never give the code to anybody",
-		"removed after 7 days", "€99/year", "with this same email", "as long as your subscription is active", "illegal purposes", "Get the Developer Kit", "Use local AI", devKitURL, e.srv.URL + "/terms"} {
+		"free of charge for 7 days", "Build multiple apps on your machine", "Package your apps", "€99/year", "with this same email", "as long as your subscription is active", "illegal purposes", "Buy the Developer Kit subscription", "Use local AI to build apps", devKitURL, e.srv.URL + "/terms"} {
 		if !strings.Contains(strings.ToLower(user[0].Text), strings.ToLower(want)) || !strings.Contains(strings.ToLower(user[0].HTML), strings.ToLower(want)) {
 			t.Errorf("the mail lacks %q", want)
 		}
@@ -1073,7 +1073,7 @@ func TestPages(t *testing.T) {
 		}
 	}
 	resp, body = e.get(e.srv.Client(), e.srv.URL+"/terms")
-	for _, want := range []string{"test use only", "hacking", "illegal purpose", "without notice", "after 7 days", "€99/year", "connected to that email", "as long as your subscription is active", devKitURL, "contact you"} {
+	for _, want := range []string{"test use only", "hacking", "illegal purpose", "without notice", "free of charge for 7 days", "Build multiple apps on your machine", "Use local AI to build apps", "Package your apps", "€99/year", "connected to that email", "as long as your subscription is active", devKitURL, "contact you"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the terms lack %q", want)
 		}

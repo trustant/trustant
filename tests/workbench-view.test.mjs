@@ -276,8 +276,8 @@ for (const nested of [true, false]) test(`Deploy (hosted mode, ${nested ? 'neste
   assert.deepEqual(v.opened, ['https://maria1.try.example.com']);
   // How long it stays, and how to keep it.
   const note = bar().children.at(-1);
-  assert.match(note.textContent, /removed after 7 days/);
-  assert.match(note.children.at(-1).textContent, /same email .* as long as your subscription is active/);
+  assert.match(note.textContent, /free of charge for 7 days/);
+  assert.match(note.children.at(-1).textContent, /same email .* multiple apps .* local AI.* your own servers/);
   note.children.find((c) => c.tag === 'a').onclick({ preventDefault() {} });
   assert.equal(v.opened.at(-1), 'https://trustant.ai/?buy=developer');
   assert.ok(!button().disabled);
