@@ -1381,3 +1381,159 @@ func TestUserPodManifests(t *testing.T) {
 		t.Error("secrets belong in the Secret")
 	}
 }
+
+// TestDisable: the agent turns the cloud version off to work with the desktop
+// one, with the SDK's own client; a new connection has it again.
+func TestDisable(t *testing.T) {
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
+	e := newEnv(t)
+	ctx := context.Background()
+	e.account("maria1")
+	e.account("bobby1")
+	access := e.tokens("maria1").Access
+	changed := make(chan struct{}, 10)
+	connect := func() *mcp.ClientSession {
+		t.Helper()
+		cs, err := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "1"}, &mcp.ClientOptions{
+			ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) { changed <- struct{}{} },
+		}).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: e.srv.URL + "/mcp", HTTPClient: &http.Client{Transport: addBearer{e.srv.Client().Transport, access}}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { cs.Close() })
+		return cs
+	}
+	tools := func(cs *mcp.ClientSession) string {
+		t.Helper()
+		list, err := cs.ListTools(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, tool := range list.Tools {
+			names = append(names, tool.Name)
+		}
+		slices.Sort(names)
+		return strings.Join(names, " ")
+	}
+	call := func(cs *mcp.ClientSession, name string) (string, bool) {
+		t.Helper()
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Content[0].(*mcp.TextContent).Text, res.IsError
+	}
+
+	cs := connect()
+	if got := tools(cs); got != "disable whoami" {
+		t.Fatalf("tools: %s", got)
+	}
+	if text, bad := call(cs, "disable"); bad || text != disabledDone {
+		t.Fatalf("disable: %s", text)
+	}
+	select {
+	case <-changed:
+	case <-time.After(5 * time.Second):
+		t.Error("the agent must be told that the tools changed")
+	}
+	if got := tools(cs); got != "" {
+		t.Errorf("tools while disabled: %s", got)
+	}
+	if text, bad := call(cs, "whoami"); !bad || !strings.Contains(text, "Trustant Desktop") {
+		t.Errorf("a call must send to the desktop version: %s", text)
+	}
+	if e.whoami(e.tokens("bobby1").Access) != "bobby1" {
+		t.Error("the other accounts stay on")
+	}
+	again := connect()
+	if got := tools(again); got != "disable whoami" {
+		t.Errorf("a new connection has the tools: %s", got)
+	}
+	if text, _ := call(again, "whoami"); text != "maria1" {
+		t.Errorf("new connection: %s", text)
+	}
+	for _, want := range []string{"maria1: new connection, cloud ENABLED", "maria1: cloud DISABLED by the agent", `maria1: call to "whoami" refused, cloud DISABLED`} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("log: no %q", want)
+		}
+	}
+	if strings.Contains(logs.String(), access) || strings.Contains(logs.String(), "bobby1: cloud") {
+		t.Error("log: a token, or the wrong account")
+	}
+}
+
+// With MCP sessions (before protocol 2026-07-28) only the session that called
+// disable is off, and no pod is needed to say so.
+func TestDisableSession(t *testing.T) {
+	e := newEnv(t)
+	e.account("maria1")
+	access := e.tokens("maria1").Access
+	send := func(method, session, body string) (int, string, string) {
+		t.Helper()
+		req, _ := http.NewRequest(method, e.srv.URL+"/mcp", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+access)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		if session != "" {
+			req.Header.Set("Mcp-Session-Id", session)
+		}
+		resp, err := e.srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, resp.Header.Get("Mcp-Session-Id"), string(data)
+	}
+	open := func() string {
+		t.Helper()
+		status, id, body := send("POST", "", initialize)
+		if status != 200 || id == "" {
+			t.Fatalf("initialize: %d %q %s", status, id, body)
+		}
+		send("POST", id, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+		return id
+	}
+	const disable = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"disable","arguments":{}}}`
+	const whoami = `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"whoami","arguments":{}}}`
+	one, two := open(), open()
+	if _, _, body := send("POST", one, disable); !strings.Contains(body, "tools/list_changed") || !strings.Contains(body, "now disabled") {
+		t.Fatalf("disable: %s", body)
+	}
+	open() // a new session does not turn the first on
+	if _, _, body := send("POST", one, whoami); !strings.Contains(body, "Trustant Desktop") {
+		t.Errorf("the session is disabled: %s", body)
+	}
+	if _, _, body := send("POST", two, whoami); !strings.Contains(body, "maria1") {
+		t.Errorf("the other session is not: %s", body)
+	}
+	e.clock.add(31 * time.Minute)
+	e.g.pods.stopIdle(context.Background())
+	starts := e.cluster.starts
+	if _, _, body := send("POST", one, whoami); !strings.Contains(body, "Trustant Desktop") || e.cluster.starts != starts {
+		t.Errorf("no pod is needed: %s", body)
+	}
+	e.clock.add(disabledFor + time.Minute)
+	e.g.disabled.prune(e.clock.now())
+	if len(e.g.disabled.last) != 0 {
+		t.Error("a forgotten session must be dropped")
+	}
+}
+
+func TestWithDisable(t *testing.T) {
+	for in, added := range map[string]bool{
+		`{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}`:                  true,
+		`{"jsonrpc":"2.0","id":1,"result":{"tools":[],"nextCursor":"x"}}`: false,
+		`{"jsonrpc":"2.0","id":1,"error":{"code":1,"message":"no"}}`:      false,
+		`{"jsonrpc":"2.0","method":"notifications/message"}`:              false,
+		`not json`: false,
+	} {
+		out := string(withDisable([]byte(in)))
+		if strings.Contains(out, `"name":"disable"`) != added || !added && out != in {
+			t.Errorf("%s: %s", in, out)
+		}
+	}
+}

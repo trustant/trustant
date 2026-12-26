@@ -126,6 +126,34 @@ build_host_binary() {
     cp -v LICENSE NOTICE main/DEPS image/
 }
 
+# --go: every command under cmd/ (each its own Go module), for this machine,
+# into ~/.local/bin. A running binary is replaced by a rename, never in place.
+build_go_commands() {
+    local dir name out dest="$HOME/.local/bin"
+    # setup.sh installs Go with g: a non-interactive shell does not load it.
+    if ! command -v go >/dev/null 2>&1 && [ -s "$HOME/.g/env" ]; then
+        set +u
+        # shellcheck disable=SC1091
+        . "$HOME/.g/env"
+        set -u
+        export PATH="$HOME/.g/go/bin:$HOME/.g/bin:$PATH"
+    fi
+    command -v go >/dev/null 2>&1 || {
+        echo "--go needs the go command (run setup.sh, or install Go)" >&2
+        exit 1
+    }
+    mkdir -p "$dest"
+    for dir in cmd/*/; do
+        [ -f "$dir/go.mod" ] || continue
+        name="$(basename "$dir")"
+        out="$dest/$name"
+        echo "Building $name"
+        (cd "$dir" && CGO_ENABLED=0 go build -buildvcs=false -o "$out.tmp" .)
+        mv -f "$out.tmp" "$out"
+        echo "Installed $out"
+    done
+}
+
 usage() {
     local tag
     tag="$(git tag -l | head -1)"
@@ -147,6 +175,9 @@ existing image in a minute or two.
                           dist/k3s-trustant.txt.
   --tag                   generate the tag and update opsroot.json only;
                           build nothing.
+  --go                    compile the Go commands under cmd/ (trumcp, trugw) for
+                          this machine and install them in ~/.local/bin. No
+                          tag, image, deploy or commit.
 USAGE
     echo
     if [ -n "$tag" ]; then
@@ -173,8 +204,8 @@ if [ "${TRUSTANT_BUILD_SKIP_DEPLOY:-}" = "1" ]; then
 fi
 
 case "$MODE" in
---tag | --buildx | --k3s)
-    # --tag builds nothing, --buildx and --k3s never deploy, so --no-deploy is
+--tag | --buildx | --k3s | --go)
+    # --tag and --go build no image, --buildx and --k3s never deploy, so --no-deploy is
     # meaningless there. Reject it rather than ignoring it silently.
     if [ "$SECOND" = "--no-deploy" ]; then
         echo "--no-deploy is only valid with --build" >&2
@@ -193,6 +224,11 @@ case "$MODE" in
     make_tag
     echo
     echo "Run 'git push --tags' to build this in the cloud."
+    exit 0
+    ;;
+
+--go)
+    build_go_commands
     exit 0
     ;;
 

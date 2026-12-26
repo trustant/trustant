@@ -36,7 +36,7 @@ Usage: ./util/mcptest.sh [-k]
   -h, --help      this help
 
 ./start.sh (.\start.ps1 on Windows) builds trumcp and registers it in
-Claude Code, Claude Desktop and Codex when found.
+Claude Code and Claude Desktop when found.
 USAGE
 }
 

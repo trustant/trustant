@@ -35,7 +35,7 @@ func TestMCPWorkbenchViewTools(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tools[tl.Name] = tl
+		tools[strings.TrimPrefix(tl.Name, mcpToolPrefix())] = tl
 	}
 	for _, tab := range mcpViewTabs {
 		tl := tools[tab.Tool]

@@ -298,7 +298,7 @@ func TestMCPAppToolsAndResource(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		metas[tool.Name] = tool.Meta
+		metas[strings.TrimPrefix(tool.Name, mcpToolPrefix())] = tool.Meta
 	}
 	ui, _ := metas["app_show"]["ui"].(map[string]any)
 	if ui["resourceUri"] != mcpWorkbenchURI || metas["app_show"]["ui/resourceUri"] != mcpWorkbenchURI {

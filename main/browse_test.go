@@ -207,7 +207,7 @@ func TestMCPBrowseViewsAndAppOnlyTools(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tools[tool.Name] = tool
+		tools[strings.TrimPrefix(tool.Name, mcpToolPrefix())] = tool
 	}
 	for _, b := range browsers {
 		tool := tools[b.Tool]

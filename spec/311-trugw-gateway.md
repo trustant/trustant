@@ -95,6 +95,12 @@ created over HTTP (below), so it needs neither the `ops` CLI nor an admin kubeco
 
 Done in #373 with `trugw cleaner`: [373-gateway-registration.md](373-gateway-registration.md).
 
+### 1b. The tool `disable` and the log
+
+The gateway adds the tool `disable` to those of the user's pod: it turns the cloud tools off for the connection, when
+the user has Trustant Desktop too. `util/log-gateway.sh` follows the log and shows when it happens. See
+[379-cloud-disable.md](379-cloud-disable.md).
+
 ### 2. Hosted mode in the Trustant server (`main/`, `TRUSTANT_HOSTED=1`)
 
 - Only `/mcp` and `/api/v1/init` are served: no UI, no terminal, no other `/api`.

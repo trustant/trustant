@@ -396,6 +396,12 @@ Before writing code read the resources trustant://instructions/openserverless an
 trustant://instructions/contract (or use the build_fullstack_app prompt): they are the rules
 every Trustant app must follow. trustant://app/agents is the current app's AGENTS.md.`
 
+// mcpPlainNames: skills, app files and results name the tools without prefix.
+const mcpPlainNames = `
+All the tools of this server start with desktop_. A skill, a file of the app or the result of a tool may name one
+without it: it is the same tool.
+`
+
 // mcpServerIcons is the Trustant logo, as a data URI, that agents show next
 // to the server.
 func mcpServerIcons() []mcp.Icon {
@@ -411,7 +417,7 @@ func mcpInstructions() string {
 	if hosted.Enabled {
 		return mcpIntroHosted + hostedRemovalText + "\n" + mcpWalkthrough + mcpBody + mcpPublishingHosted + mcpReadFirst
 	}
-	return mcpIntro + mcpWalkthrough + mcpBody + mcpPublishing + mcpReadFirst
+	return mcpNamed(mcpIntro + mcpWalkthrough + mcpBody + mcpPublishing + mcpReadFirst + mcpPlainNames)
 }
 
 func newTrustantMCPServer() *mcp.Server {
@@ -421,6 +427,7 @@ func newTrustantMCPServer() *mcp.Server {
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "trustant", Title: "Trustant", Version: version, Icons: mcpServerIcons()},
 		&mcp.ServerOptions{Instructions: mcpInstructions(), SubscribeHandler: mcpAppSubscribe, UnsubscribeHandler: mcpAppUnsubscribe})
+	s.AddReceivingMiddleware(mcpNamesMiddleware)
 	registerMCPLifecycleTools(s)
 	registerMCPFileTools(s)
 	registerMCPActionTools(s)
@@ -1154,7 +1161,7 @@ func registerMCPResources(s *mcp.Server) {
 		uri := r.uri
 		s.AddResource(&mcp.Resource{URI: uri, Name: r.name, Description: r.desc, MIMEType: "text/markdown"},
 			func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-				return markdownResource(uri, *text), nil
+				return markdownResource(uri, mcpNamed(*text)), nil
 			})
 	}
 
@@ -1191,9 +1198,9 @@ func registerMCPResources(s *mcp.Server) {
 			var b strings.Builder
 			b.WriteString(mcpInstructions())
 			b.WriteString("\n\n# OpenServerless instructions\n\n")
-			b.WriteString(openserverlessInstructionsMd)
+			b.WriteString(mcpNamed(openserverlessInstructionsMd))
 			b.WriteString("\n\n# Source contract\n\n")
-			b.WriteString(openserverlessContractMd)
+			b.WriteString(mcpNamed(openserverlessContractMd))
 			if goal != "" {
 				b.WriteString("\n\n# Goal\n\n" + goal + "\n")
 			}

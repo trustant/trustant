@@ -374,6 +374,7 @@ func handleBrowse(w http.ResponseWriter, r *http.Request) {
 			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "invalid request: " + err.Error()})
 			return
 		}
+		req.Name = strings.TrimPrefix(req.Name, mcpToolPrefix()) // as the views call it on /mcp
 		_, known := browseTools()[req.Name]
 		if !known && !browseAPITools[req.Name] && !browseEnvTools[req.Name] {
 			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("unknown browser tool %q", req.Name)})
