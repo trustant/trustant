@@ -143,6 +143,7 @@ func main() {
 	http.HandleFunc("/api/memory/", handleMemory)
 	http.HandleFunc("/api/terminal/", handleTerminal)
 	http.HandleFunc("/api/files/", handleFiles)
+	http.HandleFunc("/api/designs/", handleDesigns)
 	http.HandleFunc("/api/browse/", handleBrowse)
 	// Hermes admin (spec/331-hermes.md): the dashboard, proxied behind the session.
 	http.HandleFunc("/api/hermes/status", handleHermesStatus)

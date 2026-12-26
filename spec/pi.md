@@ -354,3 +354,7 @@ unexecuted prompt is injected into Pi or its model context. See
 The TruACP composer textarea starts one row high and auto-grows with its
 content up to five rows, then scrolls; Enter sends, Shift+Enter adds a newline.
 The Send/Stop button stays one row high (issue #186; see `acp/SPEC.md`).
+
+Designs added from the Designs tab show as chips above the box. The message then
+names their files, which Pi reads; a model sees the pictures only when its
+**Images** box is ticked in Configure ([355-figma-import.md](355-figma-import.md)).
