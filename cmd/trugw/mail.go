@@ -195,7 +195,11 @@ func (f *fastmail) Send(ctx context.Context, m Mail) error {
 
 const whenFormat = "2 January 2006 at 15:04 UTC"
 
-const testWarning = "This account is for testing only. It can be removed at any time without notice, and must not be used for illegal purposes."
+// keepApp is also in pages/terms.html and in the Deploy bar (main/mcpview-workbench.html).
+const (
+	testWarning = "This account is for testing only, and must not be used for illegal purposes. Your app and its data are removed after 7 days."
+	keepApp     = "If you buy the Developer Kit (€99/year) with this same email, your app is kept, and stays published, as long as your subscription is active."
+)
 
 // codeMail has the code of a sign-in, and what to do next.
 func codeMail(cfg Config, email, code string) Mail {
@@ -205,8 +209,8 @@ func codeMail(cfg Config, email, code string) Mail {
 		"2. When your app is ready, confirm: you go back to Claude.\n\n" +
 		"3. In a new chat, ask: Show Trustant app\n\n" +
 		"4. Then build what you want.\n\n" +
-		"Get the Developer Kit:\n- Use local AI\n- Build on your desktop machine\n- Publish on your own servers\n" + devKitURL + "\n\n" +
-		"--\n" + testWarning + "\nTerms of use: " + terms + "\n" +
+		"Get the Developer Kit:\n- Use local AI\n- Build on your desktop machine\n- Publish on your own servers\n- Keep the app you publish here\n" + devKitURL + "\n\n" +
+		"--\n" + testWarning + " " + keepApp + "\nTerms of use: " + terms + "\n" +
 		noRequest + "\n\nTrustant by Nuvolaris\n"
 	return Mail{To: email, Subject: code + " is your Trustant activation code", Text: text, HTML: codeHTML(code, terms)}
 }
@@ -255,8 +259,8 @@ func codeHTML(code, terms string) string {
 		step("3", "In a new chat, ask: <strong>Show Trustant app</strong>")+
 		step("4", "Then build what you want")+`</table>`) + `
     ` + box(`<a href="`+devKitURL+`" style="color:`+orange+`;font-size:18px;font-weight:700;">Get the Developer Kit</a>`+
-		`<ul style="margin:8px 0 0;padding-left:20px;font-size:16px;line-height:1.6;"><li>Use local AI</li><li>Build on your desktop machine</li><li>Publish on your own servers</li></ul>`) + `
-    <tr><td style="padding:0 40px 40px;font-size:14px;line-height:1.6;color:` + muted + `;"><strong style="color:` + ink + `;">` + e(testWarning) + `</strong> <a href="` + e(terms) + `" style="color:` + orange + `;">Terms of use</a>.<br>` + noRequest + `</td></tr>
+		`<ul style="margin:8px 0 0;padding-left:20px;font-size:16px;line-height:1.6;"><li>Use local AI</li><li>Build on your desktop machine</li><li>Publish on your own servers</li><li>Keep the app you publish here</li></ul>`) + `
+    <tr><td style="padding:0 40px 40px;font-size:14px;line-height:1.6;color:` + muted + `;"><strong style="color:` + ink + `;">` + e(testWarning) + `</strong> ` + e(keepApp) + ` <a href="` + e(terms) + `" style="color:` + orange + `;">Terms of use</a>.<br>` + noRequest + `</td></tr>
     <tr><td style="padding:20px 40px;border-top:1px solid #eeeeee;font-size:12px;line-height:1.6;color:` + muted + `;">
       Trustant by Nuvolaris &middot; <a href="https://trustant.ai" style="color:` + muted + `;">trustant.ai</a>
     </td></tr>

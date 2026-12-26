@@ -39,7 +39,11 @@ The page also has "Get the Developer Kit" (use local AI, build on your desktop m
 **The mail** has the look of the website's mails, with the code in the subject and in a large box, what to do next (enter
 the code, confirm, ask **Show Trustant app** in a new chat, build what you want), the Developer Kit, and:
 
-> *This account is for testing only. It can be removed at any time without notice, and must not be used for illegal purposes.*
+> *This account is for testing only, and must not be used for illegal purposes. Your app and its data are removed after 7 days.* If you
+> buy the Developer Kit (€99/year) with this same email, your app is kept, and stays published, as long as your subscription is active.
+
+The terms, the Deploy bar (with a link to buy) and the agent's instructions say the same. These are texts only: removing accounts
+after 7 days, and keeping those with a subscription, is done by hand.
 
 **The walkthrough.** Claude proposes "I have the Trustant plugin. Please walk me through what it can do.": the MCP instructions
 now say near their start, and `app_show` says in its description, to show the Trustant app first.
@@ -57,8 +61,8 @@ tokens reach nobody's app meanwhile, not even that of a new user with the same n
 
 ## Terms page (`/terms`)
 
-A normal full page: test use only; no harm, hacking or illegal purposes; may be removed at any time without notice,
-generally within one week; we may contact you.
+A normal full page: test use only; no harm, hacking or illegal purposes; removed after 7 days without notice, or at any
+time if the terms are broken; kept while a Developer Kit subscription (€99/year) bought with the same email is active; we may contact you.
 
 ## Names
 
@@ -81,6 +85,8 @@ kubectl -n openserverless delete whisksuser <name>
   own deployment in `openserverless`, holding the CouchDB credentials, with the single operation "clean `<name>`". It
   refuses if the user still exists; a NetworkPolicy lets only the gateway call it. Failures are retried each minute.
 - The registration notice to `MAIL_NOTIFY` contains name, email, app address and the removal command.
+- When a registration is activated (right code, app created) the gateway also calls the website's notify function (`NOTIFY_URL`,
+  default `https://trustant.ai/v1/notify`), which writes email, name and app address to the operators' chat. A failure is only logged.
 
 ## How it works
 

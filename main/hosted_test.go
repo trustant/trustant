@@ -131,10 +131,10 @@ func TestHostedTools(t *testing.T) {
 		}
 	}
 	text := cs.InitializeResult().Instructions
-	if strings.Contains(text, "apps_list") || strings.Contains(text, "license") || strings.Contains(text, "PUBLISH") || !strings.Contains(text, "at any time without notice") {
+	if strings.Contains(text, "apps_list") || strings.Contains(text, "license") || strings.Contains(text, "PUBLISH") || !strings.Contains(text, "removed after 7 days") {
 		t.Errorf("hosted instructions:\n%s", text)
 	}
-	if out, bad := callText(t, cs, "app_status", nil); bad || !strings.Contains(out, "https://mcpapp.try.example.com") || !strings.Contains(out, "at any time without notice") {
+	if out, bad := callText(t, cs, "app_status", nil); bad || !strings.Contains(out, "https://mcpapp.try.example.com") || !strings.Contains(out, "removed after 7 days") {
 		t.Errorf("app_status: %s", out)
 	}
 }

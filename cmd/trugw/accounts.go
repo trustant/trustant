@@ -479,6 +479,9 @@ func (g *Gateway) create(a Account, taken map[string]bool) {
 	if err := g.mail.Send(ctx, registrationNotice(g.cfg, a)); err != nil {
 		log.Printf("registration notice for %s not sent: %v", a.Name, err)
 	}
+	if err := notify(ctx, g.cfg.NotifyURL, registrationMessage(g.cfg, a)); err != nil {
+		log.Printf("registration message for %s not sent: %v", a.Name, err)
+	}
 }
 
 // ---------------------------------------------------------------------------

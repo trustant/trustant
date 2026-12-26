@@ -55,6 +55,7 @@ type Config struct {
 	FastmailSession   string
 	MailFrom          string
 	MailNotify        string
+	NotifyURL         string // posts to the operators' chat; empty: no notice
 	MaxAccounts       int
 	MaxPods           int
 	SignupsPerAddr    int
@@ -107,6 +108,7 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		ProvisioningToken: str("PROVISIONING_TOKEN", ""), UserImage: str("USER_IMAGE", ""),
 		PodCPU: str("POD_CPU", "1"), PodMemory: str("POD_MEMORY", "2Gi"),
 		FastmailToken: str("FASTMAIL_TOKEN", ""), FastmailSession: str("FASTMAIL_SESSION", fastmailSession), MailFrom: str("MAIL_FROM", ""), MailNotify: str("MAIL_NOTIFY", "info@trustant.ai"),
+		NotifyURL:   str("NOTIFY_URL", "https://trustant.ai/v1/notify"),
 		MaxAccounts: num("MAX_ACCOUNTS", 100), MaxPods: num("MAX_PODS", 20),
 		SignupsPerAddr: num("SIGNUPS_PER_ADDRESS", 3), SignupsPerHour: num("SIGNUPS_PER_HOUR", 20),
 		Idle: dur("IDLE", 30*time.Minute),

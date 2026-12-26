@@ -618,7 +618,7 @@ func TestMails(t *testing.T) {
 	}
 	code := e.code("maria1@example.com")
 	for _, want := range []string{code, "Show Trustant app", "build what you want", "for testing only", "never give the code to anybody",
-		"removed at any time without notice", "illegal purposes", "Get the Developer Kit", "Use local AI", devKitURL, e.srv.URL + "/terms"} {
+		"removed after 7 days", "€99/year", "with this same email", "as long as your subscription is active", "illegal purposes", "Get the Developer Kit", "Use local AI", devKitURL, e.srv.URL + "/terms"} {
 		if !strings.Contains(strings.ToLower(user[0].Text), strings.ToLower(want)) || !strings.Contains(strings.ToLower(user[0].HTML), strings.ToLower(want)) {
 			t.Errorf("the mail lacks %q", want)
 		}
@@ -1073,7 +1073,7 @@ func TestPages(t *testing.T) {
 		}
 	}
 	resp, body = e.get(e.srv.Client(), e.srv.URL+"/terms")
-	for _, want := range []string{"test use only", "hacking", "illegal purpose", "without notice", "within one week", "contact you"} {
+	for _, want := range []string{"test use only", "hacking", "illegal purpose", "without notice", "after 7 days", "€99/year", "connected to that email", "as long as your subscription is active", devKitURL, "contact you"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the terms lack %q", want)
 		}
@@ -1187,6 +1187,45 @@ func TestCleaner(t *testing.T) {
 	dbs["openserverless_subjects"]["bobby1"], stuck = doc{"2-t", true}, true
 	if err := clean(context.Background(), "bobby1"); err == nil {
 		t.Error("a purge that does nothing is an error")
+	}
+}
+
+func TestNotifyRegistration(t *testing.T) {
+	var got []string
+	status := http.StatusOK
+	room := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Input string }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || r.Method != http.MethodPost {
+			t.Errorf("%s %v", r.Method, err)
+		}
+		got = append(got, body.Input)
+		w.WriteHeader(status)
+	}))
+	defer room.Close()
+	e := newEnv(t)
+	e.g.cfg.NotifyURL = room.URL
+	e.signin("maria@example.com")
+	e.g.work.Wait()
+	name := e.g.store.accounts()[0].Name
+	want := "Trustant registration activated\nEmail: maria@example.com\nUser name: " + name + "\nHost: try.example.com\nApplication: https://" + name + ".try.example.com"
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	e.signin("maria@example.com") // coming back is not a registration
+	e.g.work.Wait()
+	if len(got) != 1 {
+		t.Errorf("notified again: %q", got)
+	}
+	status = http.StatusBadGateway // a failed notice does not fail the registration
+	e.signin("paolo@example.com")
+	e.g.work.Wait()
+	if len(got) != 2 {
+		t.Errorf("%d notices", len(got))
+	}
+	for _, a := range e.g.store.accounts() {
+		if a.State != stateActive {
+			t.Errorf("%s: %s", a.Name, a.State)
+		}
 	}
 }
 
@@ -1307,7 +1346,7 @@ func TestConfig(t *testing.T) {
 	get := func(k string) string { return m[k] }
 	c, err := loadConfig(get)
 	if err != nil ||
-		c.CleanerURL != "http://trugw-cleaner.openserverless.svc.cluster.local:8080" || c.MailNotify != "info@trustant.ai" || c.MaxPods != 20 || c.appURL("x") != "https://x.try.example.com" {
+		c.CleanerURL != "http://trugw-cleaner.openserverless.svc.cluster.local:8080" || c.MailNotify != "info@trustant.ai" || c.NotifyURL != "https://trustant.ai/v1/notify" || c.MaxPods != 20 || c.appURL("x") != "https://x.try.example.com" {
 		t.Fatalf("%+v %v", c, err)
 	}
 	for k := range m {

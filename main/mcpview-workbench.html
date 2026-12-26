@@ -170,12 +170,28 @@
     paintDeploy();
     return deployBar;
   }
+  // keepNote says how long the published app stays (cmd/trugw/pages/terms.html).
+  function keepNote(dark) {
+    var note = document.createElement("div"), kit = document.createElement("a"), after = document.createElement("span");
+    note.style.cssText = "flex-basis:100%;font-size:14px;color:" + (dark ? "#b3b3b3" : "#555");
+    note.textContent = "It is removed after 7 days. To keep it published, ";
+    kit.href = "https://trustant.ai/?buy=developer";
+    kit.target = "_blank";
+    kit.rel = "noopener";
+    kit.textContent = "buy the Developer Kit (€99/year)";
+    kit.style.cssText = "font-weight:600;color:" + (dark ? "#38bdf8" : "#0369a1");
+    kit.onclick = function (e) { e.preventDefault(); shellTV.open(kit.href); };
+    after.textContent = " with the same email you connected with: it stays as long as your subscription is active.";
+    note.appendChild(kit);
+    note.appendChild(after);
+    return note;
+  }
   function paintDeploy() {
     if (!deployBar) return;
     var dark = currentTheme() === "dark", el = deployBar;
     el.textContent = "";
     if (!deploy.state) { el.style.cssText = "display:none"; return; }
-    el.style.cssText = "display:flex;flex:none;align-items:center;gap:12px;padding:12px 16px;font:15px/1.4 system-ui,-apple-system,sans-serif;" +
+    el.style.cssText = "display:flex;flex:none;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:12px 16px;font:15px/1.4 system-ui,-apple-system,sans-serif;" +
       "background:" + (dark ? "#222222" : "#f5f5f5") + ";color:" + (dark ? "#fff" : "#191919") + ";border-bottom:1px solid " + (dark ? "#363636" : "#e5e5e5");
     var text = document.createElement("span");
     el.appendChild(text);
@@ -200,6 +216,7 @@
     close.style.cssText = "margin-left:auto;flex:none;font:inherit;background:none;border:0;cursor:pointer;color:inherit";
     close.onclick = function () { setDeploy(""); };
     el.appendChild(close);
+    if (deploy.state === "done") el.appendChild(keepNote(dark));
   }
 
   var HEAD = 28, SPLIT = 4;
