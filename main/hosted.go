@@ -116,10 +116,15 @@ func createHostedApp(ctx context.Context) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
 		return err
 	}
-	cmd := gitCommand("", "clone", "--bare", hostedStarterURL, tmp)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		os.RemoveAll(tmp)
-		return fmt.Errorf("cannot clone %s: %s", mcpDefaultStarter, strings.TrimSpace(string(out)))
+	source := hostedStarterURL
+	if seed := filepath.Join(starterSeedDir, "repo.git"); workspaceRepoExists(seed) {
+		source = seed // in the image: no download
+	}
+	for _, args := range [][]string{{"clone", "--bare", source, tmp}, {"--git-dir", tmp, "remote", "set-url", "origin", hostedStarterURL}} {
+		if out, err := gitCommand("", args...).CombinedOutput(); err != nil {
+			os.RemoveAll(tmp)
+			return fmt.Errorf("cannot clone %s: %s", mcpDefaultStarter, strings.TrimSpace(string(out)))
+		}
 	}
 	return os.Rename(tmp, dest)
 }
@@ -236,6 +241,10 @@ func waitPublish(ctx context.Context, deadline <-chan time.Time) {
 	}
 }
 
+type mcpDeployArgs struct {
+	Start bool `json:"start,omitempty" jsonschema:"start publishing; otherwise only the state is returned"`
+}
+
 func registerHostedPublishTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{Name: "app_publish",
 		Description: "Publish the app: deploys its functions, builds the frontend, puts it online and returns its public URL. " +
@@ -256,5 +265,23 @@ func registerHostedPublishTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{Name: "publish_status", Description: "Outcome of the last app_publish: state (none, running, done, failed) and the public URL or the error."},
 		func(context.Context, *mcp.CallToolRequest, mcpNoArgs) (*mcp.CallToolResult, any, error) {
 			return hostedPublishResult(), nil, nil
+		})
+
+	// The view's Deploy button: it never waits, since a host may cut a view's
+	// call short, and a failed deployment is an answer, not a failed call.
+	mcp.AddTool(s, &mcp.Tool{Name: "app_deploy", Description: "Start publishing the app, or tell how it is going (for the Deploy button of the workbench view).", Meta: appOnly()},
+		func(_ context.Context, _ *mcp.CallToolRequest, a mcpDeployArgs) (*mcp.CallToolResult, any, error) {
+			if a.Start {
+				if st := mcpInit.snapshot(); st.State != "ready" {
+					return mcpError("the app is not ready yet (%s): try again in a moment", st.State), nil, nil
+				}
+				// Already running: join it.
+				if err := mcpPublish.start(hosted.App, "publish", hostedPublish); err != nil {
+					log.Printf("app_deploy: %s", err)
+				}
+			}
+			res := hostedPublishResult()
+			res.IsError = false
+			return res, nil, nil
 		})
 }

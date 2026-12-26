@@ -44,6 +44,12 @@ the code, confirm, ask **Show Trustant app** in a new chat, build what you want)
 **The walkthrough.** Claude proposes "I have the Trustant plugin. Please walk me through what it can do.": the MCP instructions
 now say near their start, and `app_show` says in its description, to show the Trustant app first.
 
+**The app is ready in seconds**: `trureact` is cloned and installed in the image ([build.md](build.md)), so a new pod only copies
+the repository and unpacks the dependencies.
+
+**Deploy**: the last button of the Trustant view puts the app online at `https://<user>.try.trustant.ai` and shows the address as
+a large link ([22-mcpserver.md](22-mcpserver.md) §6a). It replaces the text "Drag a tab to the right or bottom edge to dock it".
+
 ## Terms page (`/terms`)
 
 A normal full page: test use only; no harm, hacking or illegal purposes; may be removed at any time without notice,

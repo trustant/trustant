@@ -186,6 +186,11 @@ tar -C ../main/react-mcp --exclude=node_modules --exclude='*.log' -cf - . | tar 
 REACT_HASH="$(find "$REACT_CONTEXT_DIR" -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12)"
 echo "Using trustant-react-mcp source hash: $REACT_HASH"
 
+# The starter installed in the image: its commit rebuilds that layer when it changes.
+TRUREACT_REF="$(git ls-remote https://github.com/trustable-ai/trureact refs/heads/main | cut -f1)"
+[ -n "$TRUREACT_REF" ] || { echo "Error: cannot read the trureact version from GitHub" >&2; exit 1; }
+echo "Using trureact: $TRUREACT_REF"
+
 # Build the whole Dockerfile in one pass.
 # WHY: this used to be split at a separator into a hash-tagged base image plus a
 # thin `FROM base` layer, to skip rebuilding the expensive base stages. That
@@ -199,6 +204,7 @@ echo "Building image ${IMAGE}:${TAG}..."
 if $PUSH; then
     "${RUNTIME_CMD[@]}" $BUILDX_PREFIX build \
         --platform "$PLATFORMS" \
+        --build-arg "TRUREACT_REF=$TRUREACT_REF" \
         --tag "${IMAGE}:${TAG}" \
         --file "$DOCKERFILE" \
         --push \
@@ -206,6 +212,7 @@ if $PUSH; then
 else
     "${RUNTIME_CMD[@]}" build \
         --build-arg "TARGETARCH=${NERDCTL_ARCH}" \
+        --build-arg "TRUREACT_REF=$TRUREACT_REF" \
         --tag "${IMAGE}:${TAG}" \
         --file "$DOCKERFILE" \
         .

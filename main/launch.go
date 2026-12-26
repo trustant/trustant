@@ -1022,6 +1022,12 @@ func ensureNodeDependencies(workbenchPath, app string) {
 	if _, err := os.Stat(filepath.Join(workbenchPath, "node_modules")); err == nil {
 		return
 	}
+	if err := unpackStarterModules(workbenchPath); err == nil {
+		log.Printf("Dependencies of workbench/%s unpacked from the image", app)
+		return
+	} else if !errors.Is(err, errNoStarterModules) {
+		log.Printf("Warning: dependencies in the image not used: %s", err)
+	}
 	log.Printf("Running npm install in workbench/%s...", app)
 	npmCmd := exec.Command("npm", "install")
 	npmCmd.Dir = workbenchPath

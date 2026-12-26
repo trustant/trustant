@@ -31,9 +31,10 @@
   .strip button.docked::after { content:"◧"; position:absolute; top:3px; right:3px; font-size:10px; }
   .strip button.docked.bottom::after { content:"⬓"; }
   .strip .grow { flex:1; }
-  .strip .hint { align-self:center; color:var(--muted); font-size:11px; white-space:nowrap; padding-left:12px; min-width:0; flex-shrink:1; overflow:hidden; text-overflow:ellipsis; }
   .strip .grow { min-width:0; }
   .strip button.reload { flex-shrink:0; }
+  .strip button.deploy { color:var(--accent-ink); font-weight:600; position:sticky; right:-8px; background:var(--bg); }
+  .strip button:disabled { opacity:.5; cursor:default; }
   #stage { position:relative; flex:1; min-height:0; overflow:hidden; }
   #stage iframe { position:absolute; border:0; display:block; background:var(--bg); }
   #stage iframe.off { visibility:hidden; pointer-events:none; }
@@ -54,11 +55,12 @@
   #zone { position:absolute; background:var(--drop); border:2px dashed var(--accent); border-radius:6px; pointer-events:none; transition:all .08s; }
   .hidden { display:none !important; }
 </style>
-<script>window.TV_MODES = ["inline", "fullscreen"]; window.TRUSTANT_HIDDEN_TABS = [];</script>
+<script>window.TV_MODES = ["inline", "fullscreen"]; window.TRUSTANT_HIDDEN_TABS = []; window.TRUSTANT_DEPLOY = false;</script>
 <!--TRUSTANT-BRIDGE-->
 </head>
 <body>
-  <nav class="strip" id="strip"><span class="grow"></span><span class="hint">Drag a tab to the right or bottom edge to dock it</span></nav>
+  <nav class="strip" id="strip"><span class="grow"></span></nav>
+  <div id="deploySlot"></div>
   <div id="stage">
     <div id="msg">Opening Trustant…</div>
     <div id="divider" class="hidden"></div>
@@ -120,6 +122,86 @@
     b.innerHTML = RELOAD_ICON + "<span>Reload</span>";
     return b;
   }
+
+  // ---------------------------------------------------------------- Deploy
+  // The Deploy button (hosted mode, where there is no PUBLISH tab) puts the app
+  // online with app_deploy, polled until it ends, and shows the link in a bar
+  // under the tabs. The state outlives the pages the flat mode writes.
+  var DEPLOY = !!window.TRUSTANT_DEPLOY, DEPLOY_POLL = 2000;
+  var deploy = { state: "", url: "", error: "" }, deployBar = null, deployBtns = [];
+  function deployButton() {
+    var b = document.createElement("button");
+    b.className = "deploy";
+    b.title = "Put the app online, at its public address";
+    b.innerHTML = ICONS.publish + "<span>Deploy</span>";
+    b.onclick = startDeploy;
+    b.disabled = deploy.state === "running";
+    deployBtns = [b]; // the previous page's button is gone
+    return b;
+  }
+  function setDeploy(state, url, error) {
+    deploy = { state: state, url: url || "", error: error || "" };
+    deployBtns.forEach(function (b) { b.disabled = state === "running"; });
+    paintDeploy();
+  }
+  function startDeploy() {
+    if (deploy.state === "running") return;
+    setDeploy("running");
+    askDeploy(true, 0);
+  }
+  // A lost poll is asked again: the deployment goes on without the view.
+  function askDeploy(start, lost) {
+    shellTV.call("app_deploy", { start: start }).then(function (r) {
+      var d = shellTV.data(r);
+      if (d.state === "running") setTimeout(function () { askDeploy(false, 0); }, DEPLOY_POLL);
+      else if (d.state === "done") setDeploy("done", d.url);
+      else setDeploy("failed", "", d.error || "the deployment did not start: try again");
+    }, function (e) {
+      if (!start && lost < 5 && !(e && e.unsupportedHost)) { setTimeout(function () { askDeploy(false, lost + 1); }, DEPLOY_POLL); return; }
+      setDeploy("failed", "", (e && e.message) || "no answer from the server");
+    });
+  }
+  // deployPanel is the bar, empty until Deploy is pressed. It carries its own
+  // styles, like the loader: flat mode shows it over other documents.
+  function deployPanel() {
+    deployBar = document.createElement("div");
+    deployBar.id = "deployBar";
+    deployBar.setAttribute("role", "status");
+    paintDeploy();
+    return deployBar;
+  }
+  function paintDeploy() {
+    if (!deployBar) return;
+    var dark = currentTheme() === "dark", el = deployBar;
+    el.textContent = "";
+    if (!deploy.state) { el.style.cssText = "display:none"; return; }
+    el.style.cssText = "display:flex;flex:none;align-items:center;gap:12px;padding:12px 16px;font:15px/1.4 system-ui,-apple-system,sans-serif;" +
+      "background:" + (dark ? "#222222" : "#f5f5f5") + ";color:" + (dark ? "#fff" : "#191919") + ";border-bottom:1px solid " + (dark ? "#363636" : "#e5e5e5");
+    var text = document.createElement("span");
+    el.appendChild(text);
+    if (deploy.state === "running") { text.textContent = "Deploying your app… it takes about a minute"; return; }
+    if (deploy.state === "done") {
+      text.textContent = "Your app is online:";
+      var a = document.createElement("a");
+      a.href = deploy.url;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.textContent = deploy.url + " ↗";
+      a.style.cssText = "font-size:18px;font-weight:600;word-break:break-all;color:" + (dark ? "#38bdf8" : "#0369a1");
+      a.onclick = function (e) { e.preventDefault(); shellTV.open(a.href); };
+      el.appendChild(a);
+    } else {
+      text.textContent = "Not deployed: " + deploy.error;
+      text.style.cssText = "white-space:pre-wrap;max-height:9em;overflow:auto;color:" + (dark ? "#ff5c5c" : "#b91c1c");
+    }
+    var close = document.createElement("button");
+    close.textContent = "✕";
+    close.title = "Close";
+    close.style.cssText = "margin-left:auto;flex:none;font:inherit;background:none;border:0;cursor:pointer;color:inherit";
+    close.onclick = function () { setDeploy(""); };
+    el.appendChild(close);
+  }
+
   var HEAD = 28, SPLIT = 4;
   // This page's own bridge: in flat mode it outlives the pages written over it.
   var shellTV = TV;
@@ -157,6 +239,7 @@
   reloadBtn.onclick = function () { reload(); };
   strip.appendChild(reloadBtn);
   if (buttons[LAST]) strip.appendChild(buttons[LAST]);
+  if (DEPLOY) { strip.appendChild(deployButton()); $("deploySlot").appendChild(deployPanel()); }
 
   // reload drops the shown tab's frame and loads its page again (view_page),
   // so a rebuilt app or a changed page shows up without reopening the view.
@@ -602,7 +685,14 @@
     rb.querySelector("svg").style.cssText = "width:22px;height:22px;display:block";
     rb.onclick = function () { rb.querySelector("span").textContent = "Reload…"; flat(id); };
     nav.insertBefore(rb, nav.querySelector('[data-tab="' + LAST + '"]'));
+    if (DEPLOY) {
+      var db = deployButton();
+      db.style.cssText = rb.style.cssText.replace("margin-left:auto;", "") + ";position:sticky;right:-8px;background:" + (dark ? "#1c1c1c" : "#fff");
+      db.querySelector("svg").style.cssText = "width:22px;height:22px;display:block";
+      nav.appendChild(db);
+    }
     var body = document.body;
+    if (body && DEPLOY) body.insertBefore(deployPanel(), body.firstChild);
     if (body) body.insertBefore(nav, body.firstChild);
   }
 
@@ -647,7 +737,7 @@
   });
 
   TV.on("ui/notifications/host-context-changed", function (p) {
-    if (p.theme) theme = p.theme;
+    if (p.theme) { theme = p.theme; paintDeploy(); }
     broadcast({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: p });
   });
 

@@ -18,6 +18,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -124,7 +125,7 @@ func TestHostedTools(t *testing.T) {
 	}
 	for _, name := range []string{"app_status", "app_save", "app_show", "app_fetch", "app_publish", "publish_status",
 		"files_write", "files_read", "action_deploy", "db_postgres", "bucket_web",
-		"app_env", "app_api", "app_code", "view_page"} {
+		"app_env", "app_api", "app_code", "view_page", "app_deploy"} {
 		if !tools[name] {
 			t.Errorf("%s is missing in hosted mode", name)
 		}
@@ -162,8 +163,8 @@ func TestHostedWorkbenchView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(res.Contents[0].Text, `window.TRUSTANT_HIDDEN_TABS = ["publish"];`) {
-		t.Error("the hosted view must hide the PUBLISH tab")
+	if !strings.Contains(res.Contents[0].Text, `window.TRUSTANT_HIDDEN_TABS = ["publish"]; window.TRUSTANT_DEPLOY = true;`) {
+		t.Error("the hosted view must have the Deploy button and no PUBLISH tab")
 	}
 	if out, bad := callText(t, cs, "view_page", map[string]any{"id": "publish"}); !bad || !strings.Contains(out, "unknown view") {
 		t.Errorf("view_page publish: %v %.200s", bad, out)
@@ -188,6 +189,32 @@ func TestHostedPublishReturnsURL(t *testing.T) {
 	}
 	if out, _ := callText(t, cs, "publish_status", nil); !strings.Contains(out, `"url": "https://mcpapp.try.example.com"`) {
 		t.Fatalf("publish_status: %s", out)
+	}
+}
+
+// The Deploy button starts and polls app_deploy, which never waits.
+func TestHostedDeployButton(t *testing.T) {
+	cs := hostedTestEnv(t)
+	for tool, err := range cs.Tools(context.Background(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tool.Name == "app_deploy" && !strings.Contains(fmt.Sprint(tool.Meta["ui"]), "visibility:[app]") {
+			t.Errorf("app_deploy is for the view only: %v", tool.Meta)
+		}
+	}
+	if out, bad := callText(t, cs, "app_deploy", nil); bad || !strings.Contains(out, `"state": "none"`) {
+		t.Fatalf("asking must not deploy: %s", out)
+	}
+	for output, want := range map[string]string{goodDeploy: `"url": "https://mcpapp.try.example.com"`, "nothing": `"state": "failed"`} {
+		fakeDeploy(t, output)
+		if out, bad := callText(t, cs, "app_deploy", map[string]any{"start": true}); bad {
+			t.Fatal(out)
+		}
+		waitPublish(context.Background(), time.After(5*time.Second))
+		if out, bad := callText(t, cs, "app_deploy", nil); bad || !strings.Contains(out, want) {
+			t.Errorf("%v %s", bad, out)
+		}
 	}
 }
 

@@ -64,14 +64,15 @@ var mcpViewTabs = []struct{ ID, Title, Tool string }{
 	{"publish", "Publish", "app_publish"},
 }
 
-// mcpHiddenTabsMark is where the shell page lists the tabs it must not show.
-const mcpHiddenTabsMark = "window.TRUSTANT_HIDDEN_TABS = [];"
+// mcpHiddenTabsMark is where the shell page lists the tabs it must not show,
+// and whether it has the Deploy button.
+const mcpHiddenTabsMark = "window.TRUSTANT_HIDDEN_TABS = []; window.TRUSTANT_DEPLOY = false;"
 
-// workbenchPage is the shell page. In hosted mode it has no PUBLISH tab:
-// app_publish publishes by itself and the tab's tools are not registered.
+// workbenchPage is the shell page. In hosted mode it has no PUBLISH tab,
+// whose tools are not registered, but the Deploy button (app_deploy).
 func workbenchPage() string {
 	if hosted.Enabled {
-		return strings.Replace(mcpViewWorkbench, mcpHiddenTabsMark, `window.TRUSTANT_HIDDEN_TABS = ["publish"];`, 1)
+		return strings.Replace(mcpViewWorkbench, mcpHiddenTabsMark, `window.TRUSTANT_HIDDEN_TABS = ["publish"]; window.TRUSTANT_DEPLOY = true;`, 1)
 	}
 	return mcpViewWorkbench
 }
