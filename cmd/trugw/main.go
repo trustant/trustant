@@ -14,9 +14,10 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 // trugw is the Trustant gateway (spec/311-trugw-gateway.md): the public,
-// multi-user MCP server. It signs users up and in (OAuth), gives each one an
-// application in a pod of its own, forwards /mcp to that pod, and removes
-// everything one day later.
+// multi-user MCP server. It registers users with their email only, gives each one
+// an application in a pod of its own, and forwards the personal address
+// /mcp/<key> to that pod (spec/373-gateway-registration.md). "trugw cleaner" is
+// its internal helper that frees the names of removed users.
 package main
 
 import (
@@ -34,9 +35,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-
-	"github.com/modelcontextprotocol/go-sdk/auth"
-	"github.com/modelcontextprotocol/go-sdk/oauthex"
 )
 
 type Config struct {
@@ -58,9 +56,13 @@ type Config struct {
 	MaxPods           int
 	SignupsPerAddr    int
 	SignupsPerHour    int
-	Lifetime          time.Duration
+	CleanerURL        string
+	FrameAncestors    string // sites that may embed the form
 	Idle              time.Duration
 }
+
+// connectorURL is the personal address of an account: a secret.
+func (c Config) connectorURL(a Account) string { return c.BaseURL + "/mcp/" + a.Key }
 
 func (c Config) appURL(name string) string { return "https://" + name + "." + c.Domain }
 
@@ -108,7 +110,12 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		FastmailToken: str("FASTMAIL_TOKEN", ""), FastmailSession: str("FASTMAIL_SESSION", fastmailSession), MailFrom: str("MAIL_FROM", ""), MailNotify: str("MAIL_NOTIFY", "info@trustant.ai"),
 		MaxAccounts: num("MAX_ACCOUNTS", 100), MaxPods: num("MAX_PODS", 20),
 		SignupsPerAddr: num("SIGNUPS_PER_ADDRESS", 3), SignupsPerHour: num("SIGNUPS_PER_HOUR", 20),
-		Lifetime: dur("LIFETIME", 24*time.Hour), Idle: dur("IDLE", 30*time.Minute),
+		Idle:           dur("IDLE", 30*time.Minute),
+		FrameAncestors: str("FRAME_ANCESTORS", "https://trustant.ai https://www.trustant.ai"),
+	}
+	c.CleanerURL = str("CLEANER_URL", "http://trugw-cleaner."+c.OpsNamespace+".svc.cluster.local:8080")
+	if strings.ContainsAny(c.FrameAncestors, ";,\r\n") {
+		errs = append(errs, errors.New("FRAME_ANCESTORS must be site addresses separated by spaces"))
 	}
 	c.BaseURL = "https://" + c.Domain
 	if u, err := url.Parse(c.BaseURL); err != nil || u.Host != c.Domain || strings.ContainsAny(c.Domain, "/:@ ") {
@@ -126,76 +133,58 @@ type Gateway struct {
 	now     func() time.Time
 
 	signups *limiter // per hour
-	logins  *limiter // failures per quarter of an hour
-	mails   *limiter // links sent per hour
+	mails   *limiter // repeated mails per hour
 
-	mu       sync.Mutex
-	codes    map[string]authCode
-	failures map[string]string // why the creation of a name failed
-	work     sync.WaitGroup    // creations in progress
-	hashing  chan struct{}     // password hashes computed at once
+	mu      sync.Mutex
+	jobs    map[string]*job // registrations, by the id their page has
+	full    bool            // the operator was told that the server is full
+	missing map[string]bool // accounts whose user was not in the last list (watch)
+	work    sync.WaitGroup  // work in the background
 }
 
 func newGateway(cfg Config, store *Store, cluster Cluster, mail Mailer, now func() time.Time) *Gateway {
 	return &Gateway{cfg: cfg, store: store, cluster: cluster, mail: mail, now: now,
 		pods:    newPodManager(cluster, cfg.MaxPods, cfg.Idle, now),
-		signups: newLimiter(time.Hour), logins: newLimiter(15 * time.Minute), mails: newLimiter(time.Hour),
-		codes: map[string]authCode{}, failures: map[string]string{}, hashing: make(chan struct{}, 2)}
-}
-
-func bearer(r *http.Request) string {
-	if f := strings.Fields(r.Header.Get("Authorization")); len(f) == 2 && strings.EqualFold(f[0], "bearer") {
-		return f[1]
-	}
-	return ""
+		signups: newLimiter(time.Hour), mails: newLimiter(time.Hour), jobs: map[string]*job{}}
 }
 
 func (g *Gateway) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 
-	metadataURL := g.cfg.BaseURL + "/.well-known/oauth-protected-resource/mcp"
-	resource := auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
-		Resource: g.cfg.BaseURL + "/mcp", AuthorizationServers: []string{g.cfg.BaseURL},
-		BearerMethodsSupported: []string{"header"}, ResourceName: "Trustant"})
-	mux.Handle("/.well-known/oauth-protected-resource", resource)
-	mux.Handle("/.well-known/oauth-protected-resource/mcp", resource)
-	// Public documents and endpoints without cookies: any origin may call them.
-	open := func(h http.HandlerFunc) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, MCP-Protocol-Version")
-			if r.Method == http.MethodOptions {
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
-			h(w, r)
-		}
-	}
-	for _, p := range []string{"/.well-known/oauth-authorization-server", "/.well-known/oauth-authorization-server/mcp"} {
-		mux.HandleFunc("GET "+p, open(g.handleServerMetadata))
-		mux.HandleFunc("OPTIONS "+p, open(nil))
-	}
-	for p, h := range map[string]http.HandlerFunc{"/oauth/register": g.handleRegister, "/oauth/token": g.handleToken} {
-		mux.HandleFunc("POST "+p, open(h))
-		mux.HandleFunc("OPTIONS "+p, open(nil))
-	}
-
-	verifier := func(_ context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
-		a, expires, ok := g.tokenUser(token)
-		if !ok {
-			return nil, fmt.Errorf("%w: sign in again", auth.ErrInvalidToken)
-		}
-		return &auth.TokenInfo{UserID: a.Name, Expiration: expires}, nil
-	}
-	mux.Handle("/mcp", auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOptions{ResourceMetadataURL: metadataURL})(http.HandlerFunc(g.handleMCP)))
-
+	mux.HandleFunc("/mcp/{key}", g.handleMCP)
+	// Without a key. Never 401, which makes a client look for a sign-in.
+	mux.HandleFunc("/mcp", g.unknownAddress)
 	g.registerPages(mux)
 	return mux
 }
 
+func serve(ctx context.Context, h http.Handler) {
+	server := &http.Server{Addr: ":8080", Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		server.Shutdown(shutdown)
+	}()
+	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+}
+
 func main() {
 	log.SetFlags(log.LstdFlags | log.LUTC)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	if len(os.Args) > 1 && os.Args[1] == "cleaner" {
+		c, err := newCleaner(os.Getenv)
+		if err != nil {
+			log.Fatal(err)
+		}
+		log.Print("trugw cleaner on :8080")
+		serve(ctx, c.handler())
+		return
+	}
 	cfg, err := loadConfig(os.Getenv)
 	if err != nil {
 		log.Fatal(err)
@@ -209,8 +198,6 @@ func main() {
 		log.Fatal(err)
 	}
 	g := newGateway(cfg, store, cluster, newFastmail(cfg.FastmailToken, cfg.MailFrom, cfg.FastmailSession), time.Now)
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
-	defer stop()
 	if err := g.pods.adopt(ctx); err != nil {
 		log.Fatal(err)
 	}
@@ -222,21 +209,13 @@ func main() {
 			select {
 			case <-tick.C:
 				g.pods.stopIdle(ctx)
+				g.watch(ctx)
 				g.cleanup(false)
 			case <-ctx.Done():
 				return
 			}
 		}
 	}()
-	server := &http.Server{Addr: ":8080", Handler: g.handler(), ReadHeaderTimeout: 10 * time.Second}
-	go func() {
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		server.Shutdown(shutdown)
-	}()
 	log.Printf("trugw for %s on :8080", cfg.Domain)
-	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-		log.Fatal(err)
-	}
+	serve(ctx, g.handler())
 }

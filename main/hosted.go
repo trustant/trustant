@@ -44,7 +44,6 @@ const (
 	hostedPasswordEnv = "TRUSTANT_HOSTED_PASSWORD"
 	hostedTokenEnv    = "TRUSTANT_HOSTED_TOKEN"
 	hostedURLEnv      = "TRUSTANT_PUBLIC_URL"
-	hostedRemovalEnv  = "TRUSTANT_REMOVAL"
 )
 
 // Claude cuts a tool call at 240 s: hosted tools answer before that.
@@ -56,7 +55,6 @@ type hostedConfig struct {
 	Password  string // of the OpenServerless user
 	Token     string // bearer the gateway uses for this pod
 	PublicURL string // https://<user>.<domain>
-	Removal   time.Time
 }
 
 var hosted hostedConfig
@@ -82,11 +80,6 @@ func loadHostedConfig(getenv func(string) string) (hostedConfig, error) {
 	if u, err := url.Parse(c.PublicURL); err != nil || u.Host == "" {
 		return c, fmt.Errorf("%s must be a URL", hostedURLEnv)
 	}
-	removal, err := time.Parse(time.RFC3339, getenv(hostedRemovalEnv))
-	if err != nil {
-		return c, fmt.Errorf("%s must be an RFC 3339 time: %v", hostedRemovalEnv, err)
-	}
-	c.Removal = removal
 	return c, nil
 }
 
@@ -160,10 +153,8 @@ func publicAppHost(app string) (string, error) {
 	return opsHostFor(app)
 }
 
-func hostedRemovalText() string {
-	return "This is a test server: the app, its data and its published page are removed on " +
-		hosted.Removal.UTC().Format("2 January 2006 at 15:04 UTC") + ". For unlimited apps, the user can get their own local Trustant at https://trustant.ai."
-}
+const hostedRemovalText = "This is a server for testing only: the app, its data and its published page can be removed at any time without notice. " +
+	"For unlimited apps, the user can get their own local Trustant at https://trustant.ai."
 
 // ---------------------------------------------------------------------------
 // Publishing
@@ -219,6 +210,7 @@ func hostedPublishResult() *mcp.CallToolResult {
 	switch snap["state"] {
 	case "done":
 		out["url"] = hosted.PublicURL
+		out["message"] = "Show the user this link alone on its line, as a large clickable heading: # [Open your app](" + hosted.PublicURL + ")"
 	case "running":
 		out["message"] = "still publishing: call publish_status for the URL"
 	case "failed":

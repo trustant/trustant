@@ -36,7 +36,7 @@ func hostedTestEnv(t *testing.T) *mcp.ClientSession {
 	app, _ := mcpTestEnv(t)
 	saved := hosted
 	hosted = hostedConfig{Enabled: true, App: app, Password: "secret-pw", Token: testMCPToken,
-		PublicURL: "https://" + app + ".try.example.com", Removal: time.Date(2030, 1, 2, 3, 4, 0, 0, time.UTC)}
+		PublicURL: "https://" + app + ".try.example.com"}
 	savedJob := mcpPublish
 	mcpPublish = &mcpPublishJob{}
 	t.Cleanup(func() { hosted, mcpPublish = saved, savedJob })
@@ -71,7 +71,7 @@ const goodDeploy = "ok: updated action hello/hi\nbuild process exited with code 
 
 func TestHostedConfig(t *testing.T) {
 	env := map[string]string{hostedEnv: "1", hostedAppEnv: "maria1", hostedPasswordEnv: "pw", hostedTokenEnv: testMCPToken,
-		hostedURLEnv: "https://maria1.try.example.com/", hostedRemovalEnv: "2030-01-02T03:04:00Z"}
+		hostedURLEnv: "https://maria1.try.example.com/"}
 	get := func(k string) string { return env[k] }
 	c, err := loadHostedConfig(get)
 	if err != nil || !c.Enabled || c.PublicURL != "https://maria1.try.example.com" {
@@ -130,10 +130,10 @@ func TestHostedTools(t *testing.T) {
 		}
 	}
 	text := cs.InitializeResult().Instructions
-	if strings.Contains(text, "apps_list") || strings.Contains(text, "license") || strings.Contains(text, "PUBLISH") || !strings.Contains(text, "2 January 2030 at 03:04 UTC") {
+	if strings.Contains(text, "apps_list") || strings.Contains(text, "license") || strings.Contains(text, "PUBLISH") || !strings.Contains(text, "at any time without notice") {
 		t.Errorf("hosted instructions:\n%s", text)
 	}
-	if out, bad := callText(t, cs, "app_status", nil); bad || !strings.Contains(out, "https://mcpapp.try.example.com") || !strings.Contains(out, "2 January 2030") {
+	if out, bad := callText(t, cs, "app_status", nil); bad || !strings.Contains(out, "https://mcpapp.try.example.com") || !strings.Contains(out, "at any time without notice") {
 		t.Errorf("app_status: %s", out)
 	}
 }
@@ -179,7 +179,8 @@ func TestHostedPublishReturnsURL(t *testing.T) {
 	cs := hostedTestEnv(t)
 	opsLog := fakeDeploy(t, goodDeploy)
 	out, bad := callText(t, cs, "app_publish", nil)
-	if bad || !strings.Contains(out, `"url": "https://mcpapp.try.example.com"`) || !strings.Contains(out, `"state": "done"`) {
+	if bad || !strings.Contains(out, `"url": "https://mcpapp.try.example.com"`) || !strings.Contains(out, `"state": "done"`) ||
+		!strings.Contains(out, "# [Open your app](https://mcpapp.try.example.com)") {
 		t.Fatalf("app_publish: %v %s", bad, out)
 	}
 	if l := opsLog(); len(l) != 1 || l[0] != "ide deploy AUTH_CHECK=mcpapp:key" {

@@ -42,6 +42,7 @@
   pre { background:#111827; color:#e5e7eb; font-size:11px; padding:8px; border-radius:7px; max-height:220px; overflow:auto; white-space:pre-wrap; margin:8px 0 0; }
   progress { width:100%; height:8px; margin-top:8px; }
   a { color:var(--accent); cursor:pointer; }
+  .published { display:block; margin-top:10px; padding:14px 16px; border:2px solid var(--accent); border-radius:10px; background:#eff6ff; font-size:22px; font-weight:700; line-height:1.3; text-align:center; overflow-wrap:anywhere; }
   .hidden { display:none !important; }
 </style>
 <!--TRUSTANT-BRIDGE-->
@@ -98,6 +99,7 @@
     <div class="muted" id="jobMessage"></div>
     <pre id="jobOutput" class="hidden"></pre>
     <div class="msg" id="jobResult"></div>
+    <a class="published hidden" id="publishedLink" target="_blank" rel="noopener"></a>
   </div>
 
 <script>
@@ -172,6 +174,7 @@
     $("jobOutput").scrollTop = 1e9;
     var res = $("jobResult"), r = job.result || {};
     res.className = "msg"; res.textContent = "";
+    show($("publishedLink"), false);
     if (job.state !== "running") onJobEnd(job, r, res);
   }
 
@@ -219,7 +222,12 @@
     }
     var url = (state.production || {}).url;
     res.className = "msg ok";
-    res.textContent = (r.message || "Published successfully") + (url ? "\n" + url : "");
+    res.textContent = r.message || "Published successfully";
+    if (/^https?:\/\//.test(url || "")) {
+      var link = $("publishedLink");
+      link.href = url; link.textContent = url + " ↗";
+      show(link, true);
+    }
     if (first) {
       refresh();
       TV.say("I published " + job.app + (url ? " to " + url : "") + ". Report it to me.");
@@ -239,7 +247,7 @@
   }
 
   function startJob(tool, args) {
-    $("jobResult").textContent = "";
+    $("jobResult").textContent = ""; show($("publishedLink"), false);
     return TV.call(tool, args).then(function (r) {
       state.job = TV.data(r); render(); poll();
     }).catch(function (e) { show($("jobStep"), true); $("jobTitle").textContent = "Could not start"; $("jobResult").className = "msg err"; $("jobResult").textContent = e.message; });
@@ -290,6 +298,7 @@
     manual = false;
     startJob("publish_run", args);
   };
+  $("publishedLink").onclick = function (e) { e.preventDefault(); TV.open($("publishedLink").href); };
   $("trustantLink").onclick = function () { TV.open("https://trustant.ai"); };
 
   refresh().then(function () { if (state && state.job && state.job.state === "running") poll(); });

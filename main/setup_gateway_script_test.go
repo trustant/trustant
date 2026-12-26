@@ -76,6 +76,7 @@ case "$*" in
   "get nodes") exit ${NO_K3S:-0} ;;
   *"get service openserverless-system-api"*) exit ${NO_API:-0} ;;
   *"get nodes -o json"*) echo '{"items":[{"status":{"addresses":[{"type":"InternalIP","address":"1.2.3.4"},{"type":"Hostname","address":"n"}]}}]}' ;;
+  *"get statefulset couchdb"*) echo '{"spec":{"template":{"spec":{"containers":[{"env":[{"name":"COUCHDB_USER","valueFrom":{"secretKeyRef":{"name":"couchdb-auth-abc"}}}]}]}}}}' ;;
   *"get deployments"*) echo '{"items":[{"spec":{"template":{"spec":{"containers":[{"image":"ghcr.io/trustant/trustant:k3s_inuse"}]}}}}]}' ;;
   *"apply"*) cat >>"$BOX/applied"; echo --- >>"$BOX/applied" ;;
 esac`,
@@ -144,7 +145,8 @@ func TestSetupGatewayInstalls(t *testing.T) {
 	}
 	for _, want := range []string{"image: localhost/trugw:k3s_new", `value: "ghcr.io/trustant/trustant:k3s_new"`,
 		"100.64.0.0/10, 1.2.3.4/32]", "externalTrafficPolicy: Local", "server_name try.trustant.ai;",
-		`(?<app>[a-z0-9-]+)\.try\.trustant\.ai$"`, `"PROVISIONING_TOKEN": "newtoken"`} {
+		`(?<app>[a-z0-9-]+)\.try\.trustant\.ai$"`, `"PROVISIONING_TOKEN": "newtoken"`, "{name: couchdb-auth-abc, key: db_password}",
+		"access_log off;"} {
 		if !strings.Contains(first, want) {
 			t.Errorf("missing %q in the manifests", want)
 		}

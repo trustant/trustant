@@ -170,11 +170,16 @@ func (e entry) cloud() bool {
 	return false
 }
 
+// connectorKey is the secret in a personal cloud address (issue #373).
+var connectorKey = regexp.MustCompile(`(/mcp/)[A-Za-z0-9_-]{16,}`)
+
+// String is for messages: the key of a cloud address is not shown.
 func (e entry) String() string {
-	if e.URL != "" {
-		return e.URL
+	s := e.URL
+	if s == "" {
+		s = strings.Join(append([]string{e.Command}, e.Args...), " ")
 	}
-	return strings.Join(append([]string{e.Command}, e.Args...), " ")
+	return connectorKey.ReplaceAllString(s, "${1}***")
 }
 
 // mode is what an agent function does.

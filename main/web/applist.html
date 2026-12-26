@@ -641,6 +641,8 @@
             </div>
             <div id="publishResult" class="hidden">
                 <div id="publishResultText" class="mb-4 nu-feedback max-h-48 overflow-y-auto text-left text-sm nu-code p-3 whitespace-pre-wrap"></div>
+                <!-- The published app, to open it. -->
+                <a id="publishedLink" target="_blank" rel="noopener" class="nu-link hidden mb-4 p-3 text-xl font-bold text-center break-all"></a>
                 <div class="flex gap-3 justify-center">
                     <!-- After a failure: back to the form, to publish on the same app or create another (issue #357). -->
                     <button id="publishChangeBtn" onclick="changePublishSettings()"
@@ -2105,7 +2107,7 @@
                     showPublishResult(data.error + (data.output ? '\n' + data.output : ''), 'error');
                 } else {
                     showPublishResult(data.message || data.output || 'Published successfully', 'success');
-                    loadApps(); // show the new production link on the card
+                    showPublishedApp(name);
                 }
             } catch (error) {
                 showPublishResult('Failed: ' + error.message, 'error');
@@ -2289,7 +2291,25 @@
             textEl.innerHTML = message;
             textEl.className = feedbackClass(type);
             document.getElementById('publishChangeBtn').classList.toggle('hidden', type !== 'error' || !publishApp);
+            showPublishedLink('');
             document.getElementById('publishResult').classList.remove('hidden');
+        }
+
+        function showPublishedLink(url) {
+            const link = document.getElementById('publishedLink');
+            const ok = /^https?:\/\//.test(url || '');
+            link.href = ok ? url : '';
+            link.textContent = ok ? url + ' ↗' : '';
+            link.classList.toggle('hidden', !ok);
+            link.classList.toggle('block', ok);
+        }
+
+        // Reload the apps, for the production link on the card, and show the
+        // same link in the dialog.
+        async function showPublishedApp(name) {
+            await loadApps();
+            const app = allApps.find(a => a.name === name);
+            if (app && publishApp === name) showPublishedLink(productionUrl(app));
         }
 
         async function confirmPublish() {
@@ -2318,7 +2338,7 @@
                     showPublishResult(data.error + (data.output ? '\n' + data.output : ''), 'error');
                 } else {
                     showPublishResult(data.message || data.output || 'Published successfully', 'success');
-                    loadApps(); // show the new production link on the card
+                    showPublishedApp(publishApp);
                 }
             } catch (error) {
                 showPublishResult('Failed: ' + error.message, 'error');

@@ -74,14 +74,6 @@ func (m *podManager) running(name string) bool {
 	return m.pods[name] != nil
 }
 
-// warm asks for a pod to start without waiting for it.
-func (m *podManager) warm(ctx context.Context, name string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	_, err := m.claimLocked(ctx, name)
-	return err
-}
-
 func (m *podManager) claimLocked(ctx context.Context, name string) (*podUse, error) {
 	if p := m.pods[name]; p != nil {
 		return p, nil
@@ -186,10 +178,14 @@ func (m *podManager) stopIdle(ctx context.Context) {
 // chat must not keep a pod awake, nor wake it.
 var polling = regexp.MustCompile(`"name"\s*:\s*"app_version"`)
 
+func (g *Gateway) unknownAddress(w http.ResponseWriter, _ *http.Request) {
+	http.Error(w, "no application at this address: register at "+g.cfg.BaseURL+" and use the address in the email", http.StatusNotFound)
+}
+
 func (g *Gateway) handleMCP(w http.ResponseWriter, r *http.Request) {
-	a, _, ok := g.tokenUser(bearer(r))
-	if !ok { // the middleware checked; removed since
-		http.Error(w, "invalid token", http.StatusUnauthorized)
+	a, ok := g.store.byKey(r.PathValue("key"))
+	if !ok {
+		g.unknownAddress(w, r)
 		return
 	}
 	background := r.Method != http.MethodPost
@@ -232,14 +228,14 @@ func (g *Gateway) handleMCP(w http.ResponseWriter, r *http.Request) {
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.SetURL(target)
 			p.Out.URL.Path, p.Out.URL.RawPath, p.Out.URL.RawQuery = "/mcp", "", ""
-			// The user's token stays here; the pod knows only its own.
+			// The user's key stays here; the pod knows only its own token.
 			p.Out.Header.Set("Authorization", "Bearer "+a.PodToken)
 			p.Out.Header.Del("Cookie")
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			resp.Header.Del("Set-Cookie")
 			if resp.StatusCode == http.StatusUnauthorized {
-				// Never the user's fault: a 401 would make Claude sign in again.
+				// Never the user's fault: a 401 would make Claude look for a sign-in.
 				return errors.New("the pod refused the gateway's token")
 			}
 			return nil

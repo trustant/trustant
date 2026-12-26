@@ -406,7 +406,7 @@ func mcpServerIcons() []mcp.Icon {
 // mcpInstructions is the server's instructions, in the mode it runs in.
 func mcpInstructions() string {
 	if hosted.Enabled {
-		return mcpIntroHosted + hostedRemovalText() + "\n" + mcpBody + mcpPublishingHosted + mcpWalkthrough + mcpReadFirst
+		return mcpIntroHosted + hostedRemovalText + "\n" + mcpBody + mcpPublishingHosted + mcpWalkthrough + mcpReadFirst
 	}
 	return mcpIntro + mcpBody + mcpPublishing + mcpWalkthrough + mcpReadFirst
 }
@@ -710,7 +710,7 @@ func registerMCPLifecycleTools(s *mcp.Server) {
 		func(ctx context.Context, req *mcp.CallToolRequest, _ mcpNoArgs) (*mcp.CallToolResult, any, error) {
 			status := map[string]any{"app": mcpApp(), "init": mcpInit.snapshot()}
 			if hosted.Enabled {
-				status["removal"] = hostedRemovalText()
+				status["removal"] = hostedRemovalText
 			}
 			if mcpInit.snapshot().State != "ready" {
 				return mcpText(status), nil, nil

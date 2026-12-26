@@ -1175,3 +1175,13 @@ func stdout(t *testing.T, f func()) string {
 	}()
 	return <-out
 }
+
+// The key in a personal cloud address is a secret (issue #373).
+func TestCloudKeyIsNotShown(t *testing.T) {
+	key := "0nzES9d5CRZYA9YGybjiAk28l0ECpQEqG4c7Kz6gpyI"
+	for _, e := range []entry{{URL: "https://try.trustant.ai/mcp/" + key}, {Command: "npx", Args: []string{"mcp-remote", "https://try.trustant.ai/mcp/" + key}}} {
+		if s := e.String(); strings.Contains(s, key) || !strings.Contains(s, "https://try.trustant.ai/mcp/***") || !e.cloud() {
+			t.Errorf("%s", s)
+		}
+	}
+}

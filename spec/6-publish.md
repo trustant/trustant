@@ -276,3 +276,6 @@ form only when the terminal payload carries `needs_config`.
 On completion the bar is filled against the total the stream actually reported,
 not a synthetic `1 of 1`. A `needs_config` outcome leaves the bar where it is,
 since nothing was published.
+
+After a successful production publish the dialog shows the address of the published app as a large link
+(`#publishedLink`), which opens it in a new window.

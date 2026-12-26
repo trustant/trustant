@@ -56,6 +56,10 @@ data:
     server {
         listen 80;
         server_name __DOMAIN__;
+        # /mcp/<key> is a secret address: never in the logs. The error log
+        # would show it too, with every request that fails.
+        access_log off;
+        error_log /dev/null crit;
         location / {
             proxy_pass http://trugw.trustant-gateway.svc.cluster.local:8080;
             include /etc/nginx/conf.d/headers.inc;
