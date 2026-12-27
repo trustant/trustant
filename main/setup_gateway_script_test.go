@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -33,6 +34,9 @@ type gwBox struct{ *sslBox }
 
 func newGWBox(t *testing.T) gwBox {
 	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("the gateway scripts run only on Linux (base64 -w0, /proc/net/if_inet6)")
+	}
 	for _, tool := range []string{"bash", "jq", "awk", "sed"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("%s not available", tool)

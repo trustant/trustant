@@ -279,7 +279,7 @@ Never push to any plugin repository without explicit user authorization, includi
 ## Tests
 
 - `cd cmd/trumcp && go test ./...` tests `trumcp` (add `-race` where cgo is available); `cd cmd/trugw && go test ./...` tests the gateway.
-- `cd main && go test ./...` runs the Go unit tests (`main/*_test.go`, one or more per feature file).
+- `cd main && go test ./...` runs the Go unit tests (`main/*_test.go`, one or more per feature file). The tests that run the gateway scripts (`setup_gateway_script_test.go`) are skipped outside Linux.
 - `node --test tests/*.test.mjs` runs the frontend unit tests (tutorial engine, Code tab, …): no `npm install`, stub DOM. `.github/workflows/node-tests.yml` runs them on every pull request and push to `main`.
 - `.github/workflows/testsuite.yml` (manual `workflow_dispatch`, input `branch`) brings Trustant up on a GitHub runner via `start.sh -m` (which runs `setup.sh`) → `run.sh &` and runs the `default` project of [trustant/trustant-testsuite](https://github.com/trustant/trustant-testsuite) — see [spec/testsuite-ci.md](spec/testsuite-ci.md).
 - [tests/](tests/) holds **manual end-to-end test scenarios** (spec markdown + a runnable script per scenario, e.g. `1-reset.sh` wipes miniops users and workspace, then runs `air`). These are not part of `go test`.
