@@ -813,7 +813,9 @@ contract.
 Launch passes `CODEX_HOME` to TruACP when the server has it, creating the
 directory. The image sets it to `~/workspace/.trustant/codex`, on the persistent
 volume, so the ChatGPT login of Codex survives a redeploy; the VM uses Codex's
-default `~/.codex` ([366-restore-codex.md](366-restore-codex.md)). Claude Code is
+default `~/.codex` ([366-restore-codex.md](366-restore-codex.md)). In both,
+launch adds `project_doc_max_bytes = 262144` to Codex's `config.toml` when the
+file does not set it, so Codex reads the whole `AGENTS.md` of the app. Claude Code is
 neither installed nor offered (issue #331).
 
 The same private process boundary carries

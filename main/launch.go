@@ -1101,16 +1101,51 @@ func reportLaunchProgress(w http.ResponseWriter, stage int, message string) {
 // codexEnv returns CODEX_HOME for TruACP when the server has one: the image
 // puts it on the workspace volume, so the ChatGPT login survives a redeploy
 // (issue #366); the VM leaves Codex on its default ~/.codex. Codex refuses to
-// start when the directory is missing, and it holds credentials.
+// start when the directory is missing, and it holds credentials. Either way its
+// config.toml gets the instruction budget (ensureCodexDocBudget).
 func codexEnv() []string {
 	home := strings.TrimSpace(os.Getenv("CODEX_HOME"))
 	if home == "" {
+		if userHome, err := os.UserHomeDir(); err == nil {
+			ensureCodexDocBudget(filepath.Join(userHome, ".codex"))
+		}
 		return nil
 	}
 	if err := os.MkdirAll(home, 0700); err != nil {
 		log.Printf("codex: cannot create CODEX_HOME %s: %s", home, err)
 	}
+	ensureCodexDocBudget(home)
 	return []string{"CODEX_HOME=" + home}
+}
+
+// codexDocBudget is Codex's project_doc_max_bytes. Its default, 32768, is less
+// than the app's AGENTS.md (about 64 KB), which Codex then reads only in part,
+// with a warning in the chat.
+const codexDocBudget = 262144
+
+// ensureCodexDocBudget adds project_doc_max_bytes to config.toml in Codex's
+// home when the file does not set it: a value the user wrote stays. The key
+// goes first, because a top-level key must come before any table.
+func ensureCodexDocBudget(home string) {
+	path := filepath.Join(home, "config.toml")
+	data, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		log.Printf("codex: cannot read %s: %s", path, err)
+		return
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "project_doc_max_bytes") {
+			return
+		}
+	}
+	if err := os.MkdirAll(home, 0700); err != nil {
+		log.Printf("codex: cannot create %s: %s", home, err)
+		return
+	}
+	updated := fmt.Sprintf("project_doc_max_bytes = %d\n%s", codexDocBudget, data)
+	if err := os.WriteFile(path, []byte(updated), 0600); err != nil {
+		log.Printf("codex: cannot write %s: %s", path, err)
+	}
 }
 
 func handleLaunchGet(w http.ResponseWriter, r *http.Request, app string) {
