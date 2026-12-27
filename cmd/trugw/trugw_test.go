@@ -49,7 +49,8 @@ type fakeCluster struct {
 	mu       sync.Mutex
 	t        *testing.T
 	users    map[string]bool
-	retained map[string]bool // refused by the provisioning API with 409
+	emails   map[string]string // email by user, as in the WhisksUser
+	retained map[string]bool   // refused by the provisioning API with 409
 	pods     map[string]*httptest.Server
 	tokens   map[string]string // pod token by user
 	scale    map[string]int
@@ -61,17 +62,21 @@ type fakeCluster struct {
 }
 
 func newFakeCluster(t *testing.T) *fakeCluster {
-	return &fakeCluster{t: t, users: map[string]bool{}, retained: map[string]bool{}, pods: map[string]*httptest.Server{},
+	return &fakeCluster{t: t, users: map[string]bool{}, emails: map[string]string{}, retained: map[string]bool{}, pods: map[string]*httptest.Server{},
 		tokens: map[string]string{}, scale: map[string]int{}}
 }
 
-func (f *fakeCluster) Users(context.Context) ([]string, error) {
+func (f *fakeCluster) Users(context.Context) ([]User, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failList {
 		return nil, errors.New("API down")
 	}
-	return slices.Collect(maps.Keys(f.users)), nil
+	var users []User
+	for name := range f.users {
+		users = append(users, User{Name: name, Email: f.emails[name]})
+	}
+	return users, nil
 }
 
 func (f *fakeCluster) CleanUser(_ context.Context, name string) error {
@@ -99,7 +104,7 @@ func (f *fakeCluster) CreateUser(_ context.Context, name, email, password string
 	if f.users[name] || f.retained[name] {
 		return errNameTaken
 	}
-	f.users[name] = true
+	f.users[name], f.emails[name] = true, email
 	return nil
 }
 
@@ -1541,5 +1546,28 @@ func TestWithDisable(t *testing.T) {
 		if strings.Contains(out, `"name":"disable"`) != added || !added && out != in {
 			t.Errorf("%s: %s", in, out)
 		}
+	}
+}
+
+// One app per email: a WhisksUser already made for the email, unknown to the
+// store, stops a second app.
+func TestOneAppPerEmail(t *testing.T) {
+	e := newEnv(t)
+	e.cluster.users["someone"], e.cluster.emails["someone"] = true, "Dup@Example.com"
+	if err := e.g.register("dup@example.com", ""); !errors.Is(err, errEmailTaken) {
+		t.Errorf("a second app for the email: %v", err)
+	}
+	e.g.work.Wait()
+	if len(e.g.store.accounts()) != 0 || len(e.cluster.users) != 1 {
+		t.Errorf("something was created: %v %v", e.g.store.accounts(), e.cluster.users)
+	}
+	// The owner of an account still gets in, and another email gets its app.
+	for range 2 {
+		if step, message := e.register("maria@example.com"); step != stepDone {
+			t.Errorf("maria: %s %s", step, message)
+		}
+	}
+	if len(e.g.store.accounts()) != 1 || len(e.cluster.users) != 2 {
+		t.Errorf("maria must have one app: %v %v", e.g.store.accounts(), e.cluster.users)
 	}
 }

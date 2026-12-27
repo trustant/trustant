@@ -346,7 +346,13 @@ func (g *Gateway) register(email, addr string) error {
 	}
 	taken := map[string]bool{}
 	for _, u := range users {
-		taken[u] = true
+		taken[u.Name] = true
+		// One app per email: a user made for this email that we do not know
+		// (the account above would be it) means no second app.
+		if strings.EqualFold(strings.TrimSpace(u.Email), email) {
+			log.Printf("registering refused: the user %s already has this email", u.Name)
+			return errEmailTaken
+		}
 	}
 	now := g.now()
 	if addr != "" && !g.signups.take("addr "+addr, g.cfg.SignupsPerAddr, now) {
@@ -551,7 +557,7 @@ func (g *Gateway) watch(ctx context.Context) {
 	}
 	missing := map[string]bool{}
 	for _, a := range accounts {
-		if a.State != stateActive || slices.Contains(users, a.Name) {
+		if a.State != stateActive || slices.ContainsFunc(users, func(u User) bool { return u.Name == a.Name }) {
 			continue
 		}
 		if !g.missing[a.Name] {

@@ -74,6 +74,9 @@ time if the terms are broken; kept while a Developer Kit subscription (€99/yea
 
 - From the part of the email before the @: lowercase, letters and digits, starting with a letter, padded with `app` to the
   6 characters minimum as today, cut at 16. If taken, append the first free of 1, 2, 3, 4…
+- **One app per email.** The email of a known account signs in to its app. When no account is known but a `whisksusers` object
+  already has that email in `spec.email` (compared without case), no second app is created: the page says "there is already an
+  account with this email", and the log names the user.
 - Taken means: an existing `whisksusers` object, an account being created, or a reserved name. If OpenServerless still
   answers 409, the next number is tried. `used_names` is dropped.
 
