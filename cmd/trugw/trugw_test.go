@@ -1062,6 +1062,11 @@ func TestPages(t *testing.T) {
 		}
 	}
 	// Every image of the animation is there.
+	// The player takes the first image of the tour as its own: one put before
+	// the stage (the logos of a price table, once) got the frames in its place.
+	if at, stage := strings.Index(body, `<div class="tour"`), strings.Index(body, `<div class="tour-stage"`); at < 0 || stage < at || strings.Contains(body[at:stage], "<img") {
+		t.Error("no image may come before the stage in the tour")
+	}
 	tour, _ := staticFiles.ReadFile("static/tour.js")
 	for part, n := range map[string]int{"claude-": 6, "trustant-": 6, "deploy": 0, "control": 0} {
 		if !strings.Contains(string(tour), "/static/tour/"+part) {
