@@ -154,6 +154,7 @@ func main() {
 	http.HandleFunc("/api/hermes/restart", handleHermesRestart)
 	http.HandleFunc("/api/hermes/view", handleHermesView)
 	go hermesStartup()
+	codexEnv() // Codex reads the whole AGENTS.md from the first session on (config.toml)
 	http.HandleFunc("/api/redeploy", handleRedeploy)
 	http.HandleFunc("/api/undeploy", handleUndeploy)
 	http.HandleFunc("/api/clean", handleClean)

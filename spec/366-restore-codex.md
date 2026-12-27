@@ -31,7 +31,7 @@ Codex and its ACP adapter are Apache-2.0, so they may ship in the image (#12).
 
 ### 4. Session behaviour
 
-- Codex reads the whole `AGENTS.md` of the app: at launch `main/launch.go` adds `project_doc_max_bytes = 262144` to `config.toml` in Codex's home (`CODEX_HOME`, or `~/.codex` in the VM) when the file does not set it. The default, 32768, is less than the app's instructions (about 64 KB), so Codex loaded half of them and warned in the chat.
+- Codex reads the whole `AGENTS.md` of the app: at server start and at launch `main/launch.go` adds `project_doc_max_bytes = 262144` to `config.toml` in Codex's home (`CODEX_HOME`, or `~/.codex` in the VM) when the file does not set it. The default, 32768, is less than the app's instructions (about 64 KB), so Codex loaded half of them and warned in the chat.
 - Codex runs in `agent-full-access`, applied before the reasoning effort; the session fails with a clear error if the adapter does not offer that mode. Hermes keeps asking for each approval.
 - Reasoning effort selector, remembered per agent.
 - Codex receives the app's managed MCP servers in `session/new`, `session/load`, `session/resume` and `session/fork`.
