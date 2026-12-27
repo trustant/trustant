@@ -4,8 +4,9 @@
 > What this plan says about removing Codex no longer applies.
 >
 > In the Docker image Hermes is now preinstalled: see
-> [367-hermes-image.md](367-hermes-image.md). The on-demand install below is for
-> the VM only.
+> [367-hermes-image.md](367-hermes-image.md), and `setup.sh` builds it in the VM
+> the same way. The on-demand install below is left for a VM whose `setup.sh`
+> has not run again yet.
 
 Remove Codex and Claude Code from the docker image and the dev VM. Add
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT, Nous

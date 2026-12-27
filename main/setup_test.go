@@ -237,12 +237,12 @@ func TestCodexHomeIsOnTheWorkspaceVolume(t *testing.T) {
 	}
 }
 
-// Hermes is pinned by one file, main/hermes.version. In the VM the server
-// installs it on demand, never setup.sh (spec/331-hermes.md); the image builds
-// it in, and the server starts its two services from there with the data on the
-// workspace volume (spec/367-hermes-image.md). The dashboard stays on loopback:
-// the Trustant session is its only login.
-func TestHermesIsBuiltInTheImageAndOnDemandInTheVM(t *testing.T) {
+// Hermes is pinned by one file, main/hermes.version. The image builds it in, and
+// the server starts its two services from there with the data on the workspace
+// volume; setup.sh builds it in the VM with the same script
+// (spec/367-hermes-image.md). The dashboard stays on loopback: the Trustant
+// session is its only login.
+func TestHermesIsBuiltInTheImageAndInTheVM(t *testing.T) {
 	read := func(path string) string {
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -253,8 +253,39 @@ func TestHermesIsBuiltInTheImageAndOnDemandInTheVM(t *testing.T) {
 	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(hermesCommit()) {
 		t.Fatalf("hermes.version must hold one commit SHA, got %q", hermesCommit())
 	}
-	if setup := read("../setup.sh"); strings.Contains(strings.ToLower(setup), "hermes-agent") || strings.Contains(setup, "hermes.version") {
-		t.Fatal("setup.sh must not install Hermes")
+	setup := read("../setup.sh")
+	build := strings.Index(setup, `bash image/hermes-build.sh "$HERMES_PIN" "$HERMES_ROOT"`)
+	if build < 0 || !strings.Contains(setup, "main/hermes.version") {
+		t.Fatal("setup.sh must build the pinned Hermes with the image's script")
+	}
+	const vmRoot = `HERMES_ROOT="$HOME/.local/share/trustant/hermes-agent"`
+	if !strings.Contains(setup, vmRoot) || !strings.Contains(read("../run.sh"), vmRoot) ||
+		!strings.Contains(read("../run.sh"), `export TRUSTANT_HERMES_ROOT="$HERMES_ROOT"`) {
+		t.Fatal("run.sh must give the server the Hermes that setup.sh builds")
+	}
+	// The VM too has one Node and one uv, those of Hermes: it is built before
+	// anything is installed with npm or uv, and nothing installs another.
+	var code []string
+	for _, line := range strings.Split(setup, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "#") {
+			code = append(code, line)
+		}
+	}
+	script := strings.Join(code, "\n")
+	for _, forbidden := range []string{"nodesource.com", "install -y nodejs", "astral.sh/uv"} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("setup.sh must not install a second Node or uv: found %q", forbidden)
+		}
+	}
+	for _, later := range []string{"npm install -g", "uv tool install", "(cd main/acp && ./setup.sh)"} {
+		if at := strings.Index(setup, later); at < build {
+			t.Fatalf("setup.sh: %q must come after the Hermes build", later)
+		}
+	}
+	for _, want := range []string{`ln -sfn "$target" "$HOME/.local/bin/${tool##*/}"`, "node-*/bin/node npm-*/bin/npm npm-*/bin/npx uv-*/uv uv-*/uvx"} {
+		if !strings.Contains(setup, want) {
+			t.Fatalf("setup.sh must link Hermes' Node, npm and uv into ~/.local/bin: missing %q", want)
+		}
 	}
 	if !strings.Contains(read("../image/image.sh"), "cp ../main/hermes.version hermes.version") {
 		t.Fatal("image.sh must stage the pin of the server")

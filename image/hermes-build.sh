@@ -28,14 +28,17 @@
 # image, without the browser, ffmpeg (over 400 MB, only for voice and video), the
 # desktop app and the optional backends.
 #
-# Scratch files stay in a temporary directory of the build stage, which is not
-# part of the image.
+# setup.sh runs it too, for the dev VM, with HERMES_NPM_PREFIX: the prefix of
+# `npm install -g` (default /usr/local, the image's).
+#
+# Scratch files go to a temporary directory, removed at the end.
 set -euo pipefail
 
 COMMIT="${1:?commit}"
 ROOT="${2:?root}"
 WORK="$(mktemp -d)"
 [ ! -e "$ROOT" ] || { echo "$ROOT already exists" >&2; exit 1; }
+trap 'chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 
 export HERMES_HOME="$WORK/home" PYTHONDONTWRITEBYTECODE=1
 
@@ -128,9 +131,10 @@ cp -a "$WORK/unused/scripts/whatsapp-bridge" scripts/
 # library (the interpreter and its extensions are not linked to it). Do not run
 # `strip` here: it breaks this Python build.
 mv "$HERMES_RUNTIME_DIR"/node-*/include "$WORK/unused/node-include"
-# The image's `npm install -g` must land in /usr/local, not inside Hermes: this is
-# npm's own builtin configuration file, read by every user and shell.
-printf 'prefix=/usr/local\n' >"$(dirname "$(dirname "$(readlink -f "$HERMES_RUNTIME_DIR"/npm-*/bin/npm)")")/npmrc"
+# `npm install -g` must land in /usr/local (the image) or in the user's prefix
+# (setup.sh), not inside Hermes: this is npm's own builtin configuration file,
+# read by every user and shell.
+printf 'prefix=%s\n' "${HERMES_NPM_PREFIX:-/usr/local}" >"$(dirname "$(dirname "$(readlink -f "$HERMES_RUNTIME_DIR"/npm-*/bin/npm)")")/npmrc"
 mkdir "$WORK/unused/libpython"
 mv "$HERMES_RUNTIME_DIR"/python-*/lib/libpython3*.so* "$WORK/unused/libpython/"
 

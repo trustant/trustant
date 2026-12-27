@@ -33,7 +33,7 @@
 
     // Which actions the modal offers for a status from /api/hermes/status.
     function actionsFor(status) {
-        // Part of the image (issue #367): nothing to install, only the services.
+        // Part of the image or built by setup.sh (issue #367): nothing to install, only the services.
         if (status && status.builtin) return [{ id: 'restart', label: 'Restart services' }];
         const job = (status && status.job) || {};
         if (job.running) return [];
@@ -103,7 +103,7 @@
             const job = status.job || {};
             // Part of the image: only the state of the services is left to show.
             intro.textContent = status.builtin
-                ? 'Hermes is part of this Trustant image. Its settings and sessions are kept in your workspace.'
+                ? 'Hermes is part of this Trustant installation. Its settings and sessions are kept in your workspace.'
                 : ON_DEMAND;
             for (const part of [overall, list, details]) part.classList.toggle('hidden', !!status.builtin);
             overall.firstChild.style.width = (job.percent || 0) + '%';

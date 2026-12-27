@@ -364,3 +364,15 @@ func TestHermesOfTheImage(t *testing.T) {
 		t.Fatalf("status = %s", rec.Body)
 	}
 }
+
+// After setup.sh builds Hermes in the VM, the units of an on-demand install
+// still run the old one: the server must see that and write them again.
+func TestHermesUnitRunsTheCurrentHermes(t *testing.T) {
+	unit := []byte(hermesSystemdUnit("d", "", "", "u", "/home/u", "/bin", hermesGatewayArgs))
+	if !hermesUnitRuns(unit, hermesBinary()) {
+		t.Fatal("a unit just rendered runs the current Hermes")
+	}
+	if hermesUnitRuns(unit, "/home/u/.local/share/trustant/hermes-agent/.venv/bin/hermes") {
+		t.Fatal("a unit of another Hermes must not pass")
+	}
+}

@@ -4,7 +4,7 @@ Hermes is part of the Docker image, in `/home/trustant/.hermes/hermes-agent`, an
 
 - The built Hermes takes **720 MB**, Node and uv included (Linux x64). The image no longer carries Node 24 and its own uv.
 - Stacked on #366, as asked.
-- The dev VM (`setup.sh`) does not change: Hermes stays on demand there.
+- The dev VM is the same: `setup.sh` builds Hermes first and uses its Node and uv (section 7).
 
 ## What we know (Hermes commit pinned in `main/hermes.version`)
 
@@ -54,6 +54,18 @@ Hermes is part of the Docker image, in `/home/trustant/.hermes/hermes-agent`, an
 - Go: `setup_test.go`, `hermes_test.go`; `tests/hermes.test.mjs`.
 - `spec/331-hermes.md`, `spec/build.md`, `spec/2a-config.md`, `AGENTS.md`.
 
+### 7. The dev VM: `setup.sh` builds Hermes first
+
+Asked after the first implementation: the VM must work like the image, with Codex and everything else on Hermes' Node and uv, and no other Node or uv installed.
+
+- Step 3 of `setup.sh`, before anything is installed with npm or uv, builds the pin with `image/hermes-build.sh` into `~/.local/share/trustant/hermes-agent`, owned by the user. Not `~/.hermes/hermes-agent`: in the VM `~/.hermes` is `HERMES_HOME`, and an on-demand install may be there. It is not deleted.
+- It rebuilds only when the commit or the build script changed (`.trustant-built`), after stopping the Hermes services. The build packages (`build-essential`, `python3`, `xz-utils`, `libatomic1`, ...) are installed with apt when missing.
+- `node`, `npm`, `npx`, `uv`, `uvx` are links in `~/.local/bin`, the first entry of PATH, to Hermes' copies. Setup fails if `node`, `npm` or `uv` resolve elsewhere.
+- No NodeSource and no `astral.sh/uv` installer. The `nodejs` package of an earlier setup is removed, unless another installed package needs it. The uv that ops brings stays, behind in PATH.
+- `hermes-build.sh` takes `HERMES_NPM_PREFIX` (default `/usr/local`, the image's): setup passes `~/.npm-global`. It now removes its scratch directory.
+- `run.sh` exports `TRUSTANT_HERMES_ROOT`, so the server behaves as in the image: `builtin` in the status, no install. At its start the server writes the systemd units again when they still run another Hermes (`hermesUnitsCurrent`).
+- Not changed: `./start.sh -i` (a server prepared for the gateway) still installs Node 24 from NodeSource to build the images; it runs no `setup.sh`.
+
 ## Checked
 
 - `hermes-build.sh` run for real (Linux x64, Python 3.12 as on Ubuntu 24.04), with one difference: Node 26.15.1 came from the GitHub `actions/node-versions` archive, because nodejs.org was not reachable.
@@ -64,7 +76,13 @@ Hermes is part of the Docker image, in `/home/trustant/.hermes/hermes-agent`, an
 
 - The viewer in Chrome with the real Hermes dashboard: pages, chat terminal over WebSocket, a configuration write; after Close the port is free and the sockets are closed.
 
+- **`setup.sh` in the dev VM** (Lima, Ubuntu 24.04 arm64), which had Node 24 from NodeSource and the uv of the installer: the build takes about 4 minutes and 704 MB; `node` 26.15.1, `npm` 12.2.2 and `uv` 0.13.5 resolve to Hermes; the `nodejs` package is removed; Pi, Codex 0.180.0, the MCP servers and TruACP install and build on them; a second run does not rebuild (48 s). Then `run.sh`: the two systemd services run from the built Hermes, the dashboard answers on 9119, and the full Go suite passes in the VM.
+- The rebase on `main` of 2026-12-27 (conflicts in `image/image.sh` and `spec/build.md`: both sides kept).
+
 ## Not checked yet
+
+- In the VM: a prompt answered by Pi, Hermes and Codex, and an app built and previewed on Node 26. npm 12 blocks the install scripts of dependencies (`esbuild` here); the TruACP build passed anyway.
+- `setup.sh` on Debian 12 (Python 3.11 starts the build there) and on WSL.
 
 - **The Docker build itself**, on arm64 and amd64, and the final image size compared with `main`.
 - The viewer through the real ingress, with an app running, and over HTTPS.

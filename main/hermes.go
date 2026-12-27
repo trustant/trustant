@@ -54,8 +54,9 @@ func hermesHome() string {
 	return filepath.Join(home, ".hermes")
 }
 
-// hermesImageBinary is the entry point of the Hermes that ships in the image,
-// whose root supervisord.ini gives in TRUSTANT_HERMES_ROOT; "" in the VM.
+// hermesImageBinary is the entry point of the Hermes that ships with Trustant:
+// built in the image, or by setup.sh in the VM. Its root is in
+// TRUSTANT_HERMES_ROOT (supervisord.ini, run.sh); "" when there is none.
 func hermesImageBinary() string {
 	root := strings.TrimSpace(os.Getenv("TRUSTANT_HERMES_ROOT"))
 	if root == "" {
