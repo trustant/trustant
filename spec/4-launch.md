@@ -810,12 +810,14 @@ or inconsistent inputs abort launch; these values must never enter generated
 application env files or maps. Standalone TruACP does not receive this managed
 contract.
 
-Launch passes `CODEX_HOME` to TruACP when the server has it, creating the
-directory. The image sets it to `~/workspace/.trustant/codex`, on the persistent
-volume, so the ChatGPT login of Codex survives a redeploy; the VM uses Codex's
-default `~/.codex` ([366-restore-codex.md](366-restore-codex.md)). In both,
-the server, at its start and at launch, adds `project_doc_max_bytes = 262144` to Codex's `config.toml` when the
-file does not set it, so Codex reads the whole `AGENTS.md` of the app. Claude Code is
+Launch passes `TRUSTANT_CODEX_API_KEY` to TruACP, the token of the Codex bridge
+(Codex runs on the configured AI, [366-restore-codex.md](366-restore-codex.md)),
+and `CODEX_HOME` when the server has it, creating the directory. The image sets
+it to `~/workspace/.trustant/codex`, on the persistent volume, so the sessions
+of Codex survive a redeploy; the VM uses Codex's default `~/.codex`. In both,
+`main/codex.go` writes Codex's `config.toml` at server start and at launch: the
+provider and model, and `project_doc_max_bytes = 262144` when the file does not
+set it, so Codex reads the whole `AGENTS.md` of the app. Claude Code is
 neither installed nor offered (issue #331).
 
 The same private process boundary carries
