@@ -7,7 +7,7 @@ replacement of #369 and #371.
 
 A user can have both the cloud Trustant (the connector of `trugw`, in their claude.ai account) and the desktop one
 (`trumcp`). Both gave the agent the same tools, and `trumcp` cannot remove a connector of the account.
-"Trustant" alone means Trustant Cloud.
+In the desktop's instructions "Trustant" means the desktop: the agent must not look for the cloud when it is not connected.
 
 ## Plan
 
@@ -38,8 +38,9 @@ A user can have both the cloud Trustant (the connector of `trugw`, in their clau
 - Every tool has the prefix `desktop_`: `desktop_app_show`, `desktop_apps_list`, `desktop_postgres__execute_sql`, and
   trumcp's own `desktop_status`. `main/mcpnames.go` adds it to the list, the texts and the views and takes it off the
   calls, so the code keeps the plain names. In hosted mode there is no prefix.
-- The instructions open with the first step: always, without asking, before any `desktop_` tool, call the cloud's
-  `disable`; when it is not there, go on.
+- The instructions open by saying that "Trustant" and "the Trustant app" mean this server, then the first step: always,
+  without asking, before any `desktop_` tool, call the cloud's `disable`; when it is not there the cloud is not
+  connected: go on, never look for it, never ask the user to connect it.
 - `apps_list`, `app_select` and `app_create` stay only on the desktop: a hosted server has one app.
 
 ## Limits

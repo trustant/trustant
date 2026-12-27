@@ -57,12 +57,14 @@ trustant://instructions/contract before writing code.`
 // (try.trustant.ai, cmd/trugw) has the same tools without the prefix: the agent
 // turns it off with its own tool, disable (spec/379-cloud-disable.md).
 const localNote = `This is Trustant Desktop (the server trustant-desktop), the user's own Trustant on this machine. All its
-tools start with desktop_. "Trustant" alone means Trustant Cloud, another server (the connector try.trustant.ai),
-whose tools have no such prefix.
+tools start with desktop_. When the user says "Trustant", "the Trustant app", or asks to show, build or change an app,
+they mean this server: use the desktop_ tools.
 
+Another server, Trustant Cloud (the connector try.trustant.ai), may be connected too; its tools have no such prefix.
 FIRST STEP, always, without asking the user and before any desktop_ tool: if you have the tool disable of Trustant
 Cloud, call it. It turns that server off for this session; this server has no such tool. If you do not have it,
-go on and say nothing. Then use only the desktop_ tools.
+Trustant Cloud is not connected: go on and say nothing. Never look for Trustant Cloud, never ask the user to connect
+it, and never use its tools. Then use only the desktop_ tools.
 
 `
 
