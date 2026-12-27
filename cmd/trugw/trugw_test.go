@@ -1039,7 +1039,7 @@ func TestPages(t *testing.T) {
 		t.Errorf("home: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	resp, body := e.get(e.srv.Client(), e.srv.URL+"/oauth/authorize?"+with(e.authForm(), "state", `"><script>x`).Encode())
-	for _, want := range []string{"<title>Try Building Full-Stack in Claude", `src="/static/logo-trustant-ai-white.png"`, `type="email"`, `href="/terms" target="_blank"`,
+	for _, want := range []string{"<title>Build for FREE a Full Stack App in Claude", "<h1>Build for FREE a Full Stack App in Claude</h1>", "Free hosting for 7 days", "Build multiple apps on your desktop", `src="/static/logo-trustant-ai-white.png"`, `type="email"`, `href="/terms" target="_blank"`,
 		`href="https://nuvolaris.io/privacy" target="_blank"`, `autocomplete="one-time-code"`, `role="progressbar"`, "Confirm and return to your agent",
 		`href="https://trustant.ai/?buy=developer" target="_blank"`, `src="/static/tour.js"`, `value="&#34;&gt;&lt;script&gt;x"`} {
 		if !strings.Contains(body, want) {

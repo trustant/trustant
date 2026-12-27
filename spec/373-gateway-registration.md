@@ -18,10 +18,9 @@ replaced by this one at the user's request.)
 **1. `https://try.trustant.ai`** redirects to Claude's own dialog for a new connector, with the name Trustant and the address
 `https://try.trustant.ai/mcp` filled in. The website's button "Try full-stack in Claude" does the same and needs no change.
 
-**2. Connect**, in Claude, opens our page (`/oauth/authorize`): a full page with the trustant.ai logo, the form at the left
-and, at the right, the animation of the website's home page that shows what can be done, in its four parts (build full-stack apps
-with Claude, code privately with local AI, deploy on your own servers, keep control of your code and data). On a phone the
-animation is below the form.
+**2. Connect**, in Claude, opens our page (`/oauth/authorize`): a full page with the trustant.ai logo, the form and,
+below it, the animation of the website's home page that shows what can be done, in its four parts (build full-stack apps
+with Claude, code privately with local AI, deploy on your own servers, keep control of your code and data).
 
 **3. Email**, with the two required boxes, terms of use (`/terms`) and privacy policy, which open in a new window. **Send me the
 activation code** mails 6 digits.
@@ -33,8 +32,9 @@ minute). "Send a new code" and "Change email" are there. If the creation fails, 
 
 **Coming back** with the same email and a new code finds the same app, with no creation.
 
-The page also has "Get the Developer Kit" (use local AI, build on your desktop machine, publish on your own servers), which opens
-`https://trustant.ai/?buy=developer`.
+The title is "Build for FREE a Full Stack App in Claude". Next to the form (below it on a phone) a card says "Free hosting for 7 days" and
+"Get the Developer Kit to keep your app" (keep your app, build multiple apps on your desktop, use local AI to build apps,
+publish on your own server); the link opens `https://trustant.ai/?buy=developer`. The animation is below both, as wide as the page's column.
 
 **The mail** has the look of the website's mails, with the code in the subject and in a large box, what to do next (enter
 the code, confirm, ask **Show Trustant app** in a new chat, build what you want), the Developer Kit, and:

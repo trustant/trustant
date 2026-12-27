@@ -113,7 +113,7 @@ func (g *Gateway) registerPages(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("GET /oauth/authorize", func(w http.ResponseWriter, r *http.Request) {
 		if q, ok := g.authRequestOf(w, r, r.URL.Query()); ok {
-			g.render(w, http.StatusOK, "connect.html", pageData{Title: "Try Building Full-Stack in Claude", Auth: &q})
+			g.render(w, http.StatusOK, "connect.html", pageData{Title: "Build for FREE a Full Stack App in Claude", Auth: &q})
 		}
 	})
 	// The users' published pages are on subdomains, the same site: these are
