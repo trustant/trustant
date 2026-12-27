@@ -235,11 +235,24 @@ restore_hosts() {
         || echo "warning: could not restore /etc/hosts from $KUBEFWD_SAVED_HOSTS" >&2
 }
 
+# sudo_alive PID — is the sudo supervisor still there? WHY not `kill -0`: while
+# sudo checks its policy it runs with every uid 0, and an unprivileged kill -0
+# then fails with EPERM although the process exists. Right after the VM boots
+# that phase lasts longer than the 0.1 s between two checks, so a starting
+# kubefwd was taken for dead, and the cleanup then waited for ever on a
+# supervisor it could not signal. bash reaps an ended job at once, so its
+# /proc entry goes away with it.
+sudo_alive() { [[ -e "/proc/$1" ]]; }
+
 # 6. wait until ^c and terminate everything
 cleanup() {
     echo "Shutting down..."
     if [[ -n "$AIR_PID" ]]; then
         kill "$AIR_PID" 2>/dev/null
+    fi
+    # An error before the PID was read: the child may have published it since.
+    if [[ ! "$KUBEFWD_PID" =~ ^[0-9]+$ && -n "${KUBEFWD_PID_FILE:-}" ]]; then
+        KUBEFWD_PID="$(cat "$KUBEFWD_PID_FILE" 2>/dev/null || true)"
     fi
     if [[ "$KUBEFWD_PID" =~ ^[0-9]+$ ]]; then
         # WHY: $! belongs to sudo, not to the privileged kubefwd child. Signal
@@ -252,15 +265,29 @@ cleanup() {
     elif [[ -n "$KUBEFWD_SUDO_PID" ]]; then
         # WHY: an error before the child publishes its PID must still release
         # the sudo supervisor instead of making EXIT cleanup wait forever.
-        kill -INT "$KUBEFWD_SUDO_PID" 2>/dev/null || true
+        sudo -n kill -INT "$KUBEFWD_SUDO_PID" 2>/dev/null || true
     fi
     if [[ -n "$KUBEFWD_SUDO_PID" ]]; then
         for _ in $(seq 1 50); do
-            kill -0 "$KUBEFWD_SUDO_PID" 2>/dev/null || break
+            sudo_alive "$KUBEFWD_SUDO_PID" || break
             sleep 0.1
         done
-        kill -TERM "$KUBEFWD_SUDO_PID" 2>/dev/null || true
-        wait "$KUBEFWD_SUDO_PID" 2>/dev/null || true
+        # Through sudo: the supervisor may not be ours to signal. It ends with
+        # its child, which kill_kubefwd stopped above; one that stays is left
+        # with a warning, so that this shutdown never waits for ever.
+        if sudo_alive "$KUBEFWD_SUDO_PID"; then
+            sudo -n kill -TERM "$KUBEFWD_SUDO_PID" 2>/dev/null || true
+            for _ in $(seq 1 30); do
+                sudo_alive "$KUBEFWD_SUDO_PID" || break
+                sleep 0.1
+            done
+        fi
+        if sudo_alive "$KUBEFWD_SUDO_PID"; then
+            echo "warning: the kubefwd supervisor $KUBEFWD_SUDO_PID is still running" >&2
+            disown "$KUBEFWD_SUDO_PID" 2>/dev/null || true # or the last wait blocks on it
+        else
+            wait "$KUBEFWD_SUDO_PID" 2>/dev/null || true
+        fi
     fi
     for port in 8910 5173 4096; do
         lsof -ti :"$port" | xargs kill 2>/dev/null
@@ -372,7 +399,7 @@ KUBEFWD_SUDO_PID=$!
 
 for _ in $(seq 1 50); do
     [[ -s "$KUBEFWD_PID_FILE" ]] && break
-    if ! kill -0 "$KUBEFWD_SUDO_PID" 2>/dev/null; then
+    if ! sudo_alive "$KUBEFWD_SUDO_PID"; then
         echo "kubefwd supervisor exited before recording its child PID:" >&2
         tail -n 80 "$KUBEFWD_LOG" >&2
         exit 1
