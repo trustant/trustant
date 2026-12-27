@@ -53,7 +53,7 @@ OFL licence) and served at `/static/` (no directory listing); the page CSP allow
 Claude --HTTPS :443--> Traefik: Ingress for <domain> and *.<domain>, with the certificate
                          '--> nginx proxy (as trulicense-proxy)
                                 |- try.trustant.ai          --> trugw
-                                |    |- /                        opens Claude's connector dialog (/terms: terms of use)
+                                |    |- /                        opens Claude's connector dialog (/terms: terms of use, /privacy: privacy policy)
                                 |    |- /oauth/*, /connect/*     sign-in: email, code, creation
                                 |    |- /mcp                      token -> user -> that user's pod /mcp
                                 |    '- creates users, pods, volumes; sends mail

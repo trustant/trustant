@@ -1040,7 +1040,7 @@ func TestPages(t *testing.T) {
 	}
 	resp, body := e.get(e.srv.Client(), e.srv.URL+"/oauth/authorize?"+with(e.authForm(), "state", `"><script>x`).Encode())
 	for _, want := range []string{"<title>Build for FREE a Full Stack App in Claude", "<h1>Build for FREE a Full Stack App in Claude</h1>", "Free hosting for 7 days", "Build multiple apps on your desktop", `src="/static/logo-trustant-ai-white.png"`, `type="email"`, `href="/terms" target="_blank"`,
-		`href="https://nuvolaris.io/privacy" target="_blank"`, `autocomplete="one-time-code"`, `role="progressbar"`, "Confirm and return to your agent",
+		`href="/privacy" target="_blank"`, `autocomplete="one-time-code"`, `role="progressbar"`, "Confirm and return to your agent",
 		`href="https://trustant.ai/?buy=developer" target="_blank"`, `src="/static/tour.js"`, `value="&#34;&gt;&lt;script&gt;x"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
@@ -1070,6 +1070,12 @@ func TestPages(t *testing.T) {
 			if resp, _ := e.get(e.srv.Client(), e.srv.URL+path+".webp"); resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/webp" {
 				t.Errorf("%s: %d %s", path, resp.StatusCode, resp.Header.Get("Content-Type"))
 			}
+		}
+	}
+	resp, body = e.get(e.srv.Client(), e.srv.URL+"/privacy")
+	for _, want := range []string{"<h1>Privacy Policy</h1>", "Last updated: August 2026", "Your Rights (GDPR)", "privacy@nuvolaris.io"} {
+		if resp.StatusCode != 200 || !strings.Contains(body, want) {
+			t.Errorf("the privacy policy (%d) lacks %q", resp.StatusCode, want)
 		}
 	}
 	resp, body = e.get(e.srv.Client(), e.srv.URL+"/terms")

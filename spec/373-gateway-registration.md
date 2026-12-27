@@ -11,7 +11,7 @@ replaced by this one at the user's request.)
 
 ## Before release (yours)
 
-**`https://nuvolaris.io/privacy` returns 404 today.** The page links to it, so it must be online.
+The privacy policy is a page of the gateway, `/privacy` (`pages/privacy.html`): the text of the Nuvolaris policy, August 2026.
 
 ## Flow
 

@@ -43,7 +43,7 @@ var pages = template.Must(template.ParseFS(pageFiles, "pages/*.html"))
 var staticFiles embed.FS
 
 const (
-	privacyURL = "https://nuvolaris.io/privacy"
+	privacyURL = "/privacy"
 	// The home page of the website, with its Local AI Developer Kit dialog open
 	// (?buy=developer, static/js/main.js there).
 	devKitURL = "https://trustant.ai/?buy=developer"
@@ -91,6 +91,9 @@ func (g *Gateway) registerPages(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		http.Redirect(w, r, g.claudeLink(), http.StatusFound)
+	})
+	mux.HandleFunc("GET /privacy", func(w http.ResponseWriter, r *http.Request) {
+		g.render(w, http.StatusOK, "privacy.html", pageData{Title: "Privacy Policy"})
 	})
 	mux.HandleFunc("GET /terms", func(w http.ResponseWriter, r *http.Request) {
 		g.render(w, http.StatusOK, "terms.html", pageData{Title: "Terms of use"})
