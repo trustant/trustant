@@ -1571,3 +1571,46 @@ func TestOneAppPerEmail(t *testing.T) {
 		t.Errorf("maria must have one app: %v %v", e.g.store.accounts(), e.cluster.users)
 	}
 }
+
+// Emails are stored and compared in one form, and a taken email gets no code.
+func TestNormalEmail(t *testing.T) {
+	for email, want := range map[string]string{" Maria.Rossi+Shop@Example.com ": "maria.rossi@example.com", "m.a.r.i.a+x+y@gmail.com": "maria@gmail.com",
+		"Ma.Ria@GoogleMail.com": "maria@gmail.com", "plain@example.com": "plain@example.com", "nothing": "nothing"} {
+		if got := normalEmail(email); got != want {
+			t.Errorf("%q: %q, want %q", email, got, want)
+		}
+	}
+	e := newEnv(t)
+	// The code goes to the address as typed; the account has the normal one.
+	if step, message := e.register("ma.ria+one@gmail.com"); step != stepDone {
+		t.Fatalf("%s %s", step, message)
+	}
+	if step, message := e.register("maria+two@googlemail.com"); step != stepDone {
+		t.Fatalf("%s %s", step, message)
+	}
+	accounts := e.g.store.accounts()
+	if len(accounts) != 1 || accounts[0].Email != "maria@gmail.com" || len(e.cluster.users) != 1 || e.cluster.emails[accounts[0].Name] != "maria@gmail.com" {
+		t.Errorf("one app for the same person: %+v %v", accounts, e.cluster.emails)
+	}
+	// An email that a user of the cluster has, and no account here: no code.
+	e.cluster.users["someone"], e.cluster.emails["someone"] = true, "D.up+old@GMail.com"
+	sent := len(e.mail.sent)
+	if _, err := e.g.startLogin(context.Background(), "dup+new@googlemail.com", ""); !errors.Is(err, errEmailTaken) {
+		t.Errorf("a code for a taken email: %v", err)
+	}
+	if len(e.mail.sent) != sent {
+		t.Error("a mail was sent for a taken email")
+	}
+	// An account stored as typed, before, is found by its normal form.
+	path := filepath.Join(t.TempDir(), "state.json")
+	if err := os.WriteFile(path, []byte(`{"accounts":{"old":{"name":"old","email":"O.ld+x@Gmail.com","state":"active"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := openStore(path, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, ok := st.byEmail("old@gmail.com"); !ok || a.Name != "old" {
+		t.Errorf("the old account is not found: %+v %v", a, ok)
+	}
+}

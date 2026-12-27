@@ -64,6 +64,34 @@ func validEmail(email string) bool {
 	return len(email) <= 254 && strings.IndexByte(email, '@') <= 64 && emailPattern.MatchString(email)
 }
 
+// normalEmail is the one form of an address, which is what is stored and
+// compared, so that a person has one app: lower case, no "+tag", and for Gmail
+// (googlemail.com is the same) no dots before the @.
+func normalEmail(email string) string {
+	local, domain, ok := strings.Cut(strings.ToLower(strings.TrimSpace(email)), "@")
+	if !ok {
+		return local
+	}
+	local, _, _ = strings.Cut(local, "+")
+	if domain == "googlemail.com" {
+		domain = "gmail.com"
+	}
+	if domain == "gmail.com" {
+		local = strings.ReplaceAll(local, ".", "")
+	}
+	return local + "@" + domain
+}
+
+// emailOwner is the OpenServerless user made for the email, if any.
+func emailOwner(users []User, email string) string {
+	for _, u := range users {
+		if normalEmail(u.Email) == email {
+			return u.Name
+		}
+	}
+	return ""
+}
+
 // baseName is the user name for an email: the letters and digits before the @,
 // 6 to 16 of them.
 func baseName(email string) string {
@@ -204,12 +232,23 @@ var (
 
 const createFailed = "Your app could not be created. Try again in a few minutes."
 
-// startLogin mails a code to the email. The answer is the same whether there
-// is an account or not.
-func (g *Gateway) startLogin(ctx context.Context, email, addr string) (string, error) {
-	email = strings.ToLower(strings.TrimSpace(email))
-	if !validEmail(email) {
+// startLogin mails a code to the address as typed; the login is of its normal
+// form. No code is sent when the email has no account here but an
+// OpenServerless user already has it: one app per email.
+func (g *Gateway) startLogin(ctx context.Context, to, addr string) (string, error) {
+	to = strings.ToLower(strings.TrimSpace(to))
+	email := normalEmail(to)
+	if !validEmail(to) || !validEmail(email) {
 		return "", errors.New("this email address is not valid")
+	}
+	if _, ok := g.store.byEmail(email); !ok {
+		// A list that fails stops nobody here: register checks again.
+		if users, err := g.cluster.Users(ctx); err != nil {
+			log.Printf("listing the users: %v", err)
+		} else if owner := emailOwner(users, email); owner != "" {
+			log.Printf("no code sent: the user %s already has this email", owner)
+			return "", errEmailTaken
+		}
 	}
 	now := g.now()
 	if addr != "" && !g.mails.take("addr "+addr, 10, now) {
@@ -222,7 +261,7 @@ func (g *Gateway) startLogin(ctx context.Context, email, addr string) (string, e
 		return "", errors.New("too many people are connecting now: try again in an hour")
 	}
 	code := randomCode()
-	if err := g.mail.Send(ctx, codeMail(g.cfg, email, code)); err != nil {
+	if err := g.mail.Send(ctx, codeMail(g.cfg, to, code)); err != nil {
 		log.Printf("a code was not sent: %v", err)
 		return "", errors.New("the email could not be sent: try again in a few minutes")
 	}
@@ -331,6 +370,7 @@ func (g *Gateway) endLogin(id string) (Account, bool) {
 // register makes sure that the owner of the email has an app; the login pages
 // follow it with progress.
 func (g *Gateway) register(email, addr string) error {
+	email = normalEmail(email)
 	if a, ok := g.store.byEmail(email); ok {
 		g.follow(a)
 		return nil
@@ -347,12 +387,12 @@ func (g *Gateway) register(email, addr string) error {
 	taken := map[string]bool{}
 	for _, u := range users {
 		taken[u.Name] = true
-		// One app per email: a user made for this email that we do not know
-		// (the account above would be it) means no second app.
-		if strings.EqualFold(strings.TrimSpace(u.Email), email) {
-			log.Printf("registering refused: the user %s already has this email", u.Name)
-			return errEmailTaken
-		}
+	}
+	// One app per email: a user made for this email that we do not know (the
+	// account above would be it) means no second app.
+	if owner := emailOwner(users, email); owner != "" {
+		log.Printf("registering refused: the user %s already has this email", owner)
+		return errEmailTaken
 	}
 	now := g.now()
 	if addr != "" && !g.signups.take("addr "+addr, g.cfg.SignupsPerAddr, now) {
