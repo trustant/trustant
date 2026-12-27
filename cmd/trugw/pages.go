@@ -39,7 +39,7 @@ var pages = template.Must(template.ParseFS(pageFiles, "pages/*.html"))
 // The trustant.ai look: its logo and its Inter font, served from the binary
 // (no remote font service).
 //
-//go:embed static/logo-trustant.png static/logo-trustant-ai-white.png static/InterVariable.woff2 static/tour.js static/tour static/pricing
+//go:embed static/logo-trustant.png static/logo-trustant-ai-white.png static/InterVariable.woff2 static/tour.js static/tour
 var staticFiles embed.FS
 
 const (
@@ -47,7 +47,7 @@ const (
 	// The home page of the website, with its Local AI Developer Kit dialog open
 	// (?buy=developer, static/js/main.js there).
 	devKitURL = "https://trustant.ai/?buy=developer"
-	// pricingURL has the price list and the downloads of the table in the Pricing tab.
+	// pricingURL is the website's pricing page, which the Pricing tab opens.
 	pricingURL = "https://trustant.ai/pricing/"
 )
 

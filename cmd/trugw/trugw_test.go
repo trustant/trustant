@@ -1044,7 +1044,7 @@ func TestPages(t *testing.T) {
 		t.Errorf("home: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	resp, body := e.get(e.srv.Client(), e.srv.URL+"/oauth/authorize?"+with(e.authForm(), "state", `"><script>x`).Encode())
-	for _, want := range []string{"<title>Build for FREE a Full Stack App in Claude", "<h1>Build for FREE a Full Stack App in Claude</h1>", "Free hosting for 7 days", "Build multiple apps on your desktop", `id="pricing-tab"`, "€99/year", "Starting from €1,499/year", "Monitoring and Backup", `src="/static/pricing/developer.png"`, `href="https://trustant.ai/pricing/"`, `src="/static/logo-trustant-ai-white.png"`, `type="email"`, `href="/terms" target="_blank"`,
+	for _, want := range []string{"<title>Build for FREE a Full Stack App in Claude", "<h1>Build for FREE a Full Stack App in Claude</h1>", "Free hosting for 7 days", "to keep the app, and more:", "Your app is hosted while the subscription is active", `<a id="pricing-tab" href="https://trustant.ai/pricing/" target="_blank"`, `src="/static/logo-trustant-ai-white.png"`, `type="email"`, `href="/terms" target="_blank"`,
 		`href="/privacy" target="_blank"`, `autocomplete="one-time-code"`, `role="progressbar"`, "Confirm and return to your agent",
 		`href="https://trustant.ai/?buy=developer" target="_blank"`, `src="/static/tour.js"`, `value="&#34;&gt;&lt;script&gt;x"`} {
 		if !strings.Contains(body, want) {
@@ -1075,11 +1075,6 @@ func TestPages(t *testing.T) {
 			if resp, _ := e.get(e.srv.Client(), e.srv.URL+path+".webp"); resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/webp" {
 				t.Errorf("%s: %d %s", path, resp.StatusCode, resp.Header.Get("Content-Type"))
 			}
-		}
-	}
-	for _, logo := range []string{"enterprise", "developer", "community"} {
-		if resp, _ := e.get(e.srv.Client(), e.srv.URL+"/static/pricing/"+logo+".png"); resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/png" {
-			t.Errorf("%s: %d %s", logo, resp.StatusCode, resp.Header.Get("Content-Type"))
 		}
 	}
 	resp, body = e.get(e.srv.Client(), e.srv.URL+"/privacy")

@@ -148,29 +148,13 @@ section:focus{outline:none}
 }
 
 .tour-parts{display:grid;grid-template-columns:repeat(5,1fr);gap:.5rem;margin:0 0 .9rem}
-.tour-parts button{background:none;color:var(--soft);border:1px solid var(--line);border-radius:10px;padding:.55rem .6rem;font-size:.875rem;line-height:1.3}
-.tour-parts button:hover{background:var(--hover);color:var(--ink)}
+.tour-parts button,.tour-parts a{background:none;color:var(--soft);border:1px solid var(--line);border-radius:10px;padding:.55rem .6rem;font-size:.875rem;font-weight:500;line-height:1.3;text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center}
+.tour-parts button:hover,.tour-parts a:hover{background:var(--hover);color:var(--ink)}
 .tour-parts button[aria-pressed=true]{color:var(--ink);border-color:var(--act);background:var(--card)}
 .tour-bar{display:flex;align-items:center;gap:.4rem;margin:.6rem 0 0}
 .tour-bar button{background:none;color:var(--ink);padding:0;width:2.2rem;height:2.2rem;font-size:.9rem}
 .tour-bar button:hover{color:var(--act)}
 .tour-bar input:not([type=hidden]){flex:1;min-width:0;width:auto;margin:0;padding:0;border:0;background:none;accent-color:var(--act)}
-.hid{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.price-wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:1rem}
-.price{width:100%;min-width:640px;border-collapse:collapse;font-size:.925rem;color:var(--ink)}
-.price th,.price td{padding:12px 16px;border-bottom:1px solid var(--line2);text-align:center;vertical-align:middle;font-weight:400}
-.price th[scope=row]{text-align:left;font-weight:500;color:var(--soft)}
-.price thead th{width:25%;padding:0}
-.price thead img{display:block;width:100%;height:auto;margin:0 auto}
-.price .money td{font-size:1.05rem;font-weight:700}
-.price tfoot td{border-bottom:0;padding-top:20px}
-.price tfoot .button{display:block;text-align:center}
-.price a.button.plain{background:none;color:var(--ink);border:1px solid var(--line2)}.price a.button.plain:hover{background:var(--hover);color:var(--ink)}
-.price .feat{background:var(--note)}
-.price sup{margin-left:3px;font-size:12px;font-weight:600}
-.price .yes,.price .no{font-size:1.5rem;font-weight:700;line-height:1}
-.price .yes{color:#3dd68c}.price .no{color:#e5484d}
-.price-note{margin:.75rem 0 0;text-align:center;font-size:.875rem;color:var(--soft)}
 @media (max-width:48rem){.top{grid-template-columns:minmax(0,1fr)}.tour-parts{grid-template-columns:repeat(2,1fr)}}
 </style>
 <main class="page">
@@ -213,8 +197,8 @@ section:focus{outline:none}
 <noscript><p class="error">Enable JavaScript to connect Trustant.</p></noscript>
 </div>
 <div class="card kit"><h2>Free hosting for 7 days</h2>
-<p><a href="{{.DevKitURL}}" target="_blank" rel="noopener">Get the Developer Kit</a> to keep your app</p>
-<ul><li>Keep your app</li><li>Build multiple apps on your desktop</li><li>Use local AI to build apps</li><li>Publish on your own server</li></ul></div>
+<p><a href="{{.DevKitURL}}" target="_blank" rel="noopener">Get the Developer Kit</a> to keep the app, and more:</p>
+<ul><li>Your app is hosted while the subscription is active</li><li>You can build multiple apps at the same time, privately, on your PC</li><li>You can use local AI to build your apps</li><li>You can publish them on your own server</li></ul></div>
 </div>
 <div class="tour" aria-label="What you can do with Trustant">
 <div class="tour-parts">
@@ -222,28 +206,7 @@ section:focus{outline:none}
 <button type="button" data-part="trustant">Code privately with local AI</button>
 <button type="button" data-part="deploy">Deploy on your own servers</button>
 <button type="button" data-part="control">Keep control of your code and data</button>
-<button type="button" id="pricing-tab" aria-pressed="false">Pricing</button>
-</div>
-<div id="pricing" hidden>
-<!-- The same table as the website's pricing page (website: templates/pricing.html). -->
-<div class="price-wrap"><table class="price">
-<thead><tr><th scope="col"><span class="hid">Feature</span></th><th scope="col"><img src="/static/pricing/enterprise.png" alt="Enterprise" width="800" height="267" loading="lazy"></th><th scope="col" class="feat"><img src="/static/pricing/developer.png" alt="Developer" width="800" height="267" loading="lazy"></th><th scope="col"><img src="/static/pricing/community.png" alt="Community" width="800" height="267" loading="lazy"></th></tr></thead>
-<tbody>
-<tr class="money"><th scope="row">Price</th><td>Starting from €1,499/year<sup aria-hidden="true">(1)</sup><span class="hid">Introductory price until 31/12/2026, then €2,999/year</span></td><td class="feat">€99/year</td><td>Free and Open Source</td></tr>
-<tr><th scope="row">Open Source Trustant<br>(AGPL license)</th><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td class="feat"><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td></tr>
-<tr><th scope="row">Open Source OpenServerless<br>(Apache license)</th><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td class="feat"><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td></tr>
-<tr><th scope="row">HTTP Publishing</th><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td class="feat"><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td><b>Self-hosted</b><sup aria-hidden="true">(2)</sup><span class="hid">: requires a self-hosted Apache OpenServerless installation</span></td></tr>
-<tr><th scope="row">Trustant Desktop Installer<br>(Windows/MacOS)</th><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td class="feat"><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td><span class="no" aria-hidden="true">✕</span><span class="hid">Not included</span></td></tr>
-<tr><th scope="row">TruServerless Package<br>(Ubuntu Linux ARM/Intel)</th><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td class="feat"><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td><span class="no" aria-hidden="true">✕</span><span class="hid">Not included</span></td></tr>
-<tr><th scope="row">Trustant Desktop/TruServerless Updates</th><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td class="feat"><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td><span class="no" aria-hidden="true">✕</span><span class="hid">Not included</span></td></tr>
-<tr><th scope="row">Installation support</th><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td class="feat"><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td><span class="no" aria-hidden="true">✕</span><span class="hid">Not included</span></td></tr>
-<tr><th scope="row">SSL certificates</th><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td class="feat"><span class="no" aria-hidden="true">✕</span><span class="hid">Not included</span></td><td><b>Self-hosted</b><sup aria-hidden="true">(2)</sup><span class="hid">: requires a self-hosted Apache OpenServerless installation</span></td></tr>
-<tr><th scope="row">Deployment Support</th><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td class="feat"><span class="no" aria-hidden="true">✕</span><span class="hid">Not included</span></td><td><span class="no" aria-hidden="true">✕</span><span class="hid">Not included</span></td></tr>
-<tr><th scope="row">Monitoring and Backup</th><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td class="feat"><span class="no" aria-hidden="true">✕</span><span class="hid">Not included</span></td><td><span class="no" aria-hidden="true">✕</span><span class="hid">Not included</span></td></tr>
-</tbody>
-<tfoot><tr><td></td><td><a class="button plain" href="{{.PricingURL}}" target="_blank" rel="noopener">Price List</a></td><td class="feat"><a class="button" href="{{.DevKitURL}}" target="_blank" rel="noopener">Buy</a></td><td><a class="button plain" href="{{.PricingURL}}" target="_blank" rel="noopener">Download</a></td></tr></tfoot>
-</table></div>
-<p class="price-note"><b>(1)</b> Introductory price until 31/12/2026, then €2,999/year<br><b>(2)</b> Requires a self-hosted Apache OpenServerless installation</p>
+<a id="pricing-tab" href="{{.PricingURL}}" target="_blank" rel="noopener">Pricing</a>
 </div>
 <div class="tour-stage" data-dir=""><img src="/static/tour/claude-1.webp" alt="">
 <div class="tour-box off"></div>
@@ -303,10 +266,6 @@ async function follow(){
  await sleep(500);
  $('#confirm [name=id]').value=id;show('confirm');$('#confirm button').focus();
 }
-// The Pricing tab shows the table in place of the animation, which it pauses (static/tour.js is not changed).
-const priced=on=>{$('#pricing').hidden=!on;$('.tour-stage').hidden=$('.tour-bar').hidden=on;$('#pricing-tab').setAttribute('aria-pressed',String(on))};
-$('#pricing-tab').addEventListener('click',()=>{if($('.tour-play').textContent.includes('\u2759'))$('.tour-play').click();document.querySelectorAll('[data-part]').forEach(p=>p.setAttribute('aria-pressed','false'));priced(true)});
-document.querySelectorAll('[data-part]').forEach(p=>p.addEventListener('click',()=>priced(false)));
 $('#confirm').addEventListener('submit',()=>setTimeout(()=>{$('#confirm button').disabled=true},0));
 </script>
 {{template "foot"}}

@@ -32,14 +32,12 @@ minute). "Send a new code" and "Change email" are there. If the creation fails, 
 
 **Coming back** with the same email and a new code finds the same app, with no creation.
 
-The title is "Build for FREE a Full Stack App in Claude". Next to the form (below it on a phone) a card says "Free hosting for 7 days" and
-"Get the Developer Kit to keep your app" (keep your app, build multiple apps on your desktop, use local AI to build apps,
-publish on your own server); the link opens `https://trustant.ai/?buy=developer`. The animation is below both, as wide as the page's column.
-The logo is centred. After the four parts of the animation there is a fifth tab, **Pricing**: it pauses the animation and shows, in its
-place, **the same table as the website's pricing page** (`templates/pricing.html` in the website repository): the columns
-Enterprise, Developer and Community with their logos (`static/pricing/*.png`, copied from the website), the price row, the ten
-feature rows and the two notes. Change the two together. The buttons are links, since the website's dialogs are not here:
-Buy opens `https://trustant.ai/?buy=developer`, Price List and Download open `https://trustant.ai/pricing/`.
+The title is "Build for FREE a Full Stack App in Claude". Next to the form (below it on a phone) a card says "Free hosting for 7 days"
+and "Get the Developer Kit to keep the app, and more:" (your app is hosted while the subscription is active; you can build multiple
+apps at the same time, privately, on your PC; you can use local AI to build your apps; you can publish them on your own server); the
+link opens `https://trustant.ai/?buy=developer`. The animation is below both, as wide as the page's column. The logo is centred.
+After the four parts of the animation there is a fifth entry, **Pricing**: a link that opens `https://trustant.ai/pricing/` in a
+new tab. The page has no price table of its own.
 
 **The mail** has the look of the website's mails, with the code in the subject and in a large box, what to do next (enter
 the code, confirm, ask **Show Trustant app** in a new chat, build what you want), the Developer Kit, and:
