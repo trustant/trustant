@@ -18,6 +18,7 @@
 {{template "head" .}}
 <style>
 .page{max-width:none;min-height:100vh;padding:1.75rem clamp(1rem,4vw,4rem);display:flex;flex-direction:column}
+.logo{align-self:center}
 .logo img{display:block;width:240px;height:auto}
 .cols{flex:1;width:100%;max-width:56rem;margin:0 auto;padding:clamp(1rem,4vh,3rem) 0 1.5rem}
 .top{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.25rem;align-items:start;margin:0 0 1.5rem}
@@ -146,7 +147,7 @@ section:focus{outline:none}
   display: none;
 }
 
-.tour-parts{display:grid;grid-template-columns:repeat(4,1fr);gap:.5rem;margin:0 0 .9rem}
+.tour-parts{display:grid;grid-template-columns:repeat(5,1fr);gap:.5rem;margin:0 0 .9rem}
 .tour-parts button{background:none;color:var(--soft);border:1px solid var(--line);border-radius:10px;padding:.55rem .6rem;font-size:.875rem;line-height:1.3}
 .tour-parts button:hover{background:var(--hover);color:var(--ink)}
 .tour-parts button[aria-pressed=true]{color:var(--ink);border-color:var(--act);background:var(--card)}
@@ -154,6 +155,14 @@ section:focus{outline:none}
 .tour-bar button{background:none;color:var(--ink);padding:0;width:2.2rem;height:2.2rem;font-size:.9rem}
 .tour-bar button:hover{color:var(--act)}
 .tour-bar input:not([type=hidden]){flex:1;min-width:0;width:auto;margin:0;padding:0;border:0;background:none;accent-color:var(--act)}
+.price{width:100%;border-collapse:separate;border-spacing:0;background:var(--card);border:1px solid var(--line);border-radius:16px}
+.price th,.price td{padding:.8rem 1rem;text-align:center;border-top:1px solid var(--line);font-weight:400}
+.price thead th,.price thead td{border-top:0}
+.price thead th{color:var(--ink);font-weight:600;font-size:1.05rem;vertical-align:top}
+.price thead small{display:block;color:var(--soft);font-weight:400;font-size:.875rem}
+.price tbody th{text-align:left;color:var(--ink)}
+.price .yes{color:var(--sage);font-weight:700}.price .no{color:var(--soft)}
+.price tfoot td{padding:1rem}
 @media (max-width:48rem){.top{grid-template-columns:minmax(0,1fr)}.tour-parts{grid-template-columns:repeat(2,1fr)}}
 </style>
 <main class="page">
@@ -205,7 +214,18 @@ section:focus{outline:none}
 <button type="button" data-part="trustant">Code privately with local AI</button>
 <button type="button" data-part="deploy">Deploy on your own servers</button>
 <button type="button" data-part="control">Keep control of your code and data</button>
+<button type="button" id="pricing-tab" aria-pressed="false">Pricing</button>
 </div>
+<table class="price" id="pricing" hidden>
+<thead><tr><td></td><th scope="col">Free<small>€0</small></th><th scope="col">Developer Kit<small>€99/year</small></th></tr></thead>
+<tbody>
+<tr><th scope="row">One app hosting</th><td>7 days</td><td class="yes">While subscribed</td></tr>
+<tr><th scope="row">Build multiple apps on your desktop</th><td class="no">–</td><td class="yes">✓</td></tr>
+<tr><th scope="row">Use local AI to build applications</th><td class="no">–</td><td class="yes">✓</td></tr>
+<tr><th scope="row">Publish on your own server</th><td class="no">–</td><td class="yes">✓</td></tr>
+</tbody>
+<tfoot><tr><td></td><td></td><td><a class="button" href="{{.DevKitURL}}" target="_blank" rel="noopener">Get the Developer Kit</a></td></tr></tfoot>
+</table>
 <div class="tour-stage" data-dir=""><img src="/static/tour/claude-1.webp" alt="">
 <div class="tour-box off"></div>
 <svg class="tour-arrow" viewBox="0 0 60 24" aria-hidden="true"><path d="M58 12H5M15 3 4 12l11 9"/></svg>
@@ -264,6 +284,10 @@ async function follow(){
  await sleep(500);
  $('#confirm [name=id]').value=id;show('confirm');$('#confirm button').focus();
 }
+// The Pricing tab shows the table in place of the animation, which it pauses (static/tour.js is not changed).
+const priced=on=>{$('#pricing').hidden=!on;$('.tour-stage').hidden=$('.tour-bar').hidden=on;$('#pricing-tab').setAttribute('aria-pressed',String(on))};
+$('#pricing-tab').addEventListener('click',()=>{if($('.tour-play').textContent.includes('\u2759'))$('.tour-play').click();document.querySelectorAll('[data-part]').forEach(p=>p.setAttribute('aria-pressed','false'));priced(true)});
+document.querySelectorAll('[data-part]').forEach(p=>p.addEventListener('click',()=>priced(false)));
 $('#confirm').addEventListener('submit',()=>setTimeout(()=>{$('#confirm button').disabled=true},0));
 </script>
 {{template "foot"}}

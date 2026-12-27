@@ -35,6 +35,9 @@ minute). "Send a new code" and "Change email" are there. If the creation fails, 
 The title is "Build for FREE a Full Stack App in Claude". Next to the form (below it on a phone) a card says "Free hosting for 7 days" and
 "Get the Developer Kit to keep your app" (keep your app, build multiple apps on your desktop, use local AI to build apps,
 publish on your own server); the link opens `https://trustant.ai/?buy=developer`. The animation is below both, as wide as the page's column.
+The logo is centred. After the four parts of the animation there is a fifth tab, **Pricing**: it pauses the animation and shows, in its
+place, a table with the columns Free and Developer Kit (€99/year): one app hosting (7 days / while subscribed), build multiple apps on
+your desktop, use local AI to build applications, publish on your own server, and the button to buy.
 
 **The mail** has the look of the website's mails, with the code in the subject and in a large box, what to do next (enter
 the code, confirm, ask **Show Trustant app** in a new chat, build what you want), the Developer Kit, and:
