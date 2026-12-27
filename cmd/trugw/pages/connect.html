@@ -155,14 +155,22 @@ section:focus{outline:none}
 .tour-bar button{background:none;color:var(--ink);padding:0;width:2.2rem;height:2.2rem;font-size:.9rem}
 .tour-bar button:hover{color:var(--act)}
 .tour-bar input:not([type=hidden]){flex:1;min-width:0;width:auto;margin:0;padding:0;border:0;background:none;accent-color:var(--act)}
-.price{width:100%;border-collapse:separate;border-spacing:0;background:var(--card);border:1px solid var(--line);border-radius:16px}
-.price th,.price td{padding:.8rem 1rem;text-align:center;border-top:1px solid var(--line);font-weight:400}
-.price thead th,.price thead td{border-top:0}
-.price thead th{color:var(--ink);font-weight:600;font-size:1.05rem;vertical-align:top}
-.price thead small{display:block;color:var(--soft);font-weight:400;font-size:.875rem}
-.price tbody th{text-align:left;color:var(--ink)}
-.price .yes{color:var(--sage);font-weight:700}.price .no{color:var(--soft)}
-.price tfoot td{padding:1rem}
+.hid{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.price-wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:1rem}
+.price{width:100%;min-width:640px;border-collapse:collapse;font-size:.925rem;color:var(--ink)}
+.price th,.price td{padding:12px 16px;border-bottom:1px solid var(--line2);text-align:center;vertical-align:middle;font-weight:400}
+.price th[scope=row]{text-align:left;font-weight:500;color:var(--soft)}
+.price thead th{width:25%;padding:0}
+.price thead img{display:block;width:100%;height:auto;margin:0 auto}
+.price .money td{font-size:1.05rem;font-weight:700}
+.price tfoot td{border-bottom:0;padding-top:20px}
+.price tfoot .button{display:block;text-align:center}
+.price a.button.plain{background:none;color:var(--ink);border:1px solid var(--line2)}.price a.button.plain:hover{background:var(--hover);color:var(--ink)}
+.price .feat{background:var(--note)}
+.price sup{margin-left:3px;font-size:12px;font-weight:600}
+.price .yes,.price .no{font-size:1.5rem;font-weight:700;line-height:1}
+.price .yes{color:#3dd68c}.price .no{color:#e5484d}
+.price-note{margin:.75rem 0 0;text-align:center;font-size:.875rem;color:var(--soft)}
 @media (max-width:48rem){.top{grid-template-columns:minmax(0,1fr)}.tour-parts{grid-template-columns:repeat(2,1fr)}}
 </style>
 <main class="page">
@@ -216,16 +224,27 @@ section:focus{outline:none}
 <button type="button" data-part="control">Keep control of your code and data</button>
 <button type="button" id="pricing-tab" aria-pressed="false">Pricing</button>
 </div>
-<table class="price" id="pricing" hidden>
-<thead><tr><td></td><th scope="col">Free<small>€0</small></th><th scope="col">Developer Kit<small>€99/year</small></th></tr></thead>
+<div id="pricing" hidden>
+<!-- The same table as the website's pricing page (website: templates/pricing.html). -->
+<div class="price-wrap"><table class="price">
+<thead><tr><th scope="col"><span class="hid">Feature</span></th><th scope="col"><img src="/static/pricing/enterprise.png" alt="Enterprise" width="800" height="267" loading="lazy"></th><th scope="col" class="feat"><img src="/static/pricing/developer.png" alt="Developer" width="800" height="267" loading="lazy"></th><th scope="col"><img src="/static/pricing/community.png" alt="Community" width="800" height="267" loading="lazy"></th></tr></thead>
 <tbody>
-<tr><th scope="row">One app hosting</th><td>7 days</td><td class="yes">While subscribed</td></tr>
-<tr><th scope="row">Build multiple apps on your desktop</th><td class="no">–</td><td class="yes">✓</td></tr>
-<tr><th scope="row">Use local AI to build applications</th><td class="no">–</td><td class="yes">✓</td></tr>
-<tr><th scope="row">Publish on your own server</th><td class="no">–</td><td class="yes">✓</td></tr>
+<tr class="money"><th scope="row">Price</th><td>Starting from €1,499/year<sup aria-hidden="true">(1)</sup><span class="hid">Introductory price until 31/12/2026, then €2,999/year</span></td><td class="feat">€99/year</td><td>Free and Open Source</td></tr>
+<tr><th scope="row">Open Source Trustant<br>(AGPL license)</th><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td class="feat"><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td></tr>
+<tr><th scope="row">Open Source OpenServerless<br>(Apache license)</th><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td class="feat"><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td></tr>
+<tr><th scope="row">HTTP Publishing</th><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td class="feat"><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td><b>Self-hosted</b><sup aria-hidden="true">(2)</sup><span class="hid">: requires a self-hosted Apache OpenServerless installation</span></td></tr>
+<tr><th scope="row">Trustant Desktop Installer<br>(Windows/MacOS)</th><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td class="feat"><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td><span class="no" aria-hidden="true">✕</span><span class="hid">Not included</span></td></tr>
+<tr><th scope="row">TruServerless Package<br>(Ubuntu Linux ARM/Intel)</th><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td class="feat"><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td><span class="no" aria-hidden="true">✕</span><span class="hid">Not included</span></td></tr>
+<tr><th scope="row">Trustant Desktop/TruServerless Updates</th><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td class="feat"><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td><span class="no" aria-hidden="true">✕</span><span class="hid">Not included</span></td></tr>
+<tr><th scope="row">Installation support</th><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td class="feat"><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td><span class="no" aria-hidden="true">✕</span><span class="hid">Not included</span></td></tr>
+<tr><th scope="row">SSL certificates</th><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td class="feat"><span class="no" aria-hidden="true">✕</span><span class="hid">Not included</span></td><td><b>Self-hosted</b><sup aria-hidden="true">(2)</sup><span class="hid">: requires a self-hosted Apache OpenServerless installation</span></td></tr>
+<tr><th scope="row">Deployment Support</th><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td class="feat"><span class="no" aria-hidden="true">✕</span><span class="hid">Not included</span></td><td><span class="no" aria-hidden="true">✕</span><span class="hid">Not included</span></td></tr>
+<tr><th scope="row">Monitoring and Backup</th><td><span class="yes" aria-hidden="true">✓</span><span class="hid">Included</span></td><td class="feat"><span class="no" aria-hidden="true">✕</span><span class="hid">Not included</span></td><td><span class="no" aria-hidden="true">✕</span><span class="hid">Not included</span></td></tr>
 </tbody>
-<tfoot><tr><td></td><td></td><td><a class="button" href="{{.DevKitURL}}" target="_blank" rel="noopener">Get the Developer Kit</a></td></tr></tfoot>
-</table>
+<tfoot><tr><td></td><td><a class="button plain" href="{{.PricingURL}}" target="_blank" rel="noopener">Price List</a></td><td class="feat"><a class="button" href="{{.DevKitURL}}" target="_blank" rel="noopener">Buy</a></td><td><a class="button plain" href="{{.PricingURL}}" target="_blank" rel="noopener">Download</a></td></tr></tfoot>
+</table></div>
+<p class="price-note"><b>(1)</b> Introductory price until 31/12/2026, then €2,999/year<br><b>(2)</b> Requires a self-hosted Apache OpenServerless installation</p>
+</div>
 <div class="tour-stage" data-dir=""><img src="/static/tour/claude-1.webp" alt="">
 <div class="tour-box off"></div>
 <svg class="tour-arrow" viewBox="0 0 60 24" aria-hidden="true"><path d="M58 12H5M15 3 4 12l11 9"/></svg>

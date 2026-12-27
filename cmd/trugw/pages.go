@@ -39,7 +39,7 @@ var pages = template.Must(template.ParseFS(pageFiles, "pages/*.html"))
 // The trustant.ai look: its logo and its Inter font, served from the binary
 // (no remote font service).
 //
-//go:embed static/logo-trustant.png static/logo-trustant-ai-white.png static/InterVariable.woff2 static/tour.js static/tour
+//go:embed static/logo-trustant.png static/logo-trustant-ai-white.png static/InterVariable.woff2 static/tour.js static/tour static/pricing
 var staticFiles embed.FS
 
 const (
@@ -47,15 +47,17 @@ const (
 	// The home page of the website, with its Local AI Developer Kit dialog open
 	// (?buy=developer, static/js/main.js there).
 	devKitURL = "https://trustant.ai/?buy=developer"
+	// pricingURL has the price list and the downloads of the table in the Pricing tab.
+	pricingURL = "https://trustant.ai/pricing/"
 )
 
 type pageData struct {
-	Title, Nonce, PrivacyURL, DevKitURL, Error string
-	Auth                                       *authRequest
+	Title, Nonce, PrivacyURL, DevKitURL, PricingURL, Error string
+	Auth                                                   *authRequest
 }
 
 func (g *Gateway) render(w http.ResponseWriter, status int, page string, d pageData) {
-	d.Nonce, d.PrivacyURL, d.DevKitURL = randomToken(), privacyURL, devKitURL
+	d.Nonce, d.PrivacyURL, d.DevKitURL, d.PricingURL = randomToken(), privacyURL, devKitURL, pricingURL
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
