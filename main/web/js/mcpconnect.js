@@ -54,7 +54,7 @@ window.McpConnect = (() => {
             steps: [
                 'Click the Trustant icon (menu bar on macOS, system tray on Windows), then open Enable MCP.',
                 'Check ' + AGENTS.map((a) => a.item).join(' and ') + ': a checkmark means the agent is connected to Trustant; click it again to disconnect.',
-                'Restart the agent, then ask it "list the Trustant apps" to see the available apps.',
+                'Restart the agent, then ask it "list the Trustant Desktop apps" to see the available apps.',
                 'An item is greyed out when that agent is not installed or was never started: its configuration file is missing. Start the agent once, then come back.',
             ],
         };

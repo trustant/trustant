@@ -18,10 +18,11 @@
 {{template "head" .}}
 <style>
 .page{max-width:none;min-height:100vh;padding:1.75rem clamp(1rem,4vw,4rem);display:flex;flex-direction:column}
+.logo{align-self:center}
 .logo img{display:block;width:240px;height:auto}
-.cols{flex:1;display:grid;grid-template-columns:minmax(18rem,26rem) minmax(0,1fr);gap:clamp(1.5rem,4vw,4rem);align-items:start;align-content:start;padding:clamp(1.5rem,7vh,5rem) 0 1.5rem}
+.cols{flex:1;width:100%;max-width:56rem;margin:0 auto;padding:clamp(1rem,4vh,3rem) 0 1.5rem}
+.top{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.25rem;align-items:start;margin:0 0 1.5rem}
 .page h1{font-size:clamp(1.7rem,2.6vw,2.4rem)}
-.one{white-space:nowrap}
 .check{display:flex;gap:.6rem;align-items:flex-start;font-weight:400;font-size:.95rem;color:var(--text);margin:0 0 .8rem}
 .check input:not([type=hidden]){display:inline-block;width:1.1rem;height:1.1rem;margin:.2rem 0 0;flex:none;accent-color:var(--act)}
 .go{width:100%;margin-top:.3rem;padding:.8rem 1.25rem;font-size:1.05rem}
@@ -30,10 +31,10 @@
 .links button{background:none;color:var(--act);padding:0;font-weight:400;border-radius:0;text-decoration:underline}
 .bar{height:14px;border-radius:7px;background:var(--bg);border:1px solid var(--line2);overflow:hidden;margin:.5rem 0 1rem}
 .bar div{height:100%;width:0;background:var(--act);transition:width .6s ease}
-.kit{margin:1.25rem 0 0;padding:.9rem 1.1rem;border:1px solid var(--line);border-radius:12px;font-size:.925rem}
-.kit a{font-weight:600;font-size:1.05rem}.kit ul{margin:.3rem 0 0;padding-left:1.1rem}.kit li{margin:0}
+.kit h2{color:var(--ink);font-size:1.25rem;font-weight:600;line-height:1.3;margin:0 0 .4rem}
+.kit p{margin:0 0 .6rem}.kit a{font-weight:600}.kit ul{margin:0;padding-left:1.1rem}
 section:focus{outline:none}
-.tour-stage{position:relative;margin:0 auto;max-width:100%;max-height:calc(100vh - 15rem);overflow:hidden;border-radius:12px;background:#0d0d0f;container-type:inline-size;--len:6cqw;--tx:50%;--ty:50%}
+.tour-stage{position:relative;margin:0 auto;max-width:100%;overflow:hidden;border-radius:12px;background:#0d0d0f;container-type:inline-size;--len:6cqw;--tx:50%;--ty:50%}
 .tour-stage img{position:absolute;inset:0;width:100%;height:100%}
 /* The highlight: its shadow dims the rest of the image. */
 .tour-box {
@@ -146,21 +147,21 @@ section:focus{outline:none}
   display: none;
 }
 
-.tour-parts{display:grid;grid-template-columns:repeat(4,1fr);gap:.5rem;margin:0 0 .9rem}
-.tour-parts button{background:none;color:var(--soft);border:1px solid var(--line);border-radius:10px;padding:.55rem .6rem;font-size:.875rem;line-height:1.3}
-.tour-parts button:hover{background:var(--hover);color:var(--ink)}
+.tour-parts{display:grid;grid-template-columns:repeat(5,1fr);gap:.5rem;margin:0 0 .9rem}
+.tour-parts button,.tour-parts a{background:none;color:var(--soft);border:1px solid var(--line);border-radius:10px;padding:.55rem .6rem;font-size:.875rem;font-weight:500;line-height:1.3;text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center}
+.tour-parts button:hover,.tour-parts a:hover{background:var(--hover);color:var(--ink)}
 .tour-parts button[aria-pressed=true]{color:var(--ink);border-color:var(--act);background:var(--card)}
 .tour-bar{display:flex;align-items:center;gap:.4rem;margin:.6rem 0 0}
 .tour-bar button{background:none;color:var(--ink);padding:0;width:2.2rem;height:2.2rem;font-size:.9rem}
 .tour-bar button:hover{color:var(--act)}
 .tour-bar input:not([type=hidden]){flex:1;min-width:0;width:auto;margin:0;padding:0;border:0;background:none;accent-color:var(--act)}
-@media (max-width:60rem){.cols{grid-template-columns:minmax(0,1fr);padding-top:1.5rem}.tour-stage{max-height:none}.tour-parts{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:48rem){.top{grid-template-columns:minmax(0,1fr)}.tour-parts{grid-template-columns:repeat(2,1fr)}}
 </style>
 <main class="page">
 <a class="logo" href="https://trustant.ai" target="_blank" rel="noopener"><img src="/static/logo-trustant-ai-white.png" width="240" height="57" alt="Trustant.AI"></a>
 <div class="cols">
-<div>
-<h1>Try Building <span class="one">Full-Stack</span> in Claude</h1>
+<h1>Build for FREE a Full Stack App in Claude</h1>
+<div class="top">
 <div class="card">
 <p class="error" id="error" role="alert" hidden></p>
 <form id="email">
@@ -195,8 +196,9 @@ section:focus{outline:none}
 </form>
 <noscript><p class="error">Enable JavaScript to connect Trustant.</p></noscript>
 </div>
-<div class="kit"><a href="{{.DevKitURL}}" target="_blank" rel="noopener">Get the Developer Kit</a>
-<ul><li>Use local AI</li><li>Build on your desktop machine</li><li>Publish on your own servers</li></ul></div>
+<div class="card kit"><h2>Free hosting for 7 days</h2>
+<p><a href="{{.DevKitURL}}" target="_blank" rel="noopener">Get the Developer Kit</a> to keep the app, and more:</p>
+<ul><li>Your app is hosted while the subscription is active</li><li>You can build multiple apps at the same time, privately, on your PC</li><li>You can use local AI to build your apps</li><li>You can publish them on your own server</li></ul></div>
 </div>
 <div class="tour" aria-label="What you can do with Trustant">
 <div class="tour-parts">
@@ -204,6 +206,7 @@ section:focus{outline:none}
 <button type="button" data-part="trustant">Code privately with local AI</button>
 <button type="button" data-part="deploy">Deploy on your own servers</button>
 <button type="button" data-part="control">Keep control of your code and data</button>
+<a id="pricing-tab" href="{{.PricingURL}}" target="_blank" rel="noopener">Pricing</a>
 </div>
 <div class="tour-stage" data-dir=""><img src="/static/tour/claude-1.webp" alt="">
 <div class="tour-box off"></div>

@@ -113,14 +113,6 @@ func claudeBin() (string, error) {
 	return "", errors.New("the claude command is not on PATH nor in ~/.local/bin")
 }
 
-func codexConfig() string {
-	if d := os.Getenv("CODEX_HOME"); d != "" {
-		return filepath.Join(d, "config.toml")
-	}
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".codex", "config.toml")
-}
-
 func configHome(home, xdg string) string {
 	if xdg = strings.TrimSpace(xdg); xdg != "" {
 		return xdg

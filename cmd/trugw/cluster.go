@@ -35,10 +35,13 @@ import (
 	"time"
 )
 
+// User is an OpenServerless user (a WhisksUser): its name and spec.email.
+type User struct{ Name, Email string }
+
 // Cluster is what the gateway needs; tests use a fake.
 type Cluster interface {
-	// Users are the names of the OpenServerless users.
-	Users(ctx context.Context) ([]string, error)
+	// Users are the OpenServerless users, with the email they were made for.
+	Users(ctx context.Context) ([]User, error)
 	// CreateUser makes the OpenServerless user and waits until it is ready;
 	// errNameTaken when the name is used or retained.
 	CreateUser(ctx context.Context, name, email, password string) error
@@ -156,10 +159,13 @@ func (k *kubeCluster) userPath(name string) string {
 	return "/apis/openserverless.org/v1/namespaces/" + k.cfg.OpsNamespace + "/whisksusers/" + name
 }
 
-func (k *kubeCluster) Users(ctx context.Context) ([]string, error) {
+func (k *kubeCluster) Users(ctx context.Context) ([]User, error) {
 	var list struct {
 		Kind  string
-		Items []struct{ Metadata struct{ Name string } }
+		Items []struct {
+			Metadata struct{ Name string }
+			Spec     struct{ Email string }
+		}
 	}
 	if err := k.do(ctx, http.MethodGet, strings.TrimSuffix(k.userPath(""), "/"), "", nil, &list); err != nil {
 		return nil, err
@@ -167,11 +173,11 @@ func (k *kubeCluster) Users(ctx context.Context) ([]string, error) {
 	if !strings.HasSuffix(list.Kind, "List") {
 		return nil, fmt.Errorf("the list of the users is a %q", list.Kind)
 	}
-	names := make([]string, 0, len(list.Items))
+	users := make([]User, 0, len(list.Items))
 	for _, u := range list.Items {
-		names = append(names, u.Metadata.Name)
+		users = append(users, User{Name: u.Metadata.Name, Email: u.Spec.Email})
 	}
-	return names, nil
+	return users, nil
 }
 
 func (k *kubeCluster) UserExists(ctx context.Context, name string) (bool, error) {

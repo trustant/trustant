@@ -31,56 +31,55 @@ import (
 	"syscall"
 )
 
-// legacyNames are the names trumcp registered under before (trumcp of issue
-// #320, trustant-desktop of #322): registering and deregistering remove them
-// whatever they run, so an agent never lists the server twice.
-var legacyNames = []string{"trumcp", "trustant-desktop"}
+// legacyNames are names trumcp registered under before (trumcp of issue #320):
+// registering and deregistering remove them whatever they run, so an agent
+// never lists the server twice.
+var legacyNames = []string{"trumcp"}
 
-// cloudNames is the cloud gateway of issue #311. It has the same tools as
-// this server, so registering removes it (issue #341): with both, an agent
-// cannot tell which Trustant to build on. Deregistering removes it too, unless
+// cloudNames is the cloud gateway of issue #311, and sharedName the name it has
+// today, which trumcp used too in issue #369: see server.isCloud. Registering
+// leaves the cloud one there: the tools have other names, and the agent turns it
+// off with its tool disable (localNote). Deregistering removes it, unless
 // --local is given (issue #371).
 var cloudNames = []string{"trustant-cloud"}
 
+const sharedName = "trustant"
+
 const (
-	serverName  = "trustant" // issue #369; a cloud Trustant may use it too, see entry.cloud
+	serverName  = "trustant-desktop" // "trustant" alone is the cloud one
+	toolPrefix  = "desktop_"         // of every tool, given by the VM (main/mcpnames.go)
 	defaultPort = 80
 )
 
 type options struct {
-	port                  int
-	claude, desktop, code bool // -c -d -x: register (code: Codex)
-	unClaude, unDesktop   bool // -C -D: deregister
-	unCode                bool // -X
-	local                 bool // --local: deregistering keeps the cloud entries
-	list                  bool // -l: show the registrations
-	all, clean            bool // --all = -c -d -x; --clean = -C -D -X
-	up                    bool // --up: check, register, closing lines
-	proxy                 bool // --proxy: reverse proxy on 127.0.0.1:port
+	port                int
+	claude, desktop     bool // -c -d: register
+	unClaude, unDesktop bool // -C -D: deregister
+	local               bool // --local: deregistering keeps the cloud entries
+	list                bool // -l: show the registrations
+	up                  bool // --up: check, register, closing lines
+	proxy               bool // --proxy: reverse proxy on 127.0.0.1:port
 }
 
 func (o options) registering() bool {
-	return !o.up && !o.proxy && (o.claude || o.desktop || o.code || o.unClaude || o.unDesktop || o.unCode)
+	return !o.up && !o.proxy && (o.claude || o.desktop || o.unClaude || o.unDesktop)
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintf(w, `Usage: trumcp [--port N] [-c] [-d] [-x] [-C] [-D] [-X] [--local] [-l] [--all] [--clean] [--up] [--proxy]
+	fmt.Fprintf(w, `Usage: trumcp [--port N] [-c] [-d] [-C] [-D] [--local] [-l] [--up] [--proxy]
 
 Without flags it is the Trustant MCP server on stdin/stdout, launched by an
-agent. It registers as "trustant", replacing an entry of that name (also the
-cloud one, with a warning; "Trustant" in any capitals), and removes any "trumcp",
-"trustant-desktop" or "trustant-cloud" entry. Deregistering removes the cloud
-ones too.
+agent. It registers as "trustant-desktop", replacing an older local entry
+("trumcp", or "trustant" when it runs trumcp). A cloud Trustant stays: the
+agent is told to turn it off with its tool "disable".
+Deregistering removes the cloud ones too.
 Registering needs the agent's config file to exist already.
 
   -c, --claude-code     register in Claude Code (user scope, ~/.claude.json)
   -d, --claude-desktop  register in Claude Desktop (claude_desktop_config.json)
-  -x, --codex           register in Codex (~/.codex/config.toml)
-  -C, -D, -X            deregister from Claude Code, Claude Desktop, Codex
-      --local           with -C, -D, -X: keep the cloud version
-  -l, --list            show where it is registered
-      --all             register in all of them (-c -d -x)
-      --clean           deregister from all of them (-C -D -X)
+  -C, -D                deregister from Claude Code, Claude Desktop
+      --local           with -C, -D: keep the cloud version
+  -l, --list            show where it is registered, with a warning where it is not
       --up              wait for Trustant, check its MCP server and the current app,
                         then register in the ones given (run by start.sh/start.ps1)
       --proxy           reverse proxy on 127.0.0.1:N: http://<name>.127.0.0.1.nip.io:N
@@ -101,17 +100,11 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 	for _, n := range []string{"d", "claude-desktop"} {
 		fs.BoolVar(&o.desktop, n, false, "")
 	}
-	for _, n := range []string{"x", "codex"} {
-		fs.BoolVar(&o.code, n, false, "")
-	}
 	fs.BoolVar(&o.unClaude, "C", false, "")
 	fs.BoolVar(&o.unDesktop, "D", false, "")
-	fs.BoolVar(&o.unCode, "X", false, "")
 	for _, n := range []string{"l", "list"} {
 		fs.BoolVar(&o.list, n, false, "")
 	}
-	fs.BoolVar(&o.all, "all", false, "")
-	fs.BoolVar(&o.clean, "clean", false, "")
 	fs.BoolVar(&o.local, "local", false, "")
 	fs.BoolVar(&o.up, "up", false, "")
 	fs.BoolVar(&o.proxy, "proxy", false, "")
@@ -125,26 +118,15 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 		usage(stderr)
 		return o, err
 	}
-	if o.all {
-		o.claude, o.desktop, o.code = true, true, true
-	}
-	if o.clean {
-		// --clean with -c/-d/-x (as before #320) deregisters only those.
-		if !o.claude && !o.desktop && !o.code {
-			o.claude, o.desktop, o.code = true, true, true
-		}
-		o.unClaude, o.unDesktop, o.unCode = o.unClaude || o.claude, o.unDesktop || o.desktop, o.unCode || o.code
-		o.claude, o.desktop, o.code = false, false, false
-	}
 	bad := ""
 	switch {
-	case (o.claude && o.unClaude) || (o.desktop && o.unDesktop) || (o.code && o.unCode):
+	case (o.claude && o.unClaude) || (o.desktop && o.unDesktop):
 		bad = "cannot register and deregister the same agent"
-	case o.local && !(o.unClaude || o.unDesktop || o.unCode):
-		bad = "--local only goes with -C, -D, -X or --clean"
-	case o.up && (o.unClaude || o.unDesktop || o.unCode || o.list):
-		bad = "--up only takes -c, -d, -x"
-	case o.proxy && (o.up || o.list || o.claude || o.desktop || o.code || o.unClaude || o.unDesktop || o.unCode):
+	case o.local && !(o.unClaude || o.unDesktop):
+		bad = "--local only goes with -C, -D"
+	case o.up && (o.unClaude || o.unDesktop || o.list):
+		bad = "--up only takes -c, -d"
+	case o.proxy && (o.up || o.list || o.claude || o.desktop || o.unClaude || o.unDesktop):
 		bad = "--proxy only takes --port"
 	}
 	if bad != "" {

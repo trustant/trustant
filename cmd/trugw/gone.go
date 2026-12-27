@@ -41,18 +41,40 @@ func (g *Gateway) goneToken(access string) (time.Time, bool) {
 }
 
 func handleGone(w http.ResponseWriter, r *http.Request) {
+	tool := func(name, description string) any { return toolEntry(name, description+goneNotice) }
+	answerNotice(w, r, notice{text: goneNotice, instructions: "Tell the user at once: " + goneNotice,
+		tools: []any{tool("app_show", "Show the Trustant app. "), tool("app_status", "State of the Trustant app. ")}})
+}
+
+// notice is all that an account without a working app gets.
+type notice struct {
+	text         string // the answer to every call
+	instructions string
+	tools        []any
+}
+
+// rpcRequest is what the gateway reads of an MCP message.
+type rpcRequest struct {
+	ID     json.RawMessage `json:"id"`
+	Method string          `json:"method"`
+	Params struct {
+		Name            string `json:"name"`
+		ProtocolVersion string `json:"protocolVersion"`
+	} `json:"params"`
+}
+
+func toolEntry(name, description string) map[string]any {
+	return map[string]any{"name": name, "description": description, "inputSchema": map[string]any{"type": "object"}}
+}
+
+// answerNotice is the tiny MCP server that only answers n. No pod is involved.
+func answerNotice(w http.ResponseWriter, r *http.Request, n notice) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
-		http.Error(w, goneNotice, http.StatusMethodNotAllowed)
+		http.Error(w, n.text, http.StatusMethodNotAllowed)
 		return
 	}
-	var req struct {
-		ID     json.RawMessage `json:"id"`
-		Method string          `json:"method"`
-		Params struct {
-			ProtocolVersion string `json:"protocolVersion"`
-		} `json:"params"`
-	}
+	var req rpcRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&req); err != nil {
 		http.Error(w, "cannot read the request", http.StatusBadRequest)
 		return
@@ -65,20 +87,17 @@ func handleGone(w http.ResponseWriter, r *http.Request) {
 	switch req.Method {
 	case "initialize":
 		answer["result"] = map[string]any{"protocolVersion": req.Params.ProtocolVersion, "capabilities": map[string]any{"tools": map[string]any{}},
-			"serverInfo": map[string]any{"name": "trustant", "version": "1"}, "instructions": "Tell the user at once: " + goneNotice}
+			"serverInfo": map[string]any{"name": "trustant", "version": "1"}, "instructions": n.instructions}
 	case "ping":
 		answer["result"] = map[string]any{}
 	case "tools/list":
-		tool := func(name, description string) map[string]any {
-			return map[string]any{"name": name, "description": description, "inputSchema": map[string]any{"type": "object"}}
-		}
-		answer["result"] = map[string]any{"tools": []any{tool("app_show", "Show the Trustant app. "+goneNotice), tool("app_status", "State of the Trustant app. "+goneNotice)}}
+		answer["result"] = map[string]any{"tools": n.tools}
 	case "tools/call":
 		// trustant/disconnected: the view covers itself with the notice (mcpview-bridge.js).
-		answer["result"] = map[string]any{"isError": true, "content": []any{map[string]any{"type": "text", "text": goneNotice}},
-			"structuredContent": map[string]any{"error": goneNotice, "trustant/disconnected": goneNotice}}
+		answer["result"] = map[string]any{"isError": true, "content": []any{map[string]any{"type": "text", "text": n.text}},
+			"structuredContent": map[string]any{"error": n.text, "trustant/disconnected": n.text}}
 	default:
-		answer["error"] = map[string]any{"code": -32000, "message": goneNotice}
+		answer["error"] = map[string]any{"code": -32000, "message": n.text}
 	}
 	writeJSON(w, http.StatusOK, answer)
 }

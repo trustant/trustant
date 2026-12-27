@@ -21,6 +21,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log"
@@ -197,6 +198,7 @@ func (g *Gateway) handleMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	background := r.Method != http.MethodPost
+	var req rpcRequest
 	if r.Method == http.MethodPost {
 		head, err := io.ReadAll(io.LimitReader(r.Body, 4096))
 		if err != nil {
@@ -204,10 +206,16 @@ func (g *Gateway) handleMCP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		background = len(head) < 4096 && polling.Match(head)
+		if len(head) < 4096 { // the messages handled here are short
+			json.Unmarshal(head, &req)
+		}
 		r.Body = struct {
 			io.Reader
 			io.Closer
 		}{io.MultiReader(bytes.NewReader(head), r.Body), r.Body}
+	}
+	if g.handleSwitch(w, r, a.Name, req) {
+		return
 	}
 	if background && !g.pods.running(a.Name) {
 		// The session went with the pod; a new one starts with a POST.
@@ -239,12 +247,18 @@ func (g *Gateway) handleMCP(w http.ResponseWriter, r *http.Request) {
 			// The user's token stays here; the pod knows only its own.
 			p.Out.Header.Set("Authorization", "Bearer "+a.PodToken)
 			p.Out.Header.Del("Cookie")
+			if req.Method == "tools/list" {
+				p.Out.Header.Del("Accept-Encoding") // addDisable reads the answer
+			}
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			resp.Header.Del("Set-Cookie")
 			if resp.StatusCode == http.StatusUnauthorized {
 				// Never the user's fault: a 401 would make Claude sign in again.
 				return errors.New("the pod refused the gateway's token")
+			}
+			if req.Method == "tools/list" {
+				return addDisable(resp)
 			}
 			return nil
 		},

@@ -515,7 +515,7 @@ func dataURI(name string, data []byte) string {
 
 // injectShim puts the shim, carrying version, first in <head>.
 func injectShim(html []byte, version string) []byte {
-	shim := "<script>" + strings.Replace(mcpAppShim, mcpAppVersionMark, version, 1) + "</script>"
+	shim := "<script>" + withToolPrefix(strings.Replace(mcpAppShim, mcpAppVersionMark, version, 1)) + "</script>"
 	if loc := headOpen.FindIndex(html); loc != nil {
 		var out bytes.Buffer
 		out.Write(html[:loc[1]])

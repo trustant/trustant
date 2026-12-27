@@ -23,6 +23,8 @@
 // traffic to the host: rpc keeps the host's error code, on hears notifications.
 (function () {
   var PROTOCOL = "2026-01-26";
+  // Of the tools' names on this server (mcpnames.go): the views use the plain ones.
+  var PREFIX = "__TRUSTANT_TOOL_PREFIX__";
   // Ids unique per bridge: in the workbench view's flat mode the shell's bridge
   // and a tab page's bridge listen on the same window.
   var seq = 0, pending = {}, listeners = {}, tag = Math.random().toString(36).slice(2, 8);
@@ -141,7 +143,7 @@
   function call(name, args) {
     return ready.then(function () {
       if (TV.unsupported) throw unsupportedError();
-      return request("tools/call", { name: name, arguments: args || {} });
+      return request("tools/call", { name: PREFIX + name, arguments: args || {} });
     }).then(function (r) {
       if (r && r.isError) throw new Error(text(r) || name + " failed");
       return r;
@@ -198,5 +200,5 @@
   }
   function on(method, fn) { (listeners[method] = listeners[method] || []).push(fn); }
 
-  var TV = window.TV = { ready: ready, call: call, data: data, say: say, open: open, unsupported: false, notice: notice, rpc: rpc, on: on, attach: attach };
+  var TV = window.TV = { prefix: PREFIX, ready: ready, call: call, data: data, say: say, open: open, unsupported: false, notice: notice, rpc: rpc, on: on, attach: attach };
 })();

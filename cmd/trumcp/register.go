@@ -23,15 +23,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-)
-
-const (
-	codexBegin = "# >>> trustant mcp >>>"
-	codexEnd   = "# <<< trustant mcp <<<"
 )
 
 // quiet silences done: --up prints its own lines.
@@ -56,7 +50,7 @@ func warn(format string, a ...any) { fmt.Fprintf(os.Stderr, "⚠ "+format+"\n", 
 
 func register(o options) error {
 	exe := ""
-	if o.claude || o.desktop || o.code {
+	if o.claude || o.desktop {
 		var err error
 		if exe, err = os.Executable(); err != nil {
 			return err
@@ -75,10 +69,7 @@ func isGoRun(exe string) bool {
 	return strings.Contains(filepath.ToSlash(exe), "/go-build")
 }
 
-// accountNote: what a config file cannot tell (issue #371).
-const accountNote = "A Trustant connector added in your claude.ai account is not in these files: if you have one, remove it in the claude.ai settings"
-
-// registerAs registers (-c -d -x) and deregisters (-C -D -X) in each agent.
+// registerAs registers (-c -d) and deregisters (-C -D) in each agent.
 func registerAs(o options, exe string) error {
 	args := []string{}
 	if o.port != defaultPort {
@@ -95,7 +86,6 @@ func registerAs(o options, exe string) error {
 	}{
 		{o.claude, o.unClaude, claudeCode},
 		{o.desktop, o.unDesktop, desktop},
-		{o.code, o.unCode, codex},
 	} {
 		if a.add {
 			errs = append(errs, a.fn(add, exe, args))
@@ -103,9 +93,6 @@ func registerAs(o options, exe string) error {
 		if a.remove {
 			errs = append(errs, a.fn(how, "", nil))
 		}
-	}
-	if (o.claude || o.desktop) && !quiet {
-		fmt.Println("  " + accountNote)
 	}
 	return errors.Join(errs...)
 }
@@ -156,7 +143,7 @@ func jsonEntry(raw json.RawMessage) entry {
 	return e
 }
 
-// cloud tells a cloud Trustant registered as serverName from ours (issue
+// cloud tells a cloud Trustant registered as sharedName from ours (issue
 // #369): it has a url, or runs a bridge to one (npx mcp-remote <url>).
 func (e entry) cloud() bool {
 	if e.URL != "" {
@@ -181,7 +168,7 @@ func (e entry) String() string {
 type mode int
 
 const (
-	add       mode = iota // register: every other Trustant goes
+	add       mode = iota // register: every other local Trustant goes, cloud ones stay
 	keepNone              // deregister: every Trustant goes, cloud ones included
 	keepCloud             // deregister with --local: cloud ones stay
 )
@@ -196,9 +183,9 @@ func isOneOf(name string, names ...string) bool {
 	return slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, name) })
 }
 
-// isCloud: only the gateway uses cloudNames; serverName is shared (issue #369).
+// isCloud: only the gateway uses cloudNames; trumcp used sharedName too (issue #369).
 func (s server) isCloud() bool {
-	return isOneOf(s.name, cloudNames...) || isOneOf(s.name, serverName) && s.cloud()
+	return isOneOf(s.name, cloudNames...) || isOneOf(s.name, sharedName) && s.cloud()
 }
 
 // ours finds the Trustant entries, whatever the capitals: the gateway
@@ -206,7 +193,7 @@ func (s server) isCloud() bool {
 func ours(all map[string]entry) []server {
 	var found []server
 	for name, e := range all {
-		if isOneOf(name, serverName) || isOneOf(name, legacyNames...) || isOneOf(name, cloudNames...) {
+		if isOneOf(name, serverName, sharedName) || isOneOf(name, legacyNames...) || isOneOf(name, cloudNames...) {
 			found = append(found, server{name, e})
 		}
 	}
@@ -214,10 +201,10 @@ func ours(all map[string]entry) []server {
 	return found
 }
 
-// split separates the entries that go from the ones --local keeps.
+// split separates the entries that go from the cloud ones that stay.
 func split(found []server, m mode) (gone, kept []server) {
 	for _, s := range found {
-		if m == keepCloud && s.isCloud() {
+		if m != keepNone && s.isCloud() {
 			kept = append(kept, s)
 		} else {
 			gone = append(gone, s)
@@ -230,8 +217,6 @@ func split(found []server, m mode) (gone, kept []server) {
 func report(agent string, m mode, gone, kept []server, now entry) {
 	for _, s := range gone {
 		switch {
-		case m == add && s.isCloud():
-			notice("%s: the cloud %s (%s) was replaced by the local one; to use the cloud again, add it again", agent, s.name, s)
 		case s.isCloud():
 			done("%s: %s removed, the cloud version (%s)", agent, s.name, s)
 		case m == add && isOneOf(s.name, serverName):
@@ -304,7 +289,7 @@ func claudeCode(m mode, exe string, args []string) error {
 	}
 	report("Claude Code", m, gone, kept, now)
 	if m == add {
-		done("Claude Code: %s -> %s (%s mcp, user scope)", serverName, now, bin)
+		done("Claude Code: %s registered -> %s (%s mcp, user scope)", serverName, now, bin)
 	}
 	return errors.Join(errs...)
 }
@@ -361,28 +346,35 @@ func desktop(m mode, exe string, args []string) error {
 	}
 	report("Claude Desktop", m, gone, kept, now)
 	if m == add {
-		done("Claude Desktop: %s -> %s (%s)", serverName, now, path)
+		done("Claude Desktop: %s registered -> %s (%s)", serverName, now, path)
 	} else {
 		done("Claude Desktop: %s updated", path)
 	}
 	return nil
 }
 
-// listRegistrations prints, for each agent, where trumcp is registered (-l). A
-// cloud Trustant is not trumcp: alone, it counts as not registered.
+// listRegistrations prints, for each agent, where trumcp is registered (-l):
+// a ✓ line when it is, a ⚠ line when it is not. A cloud Trustant is not
+// trumcp: alone, it counts as not registered.
 func listRegistrations(w io.Writer) {
-	show := func(agent, path string, read func() (map[string]entry, error)) {
-		if _, err := os.Stat(path); err != nil {
-			fmt.Fprintf(w, "%-15s no config (%s)\n", agent, path)
-			return
+	for _, a := range []struct{ agent, path string }{
+		{"Claude Code", claudeCodeConfig()},
+		{"Claude Desktop", desktopConfig()},
+	} {
+		line := func(mark, format string, v ...any) {
+			fmt.Fprintf(w, "%s %-15s "+format+" (%s)\n", append(append([]any{mark, a.agent}, v...), a.path)...)
 		}
-		all, err := read()
+		if _, err := os.Stat(a.path); err != nil {
+			line("⚠", "trumcp is not registered: no config")
+			continue
+		}
+		servers, err := jsonServers(a.path)
 		if err != nil {
-			fmt.Fprintf(w, "%-15s %s: %v\n", agent, path, err)
-			return
+			line("⚠", "trumcp is not registered: %v", err)
+			continue
 		}
 		var local, cloud []server
-		for _, s := range ours(all) {
+		for _, s := range ours(jsonEntries(servers)) {
 			if s.isCloud() {
 				cloud = append(cloud, s)
 			} else if isOneOf(s.name, serverName) {
@@ -390,208 +382,24 @@ func listRegistrations(w io.Writer) {
 			}
 		}
 		for _, s := range local {
-			fmt.Fprintf(w, "%-15s %s -> %s (%s)\n", agent, s.name, s, path)
+			line("✓", "%s -> %s", s.name, s)
 		}
 		for _, s := range cloud {
-			state := "not registered"
+			mark, state := "⚠", "trumcp is not registered"
 			if len(local) > 0 {
-				state = "also there"
+				mark, state = "✓", "also there"
 			}
-			fmt.Fprintf(w, "%-15s %s: %s is the cloud version, %s (%s)\n", agent, state, s.name, s, path)
+			line(mark, "%s: %s is the cloud version, %s", state, s.name, s)
 		}
 		if len(local)+len(cloud) == 0 {
-			fmt.Fprintf(w, "%-15s not registered (%s)\n", agent, path)
+			line("⚠", "trumcp is not registered")
 		}
 	}
-	fromJSON := func(path string) func() (map[string]entry, error) {
-		return func() (map[string]entry, error) {
-			servers, err := jsonServers(path)
-			return jsonEntries(servers), err
-		}
-	}
-	show("Claude Code", claudeCodeConfig(), fromJSON(claudeCodeConfig()))
-	show("Claude Desktop", desktopConfig(), fromJSON(desktopConfig()))
-	show("Codex", codexConfig(), func() (map[string]entry, error) {
-		data, err := os.ReadFile(codexConfig())
-		return codexEntries(string(data)), err
-	})
 }
-
-// codexTable matches the header of [mcp_servers.<name>] and of its sub-tables;
-// the name may be quoted.
-var codexTable = regexp.MustCompile(`^\[\s*mcp_servers\s*\.\s*(?:"([^"]*)"|'([^']*)'|([A-Za-z0-9_-]+))\s*([.\]])`)
-
-// codexName is the server a table header belongs to ("" for any other line).
-func codexName(line string) (name string, sub bool) {
-	m := codexTable.FindStringSubmatch(strings.TrimSpace(line))
-	if m == nil {
-		return "", false
-	}
-	return m[1] + m[2] + m[3], m[4] == "."
-}
-
-// codexEntries reads the [mcp_servers.<name>] tables.
-func codexEntries(text string) map[string]entry {
-	all := map[string]entry{}
-	lines := strings.Split(text, "\n")
-	name, sub := "", false
-	for i, line := range lines {
-		s := strings.TrimSpace(line)
-		if strings.HasPrefix(s, "[") {
-			if name, sub = codexName(s); name != "" {
-				all[name] = all[name] // a sub-table alone counts too
-			}
-			continue
-		}
-		k, v, ok := strings.Cut(s, "=")
-		if !ok || name == "" || sub {
-			continue
-		}
-		e := all[name]
-		switch strings.Trim(strings.TrimSpace(k), `"'`) {
-		case "command":
-			codexValue(v, nil, &e.Command)
-		case "args":
-			codexValue(v, lines[i+1:], &e.Args)
-		case "url":
-			codexValue(v, nil, &e.URL)
-		}
-		all[name] = e
-	}
-	return all
-}
-
-// codexValue decodes a TOML string or array of strings, which is JSON but for
-// 'literal' strings and a trailing comma. A comment may follow it; an array may
-// go on in the next lines.
-func codexValue(v string, more []string, to any) {
-	v = strings.TrimSpace(v)
-	if s, ok := to.(*string); ok && strings.HasPrefix(v, "'") {
-		*s, _, _ = strings.Cut(v[1:], "'")
-		return
-	}
-	if list, ok := to.(*[]string); ok {
-		v = strings.Join(append([]string{v}, more...), "\n")
-		*list = nil
-		for _, m := range codexItem.FindAllString(v, -1) {
-			if m == "]" {
-				return
-			}
-			var item string
-			if m[0] == '\'' {
-				item = strings.Trim(m, "'")
-			} else if m[0] == '"' {
-				json.Unmarshal([]byte(m), &item)
-			} else {
-				continue // a comment
-			}
-			*list = append(*list, item)
-		}
-		return
-	}
-	json.NewDecoder(strings.NewReader(v)).Decode(to)
-}
-
-var codexItem = regexp.MustCompile(`"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|#[^\n]*|\]`)
 
 func backup(path string, old []byte) error {
 	if len(old) == 0 {
 		return nil
 	}
 	return writeAtomic(path+".bak", old, 0600)
-}
-
-func codex(m mode, exe string, args []string) error {
-	path := codexConfig()
-	old, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		if m != add {
-			return nil
-		}
-		return needConfig("Codex", path)
-	}
-	if err != nil {
-		return fmt.Errorf("Codex: %w", err)
-	}
-	gone, kept := split(ours(codexEntries(string(old))), m)
-	names := make([]string, len(gone))
-	for i, s := range gone {
-		names[i] = s.name
-	}
-	now := entry{Command: exe, Args: args}
-	text := codexStrip(string(old), names...)
-	if m == add {
-		if strings.TrimSpace(text) != "" {
-			text += "\n"
-		}
-		text += codexBlock(exe, args)
-	} else if text == string(old) {
-		report("Codex", m, gone, kept, now)
-		return nil
-	}
-	if err := backup(path, old); err != nil {
-		return fmt.Errorf("Codex: %w", err)
-	}
-	if err := writeAtomic(path, []byte(text), 0600); err != nil {
-		return fmt.Errorf("Codex: %w", err)
-	}
-	report("Codex", m, gone, kept, now)
-	if m == add {
-		done("Codex: %s -> %s (%s)", serverName, now, path)
-	} else {
-		done("Codex: %s updated", path)
-	}
-	return nil
-}
-
-func codexBlock(exe string, args []string) string {
-	// A JSON string or array of strings is valid TOML too.
-	command, _ := json.Marshal(exe)
-	list, _ := json.Marshal(args)
-	return fmt.Sprintf("%s\n[mcp_servers.%s]\ncommand = %s\nargs = %s\n%s\n", codexBegin, serverName, command, list, codexEnd)
-}
-
-// codexStrip drops the managed block (whatever table it holds) and any other
-// [mcp_servers.<name>] table of the given names.
-func codexStrip(text string, names ...string) string {
-	lines := strings.Split(text, "\n")
-	hasEnd := func(from int) bool {
-		for _, l := range lines[from:] {
-			if strings.TrimSpace(l) == codexEnd {
-				return true
-			}
-		}
-		return false
-	}
-	var out []string
-	skip, table, changed := false, false, false
-	for i, line := range lines {
-		s := strings.TrimSpace(line)
-		switch {
-		case s == codexBegin:
-			skip, changed = hasEnd(i), true // an unterminated block drops only its table
-			continue
-		case s == codexEnd:
-			skip, table, changed = false, false, true
-			continue
-		case skip:
-			continue
-		}
-		if strings.HasPrefix(s, "[") {
-			name, _ := codexName(s)
-			table = name != "" && slices.Contains(names, name)
-		}
-		if table {
-			changed = true
-			continue
-		}
-		out = append(out, line)
-	}
-	if !changed {
-		return text
-	}
-	if t := strings.TrimRight(strings.Join(out, "\n"), "\n"); t != "" {
-		return t + "\n"
-	}
-	return ""
 }

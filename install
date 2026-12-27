@@ -67,14 +67,14 @@ cat <<EOF
 
 **********************************************************************
 * IMPORTANT:
-* 1. BEFORE starting, close Claude Desktop or Codex.
+* 1. BEFORE starting, close Claude Desktop and Claude Code.
 *    If you do not do this now, you will need to restart them.
 * 2. Open a terminal, cd $DEST and type ./start.sh
 * 3. Downloading and installing the first time can take a few minutes
 *    because it creates a virtual machine - wait until a browser window
 *    with "Select your AI provider" opens.
-* 4. Start (or restart) Claude Desktop or Codex and ask
-*    "show trustant app" and "list trustant apps" to start.
+* 4. Start (or restart) Claude Desktop or Claude Code and ask
+*    "list trustant desktop apps" to start.
 * 5. You can terminate with ^C. Repeat these instructions to start again.
 * 6. Publishing your apps requires a TruServerless or Apache OpenServerless
 *    installation. Visit https://trustant.ai to learn how to get one.
@@ -349,14 +349,14 @@ echo > /dev/null <<"out-null" ###
 
 **********************************************************************
 * IMPORTANT:
-* 1. BEFORE starting, close Claude Desktop or Codex.
+* 1. BEFORE starting, close Claude Desktop and Claude Code.
 *    If you do not do this now, you will need to restart them.
 * 2. Open PowerShell, cd $Dest and type .\start.ps1
 * 3. Downloading and installing the first time can take a few minutes
 *    because it creates a virtual machine - wait until a browser window
 *    with "Select your AI provider" opens.
-* 4. Start (or restart) Claude Desktop or Codex and ask
-*    "show trustant app" and "list trustant apps" to start.
+* 4. Start (or restart) Claude Desktop or Claude Code and ask
+*    "list trustant desktop apps" to start.
 * 5. You can terminate with ^C. Repeat these instructions to start again.
 * 6. Publishing your apps requires a TruServerless or Apache OpenServerless
 *    installation. Visit https://trustant.ai to learn how to get one.

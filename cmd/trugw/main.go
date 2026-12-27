@@ -132,6 +132,8 @@ type Gateway struct {
 	signups *limiter // per hour
 	mails   *limiter // codes sent per hour
 
+	disabled disabledSet // the connections that use Trustant Desktop instead
+
 	mu      sync.Mutex
 	logins  map[string]*login // sign-ins in progress, by the id their page has
 	codes   map[string]authCode
@@ -252,6 +254,7 @@ func main() {
 				g.pods.stopIdle(ctx)
 				g.watch(ctx)
 				g.cleanup(false)
+				g.disabled.prune(g.now())
 			case <-ctx.Done():
 				return
 			}

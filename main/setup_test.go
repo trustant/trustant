@@ -636,6 +636,13 @@ func TestRunOwnsOneNamespaceWideKubefwd(t *testing.T) {
 		}
 	}
 
+	// A starting sudo has every uid 0 for a moment, and an unprivileged kill -0
+	// then says it is gone: the start aborted and the cleanup waited for ever.
+	if strings.Contains(run, `kill -0 "$KUBEFWD_SUDO_PID"`) || !strings.Contains(run, `sudo_alive() { [[ -e "/proc/$1" ]]; }`) ||
+		strings.Count(run, `sudo_alive "$KUBEFWD_SUDO_PID"`) < 4 {
+		t.Fatal("run.sh must test the sudo supervisor through /proc (sudo_alive), never with kill -0")
+	}
+
 	// A forwarder left by an earlier run holds the loopback addresses and
 	// /etc/hosts entries the new one needs, so the spawn below dies before its
 	// supervisor can record a child PID. Step 1's lsof sweep cannot catch it:

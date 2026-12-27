@@ -255,7 +255,10 @@ func TestMCPToolsResourcesAndFiles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tools[tool.Name] = true
+		if !strings.HasPrefix(tool.Name, "desktop_") {
+			t.Errorf("tool %s without the desktop_ prefix", tool.Name)
+		}
+		tools[strings.TrimPrefix(tool.Name, "desktop_")] = true
 	}
 	for _, want := range []string{"app_status", "app_save", "app_publish", "publish_status", "app_show", "action_deploy", "action_list",
 		"action_invoke", "files_list", "files_read", "files_write", "files_delete", "files_search", "apps_list", "app_select", "app_create"} {
@@ -270,7 +273,7 @@ func TestMCPToolsResourcesAndFiles(t *testing.T) {
 	}
 
 	res, err := cs.ReadResource(context.Background(), &mcp.ReadResourceParams{URI: "trustant://instructions/openserverless"})
-	if err != nil || len(res.Contents) != 1 || res.Contents[0].Text != openserverlessInstructionsMd {
+	if err != nil || len(res.Contents) != 1 || res.Contents[0].Text != mcpNamed(openserverlessInstructionsMd) {
 		t.Fatalf("instructions resource: %v", err)
 	}
 	prompt, err := cs.GetPrompt(context.Background(), &mcp.GetPromptParams{Name: "build_fullstack_app", Arguments: map[string]string{"goal": "a todo app"}})
@@ -461,9 +464,9 @@ func TestMCPInstructionsWalkthrough(t *testing.T) {
 	for _, h := range []bool{false, true} {
 		old := hosted.Enabled
 		hosted.Enabled = h
-		text := mcpInstructions()
+		text, show := mcpInstructions(), mcpNamed("call app_show FIRST")
 		hosted.Enabled = old
-		for _, want := range []string{"Please walk me through what it can do", "call app_show FIRST", "Describe the app you want, and I will build it"} {
+		for _, want := range []string{"Please walk me through what it can do", show, "Describe the app you want, and I will build it"} {
 			if i := strings.Index(text, want); i < 0 || i > 2500 {
 				t.Errorf("hosted=%v: %q must be near the start of the instructions, it is at %d", h, want, i)
 			}

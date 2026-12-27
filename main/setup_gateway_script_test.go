@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -33,6 +34,9 @@ type gwBox struct{ *sslBox }
 
 func newGWBox(t *testing.T) gwBox {
 	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("the gateway scripts run only on Linux (base64 -w0, /proc/net/if_inet6)")
+	}
 	for _, tool := range []string{"bash", "jq", "awk", "sed"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("%s not available", tool)
@@ -296,5 +300,40 @@ func TestBuildK3sTouchesNothingElse(t *testing.T) {
 	runtime, _ := os.ReadFile("../image/runtime.sh")
 	if !strings.Contains(string(runtime), "io.cri-containerd.pinned=pinned") {
 		t.Error("loaded images must be pinned")
+	}
+}
+
+// TestLogGateway: log-gateway.sh shows the log and, with -d, only the lines
+// about the cloud tools (#379).
+func TestLogGateway(t *testing.T) {
+	dir := t.TempDir()
+	putFile(t, filepath.Join(dir, "sudo"), `#!/bin/sh
+echo "$*" >> "`+dir+`/args"
+echo "a: other"
+echo "a: new connection, cloud ENABLED"
+echo "a: cloud DISABLED by the agent, connection 12345678"
+`)
+	if err := os.Chmod(filepath.Join(dir, "sudo"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) string {
+		cmd := exec.Command("bash", append([]string{"../util/log-gateway.sh"}, args...)...)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %v: %s", args, err, out)
+		}
+		return string(out)
+	}
+	if out := run("-1"); strings.Count(out, "\n") != 3 || strings.Contains(out, "\x1b") {
+		t.Errorf("all: %q", out)
+	}
+	if out := run("-1", "-d"); strings.Contains(out, "other") || !strings.Contains(out, "ENABLED") || !strings.Contains(out, "DISABLED") {
+		t.Errorf("-d: %q", out)
+	}
+	args, _ := os.ReadFile(filepath.Join(dir, "args"))
+	want := "k3s kubectl -n trustant-gateway logs deployment/trugw --tail=200\nk3s kubectl -n trustant-gateway logs deployment/trugw --tail=-1\n"
+	if string(args) != want {
+		t.Errorf("kubectl calls:\n%s", args)
 	}
 }

@@ -98,6 +98,7 @@ func openStore(path string, now func() time.Time) (*Store, error) {
 		if a.State == "pending" { // of #311; the email is proven at each sign-in now
 			a.State = stateActive
 		}
+		a.Email = normalEmail(a.Email) // stored as typed before #379
 	}
 	return st, st.saveLocked()
 }

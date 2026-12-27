@@ -102,6 +102,13 @@ Tracking or killing only `$!` (the `sudo` wrapper) is invalid because it can
 leave cleanup racing with an immediate restart. Never start one forwarder per
 service and never modify resolver configuration.
 
+Whether the `sudo` supervisor is still there is read from `/proc/<pid>` (`sudo_alive`), never with `kill -0`: while sudo
+checks its policy every uid is 0 and an unprivileged `kill -0` fails although the process exists. Right after the VM boots
+that lasts longer than the 0.1 s between two checks, so a kubefwd that was starting was reported as "kubefwd supervisor
+exited before recording its child PID", and the cleanup then waited for ever on a supervisor it could not signal, with
+`trumcp --up` on the host waiting its 5 minutes for a server that would not come. The cleanup now reads the child PID
+again when it has none, signals the supervisor through `sudo`, and leaves one that does not end with a warning.
+
 2d. ensure the local (CPU) ollama is serving on :11434 (OLLAMA_ENDPOINT);
 start.sh installs it in the VM, so only start one if nothing is listening.
 

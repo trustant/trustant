@@ -412,7 +412,7 @@ func mcpCatalog() map[string]any {
 
 // renderView puts the bridge script into a view page.
 func renderView(page string) string {
-	return strings.Replace(page, mcpViewBridgeMark, "<script>"+mcpViewBridge+"</script>", 1)
+	return strings.Replace(page, mcpViewBridgeMark, "<script>"+withToolPrefix(mcpViewBridge)+"</script>", 1)
 }
 
 func viewResource(uri, name, title, desc, page string) (*mcp.Resource, mcp.ResourceHandler) {

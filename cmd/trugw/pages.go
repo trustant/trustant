@@ -43,19 +43,21 @@ var pages = template.Must(template.ParseFS(pageFiles, "pages/*.html"))
 var staticFiles embed.FS
 
 const (
-	privacyURL = "https://nuvolaris.io/privacy"
+	privacyURL = "/privacy"
 	// The home page of the website, with its Local AI Developer Kit dialog open
 	// (?buy=developer, static/js/main.js there).
 	devKitURL = "https://trustant.ai/?buy=developer"
+	// pricingURL is the website's pricing page, which the Pricing tab opens.
+	pricingURL = "https://trustant.ai/pricing/"
 )
 
 type pageData struct {
-	Title, Nonce, PrivacyURL, DevKitURL, Error string
-	Auth                                       *authRequest
+	Title, Nonce, PrivacyURL, DevKitURL, PricingURL, Error string
+	Auth                                                   *authRequest
 }
 
 func (g *Gateway) render(w http.ResponseWriter, status int, page string, d pageData) {
-	d.Nonce, d.PrivacyURL, d.DevKitURL = randomToken(), privacyURL, devKitURL
+	d.Nonce, d.PrivacyURL, d.DevKitURL, d.PricingURL = randomToken(), privacyURL, devKitURL, pricingURL
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
@@ -92,6 +94,9 @@ func (g *Gateway) registerPages(mux *http.ServeMux) {
 		w.Header().Set("Cache-Control", "no-store")
 		http.Redirect(w, r, g.claudeLink(), http.StatusFound)
 	})
+	mux.HandleFunc("GET /privacy", func(w http.ResponseWriter, r *http.Request) {
+		g.render(w, http.StatusOK, "privacy.html", pageData{Title: "Privacy Policy"})
+	})
 	mux.HandleFunc("GET /terms", func(w http.ResponseWriter, r *http.Request) {
 		g.render(w, http.StatusOK, "terms.html", pageData{Title: "Terms of use"})
 	})
@@ -113,7 +118,7 @@ func (g *Gateway) registerPages(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("GET /oauth/authorize", func(w http.ResponseWriter, r *http.Request) {
 		if q, ok := g.authRequestOf(w, r, r.URL.Query()); ok {
-			g.render(w, http.StatusOK, "connect.html", pageData{Title: "Try Building Full-Stack in Claude", Auth: &q})
+			g.render(w, http.StatusOK, "connect.html", pageData{Title: "Build for FREE a Full Stack App in Claude", Auth: &q})
 		}
 	})
 	// The users' published pages are on subdomains, the same site: these are

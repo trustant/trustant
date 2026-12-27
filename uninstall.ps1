@@ -40,7 +40,7 @@ $BinDir = Join-Path $env:USERPROFILE '.local\bin'
 Write-Host @"
 This removes Trustant from this machine:
   - the Trustant WSL distribution
-  - the Trustant MCP server from Claude Code, Claude Desktop and Codex
+  - the Trustant MCP server from Claude Code and Claude Desktop
   - $BinDir\trumcp.exe
   - the folder $Here
     INCLUDING workspace\ and workbench\: ALL YOUR APPS ARE DELETED
@@ -72,7 +72,7 @@ Get-ChildItem -Path $BinDir -Filter 'trumcp.exe*' -ErrorAction SilentlyContinue 
     try {
         Remove-Item -Force $_.FullName -ErrorAction Stop
     } catch {
-        Write-Host "WARNING: $($_.TargetObject) is in use - close Claude Code, Claude Desktop and Codex, then delete it"
+        Write-Host "WARNING: $($_.TargetObject) is in use - close Claude Code and Claude Desktop, then delete it"
     }
 }
 
@@ -85,4 +85,4 @@ try {
     Write-Host 'Close the programs using it and delete the folder yourself.'
     exit 1
 }
-Write-Host 'Trustant has been uninstalled. Restart Claude Code, Claude Desktop or Codex to drop the MCP server.'
+Write-Host 'Trustant has been uninstalled. Restart Claude Code or Claude Desktop to drop the MCP server.'

@@ -41,7 +41,7 @@ func TestStartScriptsOwnMCPRegistrationLifetime(t *testing.T) {
 			`} finally {`,
 			`& $script:McpBin @cleanFlags`,
 			`$_.ToUpper() }) + '--local'`,
-			`& $bin --clean`,
+			`& $bin -C -D`,
 			`env "TRUSTANT_FROM_START=$fromStart" bash ./run.sh`,
 			`TRUSTANT_SKIP_MCP=1 bash ./start.sh -m`,
 			`Write-Warn 'no MCP server has been registered (-v): add it with .\start.ps1 -m'`,

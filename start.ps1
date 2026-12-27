@@ -91,8 +91,8 @@ function Write-Warn { param([string]$m) Write-Host "!!  $m" -ForegroundColor Yel
 function Write-Step { param([string]$m) Write-Host "--- $m ---" -ForegroundColor Cyan }
 
 # --- trumcp install helpers (issue #296) ---------------------------------------
-# trumcp.exe is the stdio MCP server of every open Claude Code / Claude Desktop /
-# Codex session, so it is usually RUNNING when start.ps1 runs again. Windows
+# trumcp.exe is the stdio MCP server of every open Claude Code / Claude Desktop
+# session, so it is usually RUNNING when start.ps1 runs again. Windows
 # refuses to overwrite or delete a running exe but allows renaming it, so the
 # install works like start.sh's `cp .tmp && mv -f`: copy to .tmp, rename the
 # current binary aside (.old), rename the new one into place. The agents keep
@@ -120,7 +120,7 @@ function Move-TrumcpAside {
     return $old
 }
 
-# The parents of the processes running trumcp.exe (claude.exe, Codex...), for
+# The parents of the processes running trumcp.exe (claude.exe...), for
 # the message when the binary cannot be replaced or deleted.
 function Get-TrumcpUsers {
     $list = @()
@@ -248,7 +248,7 @@ Usage: .\start.ps1 [options]
   -s, -Stop         terminate the distro, keeping it (re-run to restart)
   -k, -Destroy      unregister the distro - DELETES its Linux filesystem
   -c, -Clean        remove every MCP installation: unregister trumcp from
-                    Claude Code, Claude Desktop and Codex, delete trumcp.exe
+                    Claude Code and Claude Desktop, delete trumcp.exe
   -User name        mirror a different user name (default: your Windows name)
   -Distro name      WSL instance name (default: trudev)
   -BaseDistro name  image to install from (default: Ubuntu-24.04)
@@ -260,8 +260,8 @@ Usage: .\start.ps1 [options]
 
 # --- -c / -Clean: remove the MCP installations --------------------------------
 # The counterpart of ./start.sh -c. Touches no distro, so it runs before any
-# WSL check. trumcp --clean deregisters from all of them (not -C -D -X: the
-# installed trumcp may predate #320).
+# WSL check. trumcp -C -D deregisters from both agents, a cloud Trustant
+# included (issue #379: no Codex, no --clean).
 if ($Clean) {
     $bin = Get-TrumcpBin
     Remove-OldTrumcp $bin
@@ -270,15 +270,15 @@ if ($Clean) {
         Restore-Console
         exit 0
     }
-    & $bin --clean
-    if ($LASTEXITCODE -ne 0) { Write-Warn 'trumcp --clean reported errors' }
+    & $bin -C -D
+    if ($LASTEXITCODE -ne 0) { Write-Warn 'trumcp -C -D reported errors' }
     # A running agent holds the exe: it cannot be deleted, only renamed aside
     # (issue #296); the next start deletes it once the agents have restarted.
     try {
         Remove-Item -Force $bin -ErrorAction Stop
-        Write-Ok "MCP server removed from Claude Code, Claude Desktop and Codex, and $bin deleted"
+        Write-Ok "MCP server removed from Claude Code and Claude Desktop, and $bin deleted"
     } catch {
-        Write-Ok 'MCP server removed from Claude Code, Claude Desktop and Codex'
+        Write-Ok 'MCP server removed from Claude Code and Claude Desktop'
         $users = Get-TrumcpUsers
         try {
             $old = Move-TrumcpAside $bin
@@ -722,7 +722,6 @@ function Register-Mcp {
     # would turn a redirected (2>&1) stderr line into a terminating error.
     $ErrorActionPreference = 'Continue'
     $flags = @(); $names = @(); $missing = @()
-    $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
     # An agent counts only when its config file exists: trumcp registers only
     # there (issue #320) and never creates one.
     $claudeDir = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { $env:USERPROFILE }
@@ -736,12 +735,10 @@ function Register-Mcp {
         (Test-Path (Join-Path $env:LOCALAPPDATA 'Claude-Data\claude_*\claude_desktop_config.json'))) {
         $flags += '-d'; $names += 'Claude Desktop'
     } else { $missing += 'Claude Desktop' }
-    if (Test-Path (Join-Path $codexHome 'config.toml')) { $flags += '-x'; $names += 'Codex' }
-    else { $missing += 'Codex' }
     if ($flags.Count -eq 0) {
         Write-Host ''
-        Write-Host '=== MCP server "trustant" ===' -ForegroundColor Green
-        Write-Warn 'no agent config found (Claude Code, Claude Desktop, Codex): MCP server not registered'
+        Write-Host '=== MCP server "trustant-desktop" ===' -ForegroundColor Green
+        Write-Warn 'no agent config found (Claude Code, Claude Desktop): MCP server not registered'
         return
     }
     $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
@@ -755,7 +752,7 @@ function Register-Mcp {
     $bin = Get-TrumcpBin
     $state = Install-Trumcp $built $bin
     if (-not $state) { return }
-    if ($state -eq 'updated') { Write-Host '  trumcp.exe updated: restart Claude Code / Claude Desktop / Codex to use the new one' }
+    if ($state -eq 'updated') { Write-Host '  trumcp.exe updated: restart Claude Code / Claude Desktop to use the new one' }
     if (-not $Mcp) {
         $script:McpBin = $bin
         $script:McpFlags = $flags
@@ -764,7 +761,7 @@ function Register-Mcp {
     }
     # The report, right before the final step (run.sh prints how to connect).
     Write-Host ''
-    Write-Host '=== MCP server "trustant" ===' -ForegroundColor Green
+    Write-Host '=== MCP server "trustant-desktop" ===' -ForegroundColor Green
     Write-Host "  binary:  $bin --port 8910  (talks to the dev server)"
     $done = @()
     for ($i = 0; $i -lt $flags.Count; $i++) {

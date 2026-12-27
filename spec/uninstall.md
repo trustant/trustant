@@ -21,7 +21,7 @@ to them in step 8.
    WSL distro; it is run with `TRUSTANT_ASSUME_YES=1`, which skips `-k`'s own
    "type the distribution name" question.
 4. **MCP server**: `./start.sh -M` unregisters `trumcp` from Claude Code and
-   Claude Desktop; `.\start.ps1 -c` from those and Codex.
+   Claude Desktop; `.\start.ps1 -c` does the same.
 5. **`trumcp` binary**: `~/.local/bin/trumcp` is deleted (`-M`/`-c` already does it;
    this covers one that stopped early). On Windows `trumcp.exe` and its
    `.old*` copies; one still in use by an open agent is reported, not fatal.

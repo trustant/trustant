@@ -49,7 +49,8 @@ type fakeCluster struct {
 	mu       sync.Mutex
 	t        *testing.T
 	users    map[string]bool
-	retained map[string]bool // refused by the provisioning API with 409
+	emails   map[string]string // email by user, as in the WhisksUser
+	retained map[string]bool   // refused by the provisioning API with 409
 	pods     map[string]*httptest.Server
 	tokens   map[string]string // pod token by user
 	scale    map[string]int
@@ -61,17 +62,21 @@ type fakeCluster struct {
 }
 
 func newFakeCluster(t *testing.T) *fakeCluster {
-	return &fakeCluster{t: t, users: map[string]bool{}, retained: map[string]bool{}, pods: map[string]*httptest.Server{},
+	return &fakeCluster{t: t, users: map[string]bool{}, emails: map[string]string{}, retained: map[string]bool{}, pods: map[string]*httptest.Server{},
 		tokens: map[string]string{}, scale: map[string]int{}}
 }
 
-func (f *fakeCluster) Users(context.Context) ([]string, error) {
+func (f *fakeCluster) Users(context.Context) ([]User, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failList {
 		return nil, errors.New("API down")
 	}
-	return slices.Collect(maps.Keys(f.users)), nil
+	var users []User
+	for name := range f.users {
+		users = append(users, User{Name: name, Email: f.emails[name]})
+	}
+	return users, nil
 }
 
 func (f *fakeCluster) CleanUser(_ context.Context, name string) error {
@@ -99,7 +104,7 @@ func (f *fakeCluster) CreateUser(_ context.Context, name, email, password string
 	if f.users[name] || f.retained[name] {
 		return errNameTaken
 	}
-	f.users[name] = true
+	f.users[name], f.emails[name] = true, email
 	return nil
 }
 
@@ -1039,8 +1044,8 @@ func TestPages(t *testing.T) {
 		t.Errorf("home: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	resp, body := e.get(e.srv.Client(), e.srv.URL+"/oauth/authorize?"+with(e.authForm(), "state", `"><script>x`).Encode())
-	for _, want := range []string{"<title>Try Building Full-Stack in Claude", `src="/static/logo-trustant-ai-white.png"`, `type="email"`, `href="/terms" target="_blank"`,
-		`href="https://nuvolaris.io/privacy" target="_blank"`, `autocomplete="one-time-code"`, `role="progressbar"`, "Confirm and return to your agent",
+	for _, want := range []string{"<title>Build for FREE a Full Stack App in Claude", "<h1>Build for FREE a Full Stack App in Claude</h1>", "Free hosting for 7 days", "to keep the app, and more:", "Your app is hosted while the subscription is active", `<a id="pricing-tab" href="https://trustant.ai/pricing/" target="_blank"`, `src="/static/logo-trustant-ai-white.png"`, `type="email"`, `href="/terms" target="_blank"`,
+		`href="/privacy" target="_blank"`, `autocomplete="one-time-code"`, `role="progressbar"`, "Confirm and return to your agent",
 		`href="https://trustant.ai/?buy=developer" target="_blank"`, `src="/static/tour.js"`, `value="&#34;&gt;&lt;script&gt;x"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
@@ -1057,6 +1062,11 @@ func TestPages(t *testing.T) {
 		}
 	}
 	// Every image of the animation is there.
+	// The player takes the first image of the tour as its own: one put before
+	// the stage (the logos of a price table, once) got the frames in its place.
+	if at, stage := strings.Index(body, `<div class="tour"`), strings.Index(body, `<div class="tour-stage"`); at < 0 || stage < at || strings.Contains(body[at:stage], "<img") {
+		t.Error("no image may come before the stage in the tour")
+	}
 	tour, _ := staticFiles.ReadFile("static/tour.js")
 	for part, n := range map[string]int{"claude-": 6, "trustant-": 6, "deploy": 0, "control": 0} {
 		if !strings.Contains(string(tour), "/static/tour/"+part) {
@@ -1070,6 +1080,12 @@ func TestPages(t *testing.T) {
 			if resp, _ := e.get(e.srv.Client(), e.srv.URL+path+".webp"); resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/webp" {
 				t.Errorf("%s: %d %s", path, resp.StatusCode, resp.Header.Get("Content-Type"))
 			}
+		}
+	}
+	resp, body = e.get(e.srv.Client(), e.srv.URL+"/privacy")
+	for _, want := range []string{"<h1>Privacy Policy</h1>", "Last updated: August 2026", "Your Rights (GDPR)", "privacy@nuvolaris.io"} {
+		if resp.StatusCode != 200 || !strings.Contains(body, want) {
+			t.Errorf("the privacy policy (%d) lacks %q", resp.StatusCode, want)
 		}
 	}
 	resp, body = e.get(e.srv.Client(), e.srv.URL+"/terms")
@@ -1379,5 +1395,227 @@ func TestUserPodManifests(t *testing.T) {
 	}
 	if strings.Contains(string(all), `"pw"`) || strings.Contains(string(all), `"tok"`) {
 		t.Error("secrets belong in the Secret")
+	}
+}
+
+// TestDisable: the agent turns the cloud version off to work with the desktop
+// one, with the SDK's own client; a new connection has it again.
+func TestDisable(t *testing.T) {
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
+	e := newEnv(t)
+	ctx := context.Background()
+	e.account("maria1")
+	e.account("bobby1")
+	access := e.tokens("maria1").Access
+	changed := make(chan struct{}, 10)
+	connect := func() *mcp.ClientSession {
+		t.Helper()
+		cs, err := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "1"}, &mcp.ClientOptions{
+			ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) { changed <- struct{}{} },
+		}).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: e.srv.URL + "/mcp", HTTPClient: &http.Client{Transport: addBearer{e.srv.Client().Transport, access}}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { cs.Close() })
+		return cs
+	}
+	tools := func(cs *mcp.ClientSession) string {
+		t.Helper()
+		list, err := cs.ListTools(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, tool := range list.Tools {
+			names = append(names, tool.Name)
+		}
+		slices.Sort(names)
+		return strings.Join(names, " ")
+	}
+	call := func(cs *mcp.ClientSession, name string) (string, bool) {
+		t.Helper()
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Content[0].(*mcp.TextContent).Text, res.IsError
+	}
+
+	cs := connect()
+	if got := tools(cs); got != "disable whoami" {
+		t.Fatalf("tools: %s", got)
+	}
+	if text, bad := call(cs, "disable"); bad || text != disabledDone {
+		t.Fatalf("disable: %s", text)
+	}
+	select {
+	case <-changed:
+	case <-time.After(5 * time.Second):
+		t.Error("the agent must be told that the tools changed")
+	}
+	if got := tools(cs); got != "" {
+		t.Errorf("tools while disabled: %s", got)
+	}
+	if text, bad := call(cs, "whoami"); !bad || !strings.Contains(text, "Trustant Desktop") {
+		t.Errorf("a call must send to the desktop version: %s", text)
+	}
+	if e.whoami(e.tokens("bobby1").Access) != "bobby1" {
+		t.Error("the other accounts stay on")
+	}
+	again := connect()
+	if got := tools(again); got != "disable whoami" {
+		t.Errorf("a new connection has the tools: %s", got)
+	}
+	if text, _ := call(again, "whoami"); text != "maria1" {
+		t.Errorf("new connection: %s", text)
+	}
+	for _, want := range []string{"maria1: new connection, cloud ENABLED", "maria1: cloud DISABLED by the agent", `maria1: call to "whoami" refused, cloud DISABLED`} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("log: no %q", want)
+		}
+	}
+	if strings.Contains(logs.String(), access) || strings.Contains(logs.String(), "bobby1: cloud") {
+		t.Error("log: a token, or the wrong account")
+	}
+}
+
+// With MCP sessions (before protocol 2026-07-28) only the session that called
+// disable is off, and no pod is needed to say so.
+func TestDisableSession(t *testing.T) {
+	e := newEnv(t)
+	e.account("maria1")
+	access := e.tokens("maria1").Access
+	send := func(method, session, body string) (int, string, string) {
+		t.Helper()
+		req, _ := http.NewRequest(method, e.srv.URL+"/mcp", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+access)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		if session != "" {
+			req.Header.Set("Mcp-Session-Id", session)
+		}
+		resp, err := e.srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, resp.Header.Get("Mcp-Session-Id"), string(data)
+	}
+	open := func() string {
+		t.Helper()
+		status, id, body := send("POST", "", initialize)
+		if status != 200 || id == "" {
+			t.Fatalf("initialize: %d %q %s", status, id, body)
+		}
+		send("POST", id, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+		return id
+	}
+	const disable = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"disable","arguments":{}}}`
+	const whoami = `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"whoami","arguments":{}}}`
+	one, two := open(), open()
+	if _, _, body := send("POST", one, disable); !strings.Contains(body, "tools/list_changed") || !strings.Contains(body, "now disabled") {
+		t.Fatalf("disable: %s", body)
+	}
+	open() // a new session does not turn the first on
+	if _, _, body := send("POST", one, whoami); !strings.Contains(body, "Trustant Desktop") {
+		t.Errorf("the session is disabled: %s", body)
+	}
+	if _, _, body := send("POST", two, whoami); !strings.Contains(body, "maria1") {
+		t.Errorf("the other session is not: %s", body)
+	}
+	e.clock.add(31 * time.Minute)
+	e.g.pods.stopIdle(context.Background())
+	starts := e.cluster.starts
+	if _, _, body := send("POST", one, whoami); !strings.Contains(body, "Trustant Desktop") || e.cluster.starts != starts {
+		t.Errorf("no pod is needed: %s", body)
+	}
+	e.clock.add(disabledFor + time.Minute)
+	e.g.disabled.prune(e.clock.now())
+	if len(e.g.disabled.last) != 0 {
+		t.Error("a forgotten session must be dropped")
+	}
+}
+
+func TestWithDisable(t *testing.T) {
+	for in, added := range map[string]bool{
+		`{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}`:                  true,
+		`{"jsonrpc":"2.0","id":1,"result":{"tools":[],"nextCursor":"x"}}`: false,
+		`{"jsonrpc":"2.0","id":1,"error":{"code":1,"message":"no"}}`:      false,
+		`{"jsonrpc":"2.0","method":"notifications/message"}`:              false,
+		`not json`: false,
+	} {
+		out := string(withDisable([]byte(in)))
+		if strings.Contains(out, `"name":"disable"`) != added || !added && out != in {
+			t.Errorf("%s: %s", in, out)
+		}
+	}
+}
+
+// One app per email: a WhisksUser already made for the email, unknown to the
+// store, stops a second app.
+func TestOneAppPerEmail(t *testing.T) {
+	e := newEnv(t)
+	e.cluster.users["someone"], e.cluster.emails["someone"] = true, "Dup@Example.com"
+	if err := e.g.register("dup@example.com", ""); !errors.Is(err, errEmailTaken) {
+		t.Errorf("a second app for the email: %v", err)
+	}
+	e.g.work.Wait()
+	if len(e.g.store.accounts()) != 0 || len(e.cluster.users) != 1 {
+		t.Errorf("something was created: %v %v", e.g.store.accounts(), e.cluster.users)
+	}
+	// The owner of an account still gets in, and another email gets its app.
+	for range 2 {
+		if step, message := e.register("maria@example.com"); step != stepDone {
+			t.Errorf("maria: %s %s", step, message)
+		}
+	}
+	if len(e.g.store.accounts()) != 1 || len(e.cluster.users) != 2 {
+		t.Errorf("maria must have one app: %v %v", e.g.store.accounts(), e.cluster.users)
+	}
+}
+
+// Emails are stored and compared in one form, and a taken email gets no code.
+func TestNormalEmail(t *testing.T) {
+	for email, want := range map[string]string{" Maria.Rossi+Shop@Example.com ": "maria.rossi@example.com", "m.a.r.i.a+x+y@gmail.com": "maria@gmail.com",
+		"Ma.Ria@GoogleMail.com": "maria@gmail.com", "plain@example.com": "plain@example.com", "nothing": "nothing"} {
+		if got := normalEmail(email); got != want {
+			t.Errorf("%q: %q, want %q", email, got, want)
+		}
+	}
+	e := newEnv(t)
+	// The code goes to the address as typed; the account has the normal one.
+	if step, message := e.register("ma.ria+one@gmail.com"); step != stepDone {
+		t.Fatalf("%s %s", step, message)
+	}
+	if step, message := e.register("maria+two@googlemail.com"); step != stepDone {
+		t.Fatalf("%s %s", step, message)
+	}
+	accounts := e.g.store.accounts()
+	if len(accounts) != 1 || accounts[0].Email != "maria@gmail.com" || len(e.cluster.users) != 1 || e.cluster.emails[accounts[0].Name] != "maria@gmail.com" {
+		t.Errorf("one app for the same person: %+v %v", accounts, e.cluster.emails)
+	}
+	// An email that a user of the cluster has, and no account here: no code.
+	e.cluster.users["someone"], e.cluster.emails["someone"] = true, "D.up+old@GMail.com"
+	sent := len(e.mail.sent)
+	if _, err := e.g.startLogin(context.Background(), "dup+new@googlemail.com", ""); !errors.Is(err, errEmailTaken) {
+		t.Errorf("a code for a taken email: %v", err)
+	}
+	if len(e.mail.sent) != sent {
+		t.Error("a mail was sent for a taken email")
+	}
+	// An account stored as typed, before, is found by its normal form.
+	path := filepath.Join(t.TempDir(), "state.json")
+	if err := os.WriteFile(path, []byte(`{"accounts":{"old":{"name":"old","email":"O.ld+x@Gmail.com","state":"active"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := openStore(path, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, ok := st.byEmail("old@gmail.com"); !ok || a.Name != "old" {
+		t.Errorf("the old account is not found: %+v %v", a, ok)
 	}
 }

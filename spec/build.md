@@ -20,12 +20,20 @@ accident:
 | `--buildx` | both arches, multiarch build, push to the registry (CI) | same, thin layer |
 | `--k3s` | host arch, loaded and pinned in the local k3s for the [gateway](311-trugw-gateway.md); no tag, commit, `opsroot.json` or deploy | — |
 | `--tag` | tag + `opsroot.json` + commit; builds nothing | tag only; builds nothing |
+| `--go` | every Go command under `cmd/` (`trumcp`, `trugw`), for this machine, installed in `~/.local/bin`; no tag, image, deploy or commit | — |
 
 `--no-deploy` is an optional **second** argument to `--build`: build the image
 and stop, shipping nothing and deploying nothing. It is rejected with a usage
-error on `--tag` (which builds nothing), `--buildx` and `--k3s` (which never deploy)
+error on `--tag` and `--go` (which build no image), `--buildx` and `--k3s` (which never deploy)
 rather than silently ignored. `TRUSTANT_BUILD_SKIP_DEPLOY=1` remains honoured
 for compatibility but is no longer the documented form.
+
+`build.sh --go` (issue #379) builds each directory of `cmd/` that has a `go.mod`
+with `CGO_ENABLED=0 go build -buildvcs=false`, using the `go` on PATH or else the
+one `setup.sh` installed with `g`, into `~/.local/bin/<name>.tmp`, then renames it
+over `~/.local/bin/<name>`, so a `trumcp` an agent is running is replaced, never
+written in place. It is the developer's way to install `trumcp` without a start;
+`start.sh` still builds it in the VM with `util/trumcp-build.sh`.
 
 `build.sh --k3s` runs on the k3s server only. It tags the image
 `k3s_<version>_<time>`, builds it for the host architecture, imports it

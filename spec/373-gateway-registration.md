@@ -11,17 +11,16 @@ replaced by this one at the user's request.)
 
 ## Before release (yours)
 
-**`https://nuvolaris.io/privacy` returns 404 today.** The page links to it, so it must be online.
+The privacy policy is a page of the gateway, `/privacy` (`pages/privacy.html`): the text of the Nuvolaris policy, August 2026.
 
 ## Flow
 
 **1. `https://try.trustant.ai`** redirects to Claude's own dialog for a new connector, with the name Trustant and the address
 `https://try.trustant.ai/mcp` filled in. The website's button "Try full-stack in Claude" does the same and needs no change.
 
-**2. Connect**, in Claude, opens our page (`/oauth/authorize`): a full page with the trustant.ai logo, the form at the left
-and, at the right, the animation of the website's home page that shows what can be done, in its four parts (build full-stack apps
-with Claude, code privately with local AI, deploy on your own servers, keep control of your code and data). On a phone the
-animation is below the form.
+**2. Connect**, in Claude, opens our page (`/oauth/authorize`): a full page with the trustant.ai logo, the form and,
+below it, the animation of the website's home page that shows what can be done, in its four parts (build full-stack apps
+with Claude, code privately with local AI, deploy on your own servers, keep control of your code and data).
 
 **3. Email**, with the two required boxes, terms of use (`/terms`) and privacy policy, which open in a new window. **Send me the
 activation code** mails 6 digits.
@@ -33,8 +32,12 @@ minute). "Send a new code" and "Change email" are there. If the creation fails, 
 
 **Coming back** with the same email and a new code finds the same app, with no creation.
 
-The page also has "Get the Developer Kit" (use local AI, build on your desktop machine, publish on your own servers), which opens
-`https://trustant.ai/?buy=developer`.
+The title is "Build for FREE a Full Stack App in Claude". Next to the form (below it on a phone) a card says "Free hosting for 7 days"
+and "Get the Developer Kit to keep the app, and more:" (your app is hosted while the subscription is active; you can build multiple
+apps at the same time, privately, on your PC; you can use local AI to build your apps; you can publish them on your own server); the
+link opens `https://trustant.ai/?buy=developer`. The animation is below both, as wide as the page's column. The logo is centred.
+After the four parts of the animation there is a fifth entry, **Pricing**: a link that opens `https://trustant.ai/pricing/` in a
+new tab. The page has no price table of its own.
 
 **The mail** has the look of the website's mails, with the code in the subject and in a large box, what to do next (enter
 the code, confirm, ask **Show Trustant app** in a new chat, build what you want), the Developer Kit, and:
@@ -71,6 +74,13 @@ time if the terms are broken; kept while a Developer Kit subscription (€99/yea
 
 - From the part of the email before the @: lowercase, letters and digits, starting with a letter, padded with `app` to the
   6 characters minimum as today, cut at 16. If taken, append the first free of 1, 2, 3, 4…
+- **One app per email.** An email is stored and compared in its normal form: lower case, without `+<tag>`, and for Gmail
+  (`@googlemail.com` becomes `@gmail.com`) without the dots before the `@`. Accounts stored before are normalised when the
+  gateway starts; the `spec.email` of a `whisksusers` object is normalised when compared. The activation code is mailed to
+  the address as typed.
+- The email of a known account signs in to its app. When no account is known but a `whisksusers` object already has that
+  email, **no activation code is sent**: the page says "there is already an account with this email", and the log names the
+  user. The same check is repeated before the app is created.
 - Taken means: an existing `whisksusers` object, an account being created, or a reserved name. If OpenServerless still
   answers 409, the next number is tried. `used_names` is dropped.
 

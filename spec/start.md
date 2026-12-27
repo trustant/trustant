@@ -511,7 +511,7 @@ remaining `air` and `sudo -n pkill -INT` to a remaining `kubefwd`. Never fatal.
 Control-C does not stop the VM: that is `./start.sh -s`.
 
 When `run.sh` ends, Ctrl-C included, `mcp_down` removes the registration
-(`trumcp -C|-D|-X`) and prints `MCP server removed from <agents>`.
+(`trumcp -C|-D`) and prints `MCP server removed from <agents>`.
 
 **Browser (issue #298).** On the same default start a second background waiter
 (`browser_up`, stopped by `browser_down` when `run.sh` ends) first waits for
@@ -527,7 +527,7 @@ server is left alone). `start.ps1` does the same with a `Start-Job` that
 `Start-Process`. Not with `-m`/`-v`; `TRUSTANT_NO_BROWSER=1` skips it.
 
 **Installing over a running `trumcp` (issue #296).** `trumcp` is the stdio MCP
-server of every open Claude Code, Claude Desktop or Codex session, so it is
+server of every open Claude Code or Claude Desktop session, so it is
 usually running when `start.sh`/`start.ps1` runs again. `start.sh` copies to
 `trumcp.tmp` and `mv -f`s it over the binary, which Unix allows (the running
 processes keep the old inode). Windows refuses to overwrite or delete a running
@@ -538,7 +538,7 @@ has the built one's hash, else copy to `trumcp.exe.tmp`, rename the current
 `trumcp.exe` to `trumcp.exe.old` (or `.old-<timestamp>` when `.old` is still in
 use), and rename `.tmp` into place. The agents keep the renamed file until they
 restart, which the script says in one line
-(`trumcp.exe updated: restart Claude Code / Claude Desktop / Codex to use the new one`).
+(`trumcp.exe updated: restart Claude Code / Claude Desktop to use the new one`).
 When even the rename fails, the warning names the cause and the agents holding
 the exe (`in use by claude.exe (pid N), ...`), and what to do (close them or run
 `.\start.ps1` again later); nothing is registered. A failure here is never fatal.
@@ -623,8 +623,8 @@ resized before it starts (`limactl edit --memory --cpus`; a failure is a
 warning and it starts as it was); a **running** one is left alone, with a
 warning to `./start.sh -s` and start again. On native Linux there
 is no VM: the file is saved with a warning that nothing uses it.
-`.\start.ps1` is unchanged: its `-c` (`-Clean`) still runs `trumcp --clean`
-(Codex included) and deletes `%USERPROFILE%\.local\bin\trumcp.exe` — PowerShell
+`.\start.ps1` keeps `-c` (`-Clean`) for this: it runs the same `trumcp -C -D`
+(no Codex since issue #379) and deletes `%USERPROFILE%\.local\bin\trumcp.exe` — PowerShell
 parameters are case-insensitive, so `-M` cannot be told from `-m`, and the WSL
 size is the global `.wslconfig`. There, `%USERPROFILE%\.local\bin\trumcp.exe`; when a running agent holds the exe
 it cannot be deleted, so it is renamed to `trumcp.exe.old` with a warning naming
