@@ -1024,6 +1024,20 @@ func mergeLocalOllamaModels(cfg *trustantConfig) {
 	}
 }
 
+// keepModelVision keeps what was saved about images for the models that come
+// without it. The catalog does not say it, so a new catalog version would
+// otherwise clear the Images boxes, and the agent would stop seeing pictures.
+func keepModelVision(cfg, saved *trustantConfig) {
+	if cfg.Provider != saved.Provider {
+		return
+	}
+	for name, limits := range cfg.Models {
+		if before := saved.Models[name]; limits != nil && limits.Vision == nil && before != nil {
+			limits.Vision = before.Vision
+		}
+	}
+}
+
 // ollamaVision asks Ollama which models accept images. Models it does not
 // answer for (an older Ollama, a timeout) are absent: unknown, not "no".
 func ollamaVision(root string, names []string) map[string]bool {
@@ -2873,6 +2887,9 @@ func handlePostConfiguration(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if wsErr == nil {
+		keepModelVision(&cfg, wsCfg)
+	}
 	// Catalog re-seeds (splash/applist) post only status.ollama; keep the
 	// models installed on the built-in Ollama so they are not dropped.
 	mergeLocalOllamaModels(&cfg)

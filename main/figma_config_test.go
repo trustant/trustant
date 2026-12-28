@@ -101,6 +101,41 @@ func TestVisionReachesPiModels(t *testing.T) {
 	}
 }
 
+// The catalog replaces the models without saying which accept images.
+func TestCatalogUpdateKeepsVision(t *testing.T) {
+	previous := WorkspaceDir
+	WorkspaceDir = t.TempDir()
+	t.Cleanup(func() { WorkspaceDir = previous })
+	probe := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(probe.Close)
+
+	post := func(provider, models string) map[string]*ModelLimits {
+		t.Helper()
+		body := fmt.Sprintf(`{"provider":%q,"base_url":%q,"api_key":"k","pi":{"default":"a"},"models":%s}`, provider, probe.URL, models)
+		w := httptest.NewRecorder()
+		handlePostConfiguration(w, httptest.NewRequest(http.MethodPost, "/api/configuration", strings.NewReader(body)))
+		cfg, err := loadWorkspaceConfig()
+		if w.Code != http.StatusOK || err != nil {
+			t.Fatalf("%d %s %v", w.Code, w.Body, err)
+		}
+		return cfg.Models
+	}
+	show := func(v *bool) string {
+		if v == nil {
+			return "unknown"
+		}
+		return fmt.Sprint(*v)
+	}
+	post("trustant", `{"a":{"vision":true},"b":{"vision":false},"c":{"vision":true},"old":{"vision":true}}`)
+	got := post("trustant", `{"a":{"maxToken":5},"b":{},"c":{"vision":false},"new":{}}`)
+	if text := show(got["a"].Vision) + show(got["b"].Vision) + show(got["c"].Vision) + show(got["new"].Vision); text != "truefalsefalseunknown" || len(got) != 4 || got["a"].MaxToken != 5 {
+		t.Errorf("after a catalog update: %s, %v", text, got)
+	}
+	if got := post("private", `{"a":{}}`); got["a"].Vision != nil {
+		t.Error("kept from another provider")
+	}
+}
+
 func TestOllamaVisionFillsOnlyUnknownModels(t *testing.T) {
 	asked := ""
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -67,7 +67,7 @@ Loading merges both layers: workspace fields override base fields. Maps (models,
   - `maxToken` — the context window. Falls back to `maxInput`, then to **128000**.
   - `maxOutput` — the output budget. Falls back to **32768**.
 
-  A third, `vision` (boolean), says that the model accepts images. It is filled from Ollama's reported capabilities and editable with the **Images** checkbox. Without it Pi does not show pictures to the model.
+  A third, `vision` (boolean), says that the model accepts images. It is filled from Ollama's reported capabilities and editable with the **Images** checkbox. Without it Pi does not show pictures to the model. The catalog does not give it, so when the models are replaced by a new catalog version, a saved value is kept for each model of the same provider that comes without one.
 
   Both limits are written to Pi's `models.json` as `contextWindow` / `maxTokens` (see [pi.md](pi.md)). An absent key means "use the default"; clearing a field in the UI deletes the key rather than storing `0`, since the Go side treats absent and zero identically and a stored `0` would only mislead whoever reads this file.
 

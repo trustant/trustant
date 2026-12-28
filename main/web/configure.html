@@ -1011,6 +1011,12 @@ trumcp -l      # show where it is registered</pre>
                     alert('Status response has no models for provider: ' + config.provider);
                     return;
                 }
+                // The catalog does not say which models accept images: keep the
+                // Images boxes, as the server does (keepModelVision).
+                for (const [name, entry] of Object.entries(sec.models)) {
+                    const saved = config.models?.[name]?.vision;
+                    if (entry && entry.vision === undefined && saved !== undefined) entry.vision = saved;
+                }
                 config.models = sec.models;
                 config.pi = { default: sec.default || '' };
                 if (typeof sec.modelsVersion === 'number') {
