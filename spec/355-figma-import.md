@@ -66,7 +66,7 @@ A Go port of `server/figma.ts` from the acp `issue-343` branch, with its tests:
 | `DELETE /api/designs/<app>/<file>[/<frame>]` | Removes them |
 
 - Start from `designs.go` on `issue-343`: `canonicalWorkbenchPath`, `os.Root`, links not followed, ids checked by pattern. A pulled repository can fill `design/` with anything.
-- An import writes to temporary files and renames them, `design.json` last. If one frame fails, the others are saved and the answer names it. A frame deleted in Figma is reported on refresh, not removed.
+- An import writes to temporary files and renames them, `design.json` last. If one frame fails, the others are saved and the answer names it. The same holds when a later request to Figma fails: what was already read is saved, and after a request limit no more is asked. A frame deleted in Figma is reported on refresh, not removed.
 - Delete removes only files listed in `design.json`.
 
 ### 4. Designs tab (`main/web/app.html`, new `main/web/js/designs-tab.js`, `main/web/trustant-ui.css`)

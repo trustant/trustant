@@ -302,9 +302,18 @@ type figmaDesign struct {
 	problem string
 }
 
+// figmaLimited says that Figma refuses more requests for now.
+func figmaLimited(err error) bool {
+	var failure *figmaError
+	return errors.As(err, &failure) && failure.status == http.StatusTooManyRequests
+}
+
+// figmaProblem is an error as the problem of a frame, in a list of them.
+func figmaProblem(err error) string { return strings.TrimSuffix(err.Error(), ".") }
+
 // fetchFigmaDesigns reads frames and their pictures, with as few requests as
 // possible: Figma limits them. A frame that fails has a problem instead of a
-// picture; an error means that nothing could be read.
+// picture; an error means that no picture could be read.
 func fetchFigmaDesigns(ctx context.Context, token, key string, ids []string) (string, map[string]*figmaDesign, error) {
 	var answer figmaNodes
 	list := url.QueryEscape(strings.Join(ids, ","))
@@ -332,11 +341,17 @@ func fetchFigmaDesigns(ctx context.Context, token, key string, ids []string) (st
 		var pictures struct{ Images map[string]*string }
 		err := figmaGet(ctx, token, "/v1/images/"+key+"?format=png&scale="+scale+"&ids="+url.QueryEscape(strings.Join(wanted, ",")), &pictures)
 		if err != nil {
-			var failure *figmaError
-			if errors.As(err, &failure) && failure.status == http.StatusTooManyRequests || scale == "1" {
+			if scale == "2" && !figmaLimited(err) {
+				continue
+			}
+			if !figmaAnyPicture(designs) {
 				return "", nil, err
 			}
-			continue
+			// The pictures already read at twice the size are kept.
+			for _, id := range wanted {
+				designs[id].problem = figmaProblem(err)
+			}
+			break
 		}
 		var wait sync.WaitGroup
 		slots := make(chan struct{}, 4)
@@ -365,6 +380,15 @@ func fetchFigmaDesigns(ctx context.Context, token, key string, ids []string) (st
 		wanted = again
 	}
 	return answer.Name, designs, nil
+}
+
+func figmaAnyPicture(designs map[string]*figmaDesign) bool {
+	for _, design := range designs {
+		if design.picture != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // figmaPicture downloads a picture from the storage host Figma names. The token

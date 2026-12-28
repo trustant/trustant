@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -190,15 +191,29 @@ type designImport struct {
 func importDesigns(r *http.Request, root *os.Root, token, key, file string, ids []string) (*designImport, error) {
 	designs := map[string]*figmaDesign{}
 	name := ""
+	var failed error
 	for start := 0; start < len(ids); start += figmaMaxFrames {
-		found, part, err := fetchFigmaDesigns(r.Context(), token, key, ids[start:min(start+figmaMaxFrames, len(ids))])
-		if err != nil {
-			return nil, err
+		batch := ids[start:min(start+figmaMaxFrames, len(ids))]
+		var err error
+		if figmaLimited(failed) {
+			err = failed // asking again would only make the wait longer
+		} else {
+			var found string
+			var part map[string]*figmaDesign
+			if found, part, err = fetchFigmaDesigns(r.Context(), token, key, batch); err == nil {
+				name = firstRunes(found, 200)
+				maps.Copy(designs, part)
+				continue
+			}
 		}
-		name = firstRunes(found, 200)
-		for id, design := range part {
-			designs[id] = design
+		// The frames of the other batches are saved all the same.
+		failed = err
+		for _, id := range batch {
+			designs[id] = &figmaDesign{problem: figmaProblem(err)}
 		}
+	}
+	if failed != nil && !figmaAnyPicture(designs) {
+		return nil, failed
 	}
 
 	designWriteMutex.Lock()

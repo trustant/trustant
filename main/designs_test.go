@@ -35,12 +35,13 @@ type fakeFigma struct {
 	*httptest.Server
 	mu       sync.Mutex
 	requests []string
-	status   int             // answer of the API, 200 when 0
-	noImage  map[string]bool // nodes whose picture cannot be made
-	big      map[string]bool // nodes too large at 2x
-	gone     map[string]bool // nodes no longer in the file
-	redirect bool            // storage redirects elsewhere
-	leaked   bool            // storage was sent the token
+	status   int                  // answer of the API, 200 when 0
+	refuse   func(url string) int // answer for one request, 200 when 0
+	noImage  map[string]bool      // nodes whose picture cannot be made
+	big      map[string]bool      // nodes too large at 2x
+	gone     map[string]bool      // nodes no longer in the file
+	redirect bool                 // storage redirects elsewhere
+	leaked   bool                 // storage was sent the token
 }
 
 func (f *fakeFigma) node(id string) string {
@@ -85,6 +86,12 @@ func newFakeFigma(t *testing.T) *fakeFigma {
 			w.Header().Set("Retry-After", "90")
 			w.WriteHeader(f.status)
 			return
+		}
+		if f.refuse != nil {
+			if status := f.refuse(r.URL.RequestURI()); status != 0 {
+				w.WriteHeader(status)
+				return
+			}
 		}
 		ids := strings.Split(r.URL.Query().Get("ids"), ",")
 		var parts []string
@@ -296,6 +303,64 @@ func TestFigmaFailuresAreExplained(t *testing.T) {
 	for _, ids := range [][]string{nil, many, {"../1"}} {
 		if w := designsCall(t, "POST", "candyapp/import", importBody(ids...), nil); w.Code != 400 {
 			t.Errorf("%v accepted: %d", ids, w.Code)
+		}
+	}
+}
+
+// The pictures already downloaded are saved when a later request fails.
+func TestImportKeepsWhatWasRead(t *testing.T) {
+	for _, status := range []int{429, 500} {
+		figma := newFakeFigma(t)
+		dir := designsApp(t, "figd_secret")
+		figma.big["1:3"] = true
+		figma.refuse = func(url string) int {
+			if strings.Contains(url, "scale=1") {
+				return status
+			}
+			return 0
+		}
+		var result designImport
+		if w := designsCall(t, "POST", "candyapp/import", importBody("1:2", "1:3"), &result); w.Code != 200 {
+			t.Fatalf("%d: %d %s", status, w.Code, w.Body)
+		}
+		if fmt.Sprint(result.Imported) != "[home-bersicht]" || len(result.Problems) != 1 || !strings.HasPrefix(result.Problems[0], "Cart: Figma") {
+			t.Errorf("%d: %+v", status, result)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "design", result.File, "home-bersicht.png")); err != nil {
+			t.Error(err)
+		}
+		// Nothing read: the answer is the failure itself.
+		if w := designsCall(t, "POST", "candyapp/import", importBody("1:3"), nil); w.Code < 400 || strings.Contains(w.Body.String(), "Nothing was imported") {
+			t.Errorf("%d, nothing read: %d %s", status, w.Code, w.Body)
+		}
+	}
+}
+
+func TestRefreshKeepsTheOtherBatches(t *testing.T) {
+	figma := newFakeFigma(t)
+	designsApp(t, "figd_secret")
+	var ids []string
+	for i := range 2*figmaMaxFrames + 5 {
+		ids = append(ids, fmt.Sprintf("2:%d", i))
+	}
+	var result designImport
+	for start := 0; start < len(ids); start += figmaMaxFrames {
+		designsCall(t, "POST", "candyapp/import", importBody(ids[start:min(start+figmaMaxFrames, len(ids))]...), &result)
+	}
+	// The second batch fails. After a request limit the third is not asked for.
+	for status, want := range map[int]struct{ imported, requests int }{500: {figmaMaxFrames + 5, 5}, 429: {figmaMaxFrames, 3}} {
+		figma.requests = nil
+		figma.refuse = func(url string) int {
+			if strings.Contains(url, "/nodes?") && strings.Contains(url, "2%3A20%2C") {
+				return status
+			}
+			return 0
+		}
+		if w := designsCall(t, "POST", "candyapp/"+result.File+"/refresh", "", &result); w.Code != 200 {
+			t.Fatalf("%d: %d %s", status, w.Code, w.Body)
+		}
+		if len(result.Imported) != want.imported || len(result.Problems) != len(ids)-want.imported || len(figma.requests) != want.requests {
+			t.Errorf("%d: %d imported, %d problems, %d requests", status, len(result.Imported), len(result.Problems), len(figma.requests))
 		}
 	}
 }
