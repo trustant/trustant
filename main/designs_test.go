@@ -41,10 +41,14 @@ type fakeFigma struct {
 	big      map[string]bool      // nodes too large at 2x
 	gone     map[string]bool      // nodes no longer in the file
 	redirect bool                 // storage redirects elsewhere
+	layers   map[string]string    // frames of a test, by id
 	leaked   bool                 // storage was sent the token
 }
 
 func (f *fakeFigma) node(id string) string {
+	if text := f.layers[id]; text != "" {
+		return text
+	}
 	names := map[string]string{"1:2": "Home / Übersicht", "1:3": "Cart", "1:4": "Cart"}
 	return fmt.Sprintf(`{"id":%q,"name":%q,"type":"FRAME","absoluteBoundingBox":{"x":100,"y":50,"width":390,"height":844},
 		"layoutMode":"VERTICAL","itemSpacing":12,"paddingTop":8,"paddingRight":8,"paddingBottom":8,"paddingLeft":8,
@@ -68,6 +72,10 @@ func newFakeFigma(t *testing.T) *fakeFigma {
 			}
 			if f.redirect {
 				http.Redirect(w, r, "/elsewhere", http.StatusFound)
+				return
+			}
+			if strings.HasPrefix(r.URL.Path, "/storage/photo/") {
+				fmt.Fprint(w, "\xff\xd8\xff", r.URL.Path)
 				return
 			}
 			w.Write(pngSignature)
@@ -112,6 +120,8 @@ func newFakeFigma(t *testing.T) *fakeFigma {
 				}
 			}
 			fmt.Fprintf(w, `{"name":"Candy Shop","nodes":{%s}}`, strings.Join(parts, ","))
+		case "/v1/files/" + testFigmaKey + "/images":
+			fmt.Fprintf(w, `{"error":false,"meta":{"images":{"ref1":%q}}}`, f.URL+"/storage/photo/ref1")
 		case "/v1/images/" + testFigmaKey:
 			for _, id := range ids {
 				if f.noImage[id] {
@@ -428,7 +438,7 @@ func TestFigmaDescriptionIsCut(t *testing.T) {
 	for range 5000 {
 		root.Children = append(root.Children, &figmaNode{Type: "TEXT", Name: "é", Characters: "some words"})
 	}
-	text := describeFigma(root, nil)
+	text := describeFigma(root, nil, nil, figmaMaxDescription)
 	if n := len([]rune(text)); n > figmaMaxDescription || !strings.HasSuffix(text, "it is too long.]\n") {
 		t.Errorf("%d characters, ends %q", n, text[len(text)-40:])
 	}

@@ -148,6 +148,8 @@ type figmaPaint struct {
 	Visible       *bool
 	Opacity       *float64
 	Color         *figmaColor
+	ImageRef      string
+	ScaleMode     string
 	GradientStops []struct{ Color figmaColor }
 }
 
@@ -157,6 +159,9 @@ type figmaNode struct {
 	ID, Name, Type        string
 	Visible               *bool
 	AbsoluteBoundingBox   *figmaBox
+	AbsoluteRenderBounds  *figmaBox // with shadows and strokes: what a picture of it shows
+	IsMask                bool
+	ExportSettings        []struct{ Format string }
 	LayoutMode            string
 	LayoutWrap            string
 	ItemSpacing           float64
@@ -297,9 +302,11 @@ func listFigmaFrames(ctx context.Context, token, link string) (name string, fram
 }
 
 type figmaDesign struct {
-	node    *figmaNode
-	picture []byte
-	problem string
+	node       *figmaNode
+	picture    []byte
+	problem    string
+	art        []*figmaArt
+	artLeftOut int
 }
 
 // figmaLimited says that Figma refuses more requests for now.
@@ -394,6 +401,16 @@ func figmaAnyPicture(designs map[string]*figmaDesign) bool {
 // figmaPicture downloads a picture from the storage host Figma names. The token
 // must not go there.
 func figmaPicture(ctx context.Context, address string) ([]byte, string) {
+	data, problem := figmaDownload(ctx, address)
+	if problem == "" && !bytes.HasPrefix(data, pngSignature) {
+		return nil, "its picture could not be downloaded"
+	}
+	return data, problem
+}
+
+const figmaTooLarge = "its picture is larger than 5 MB"
+
+func figmaDownload(ctx context.Context, address string) ([]byte, string) {
 	const failed = "its picture could not be downloaded"
 	u, err := url.Parse(address)
 	if err != nil || u.Scheme != "https" {
@@ -409,11 +426,11 @@ func figmaPicture(ctx context.Context, address string) ([]byte, string) {
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, figmaMaxPicture+1))
-	if err != nil || resp.StatusCode != http.StatusOK || !bytes.HasPrefix(data, pngSignature) {
+	if err != nil || resp.StatusCode != http.StatusOK {
 		return nil, failed
 	}
 	if len(data) > figmaMaxPicture {
-		return nil, "its picture is larger than 5 MB"
+		return nil, figmaTooLarge
 	}
 	return data, ""
 }
@@ -466,8 +483,9 @@ func firstRunes(s string, n int) string {
 }
 
 // describeFigma writes one line per visible layer: what is needed to rebuild
-// it, nothing else. names gives the imported frames that links lead to.
-func describeFigma(root *figmaNode, names map[string]string) string {
+// it, nothing else. names gives the imported frames that links lead to, art the
+// illustrations saved as files, by layer.
+func describeFigma(root *figmaNode, names map[string]string, art map[string]savedArt, limit int) string {
 	var out strings.Builder
 	origin := figmaBox{}
 	if root.AbsoluteBoundingBox != nil {
@@ -553,15 +571,22 @@ func describeFigma(root *figmaNode, names map[string]string) string {
 				add("click-opens", "another frame, not imported")
 			}
 		}
+		saved, isSaved := art[node.ID]
+		if isSaved && saved.background {
+			add("background-image", saved.path)
+		} else if isSaved {
+			add("illustration", saved.path)
+		}
 		line := strings.Repeat("  ", min(depth, 30)) + strings.Join(parts, " ") + "\n"
-		if size += len([]rune(line)); size > figmaMaxDescription-200 {
+		if size += len([]rune(line)); size > limit-200 {
 			cut = true
 			out.WriteString("[The rest of the design is left out: it is too long.]\n")
 			return
 		}
 		out.WriteString(line)
-		// The parts of an icon say nothing that the picture does not.
-		if node.Type == "BOOLEAN_OPERATION" {
+		// The parts of a drawing say nothing that the picture does not, and
+		// would invite to draw it again.
+		if node.Type == "BOOLEAN_OPERATION" || isSaved && !saved.background {
 			return
 		}
 		for _, child := range node.Children {

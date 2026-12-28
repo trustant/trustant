@@ -120,7 +120,9 @@
     }
 
     const outcome = (result) => {
-        const done = plural(result.imported.length) + ' imported.';
+        const n = result.illustrations || 0;
+        const art = n === 0 ? '' : n === 1 ? ', with 1 illustration' : `, with ${n} illustrations`;
+        const done = `${plural(result.imported.length)} imported${art}.`;
         return result.problems.length ? `${done} Not imported: ${result.problems.join('; ')}.` : done;
     };
 

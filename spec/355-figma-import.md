@@ -33,6 +33,7 @@ Limit of Figma's API: it reads designs, it cannot create or change them. Trustan
 
 - `design.json`: `{version: 1, name, key, importedAt, frames: [{id, nodeId, name, width, height}]}`
 - `<frame>.png`: the picture, at 2x, or 1x when that exceeds 5 MB
+- `assets/`: the illustrations of the frames (section 7)
 - `<frame>.md`: the description: layers, sizes, layout, texts, colours, fonts, and links to other frames. At most 40,000 characters, so that Pi reads it in one call.
 
 ## Changes
@@ -87,6 +88,22 @@ A Go port of `server/figma.ts` from the acp `issue-343` branch, with its tests:
 
 `spec/355-figma-import.md` (this plan), `spec/2a-config.md`, `spec/3-app.md`, `spec/pi.md`, `main/acp/SPEC.md`, and the `AGENTS.md` table.
 
+### 7. Illustrations used as they are (`main/figma_art.go`)
+
+The illustrations of a design are saved as files, so that the site shows them exactly as drawn instead of a version the AI draws again.
+
+- **Found in the layers**, not by looking at the picture. An illustration is the largest layer that has drawings (vectors) or photos and no text. Rows and columns of an auto layout, and photos that do not overlap, are taken one by one. A layer named "logo", "illustration" or "artwork" is taken whole even with text in it. A photo behind other content is a background: its original file is taken, without what is over it.
+- Left out: icons and drawings under 64 px, photos under 32 px, plain rectangles and circles (CSS draws them), masks. At most 30 for each frame, the largest.
+- **Cut out by Figma**, at 2x (1x above 5 MB), with a transparent background: sharper than cropping the picture, and without what is behind. This takes one more request for each import, a few when there are many, and one more when there are backgrounds.
+- **Saved** in `design/<file>/assets/<name>-<hash>.<png|jpg|gif|webp>`; the same drawing in many frames is one file. `design.json` lists them for each frame. Refresh and Remove delete the ones no frame uses any more.
+- **The description** starts with the list of files, with size and position; in the layers, `illustration=<path>` or `background-image=<path>` takes the place of the parts of the drawing.
+- **The chat prompt** says to copy the files into `src/assets/` and use them unchanged, never to redraw them or put an icon or a placeholder in their place.
+- An illustration that cannot be read does not stop the import: the answer says how many are missing, and the one of an earlier import is kept.
+
+Designs imported before this change have no illustrations: **Refresh** adds them.
+
+Limits: an illustration that is part of a flat picture of the whole page cannot be told apart from it, and loose vectors that are not grouped in Figma are taken one by one.
+
 ## Process
 
 1. #355 exists: keep its text and add this plan to its body.
@@ -106,7 +123,7 @@ A Go port of `server/figma.ts` from the acp `issue-343` branch, with its tests:
 
 ## Not included
 
-- Figma's icons and photos as separate files for the app, and use of a Figma file's style for new pages. Good next steps.
+- Small icons as separate files, illustrations as SVG, and use of a Figma file's style for new pages.
 - The Designs tab in the MCP workbench view (`ui://trustant/workbench.html`).
 - Automatic updates: Figma's notifications cannot reach a local VM, so Refresh is manual.
 
@@ -128,5 +145,9 @@ Checked with a stand-in for Figma, the real page, TruACP and Pi. With real
 models, `glm-5.3-flash` (images) and `glm-5.3` (description only) both rebuilt a
 test design almost exactly. A model without image input gets "image omitted" in
 place of the picture and works from the description.
+
+Illustrations (section 7) are checked with the stand-in for Figma and unit tests
+only. Still to do by hand: a real Figma file, and a page built from it by a real
+model, to see that it uses the files.
 
 Still to do by hand: a real Figma token and file, and Hermes.

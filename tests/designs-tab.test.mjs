@@ -100,7 +100,7 @@ test('imports the chosen frames and reports the ones that failed', async () => {
     const link = 'https://www.figma.com/design/x';
     const p = page({
         'POST /frames': { name: 'Shop', frames: [{ nodeId: '1:2', name: 'Home', page: 'P' }, { nodeId: '1:3', name: 'Cart', page: 'P' }] },
-        'POST /import': { file: 'shop-abc', imported: ['home'], problems: ['Cart: too large'] },
+        'POST /import': { file: 'shop-abc', imported: ['home'], problems: ['Cart: too large'], illustrations: 3 },
     });
     p.tab.show(true);
     await p.settle();
@@ -119,7 +119,7 @@ test('imports the chosen frames and reports the ones that failed', async () => {
     go().onclick();
     await p.settle();
     assert.deepEqual(p.calls.at(-2), ['POST', '/api/designs/candyapp/import', { link, nodeIds: ['1:2', '1:3'] }]);
-    assert.equal(p.$('designsStatus').textContent, '1 design imported. Not imported: Cart: too large.');
+    assert.equal(p.$('designsStatus').textContent, '1 design imported, with 3 illustrations. Not imported: Cart: too large.');
     assert.equal(picker.classList.contains('hidden'), true);
 });
 

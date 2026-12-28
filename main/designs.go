@@ -38,7 +38,8 @@ import (
 
 // The Figma designs imported into an application, for the Designs tab
 // (spec/355-figma-import.md). design/<file>/ holds design.json and, for each
-// frame, a picture (.png) and a description (.md). The folder is application
+// frame, a picture (.png) and a description (.md), plus the illustrations of the
+// frames in assets/ (figma_art.go). The folder is application
 // content, which a pulled repository can fill with anything: os.Root keeps
 // every path inside the checkout, links are not followed, and ids and Figma
 // keys are checked before use.
@@ -61,6 +62,8 @@ type designFrame struct {
 	Name   string `json:"name"`
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
+	// The illustrations saved in assets/.
+	Assets []designAsset `json:"assets,omitempty"`
 }
 
 type designFile struct {
@@ -134,6 +137,7 @@ func readDesignFile(root *os.Root, file string) (*designFile, error) {
 	for _, frame := range design.Frames {
 		if designIDPattern.MatchString(frame.ID) && figmaNodePattern.MatchString(frame.NodeID) && !seen[frame.ID] && !seen[frame.NodeID] {
 			seen[frame.ID], seen[frame.NodeID] = true, true
+			frame.Assets = safeDesignAssets(frame.Assets)
 			frames = append(frames, frame)
 		}
 	}
@@ -184,6 +188,8 @@ type designImport struct {
 	File     string   `json:"file"`
 	Imported []string `json:"imported"`
 	Problems []string `json:"problems"`
+	// How many illustrations the imported frames have.
+	Illustrations int `json:"illustrations"`
 }
 
 // importDesigns adds or replaces frames of a Figma file. file is the folder of
@@ -215,6 +221,7 @@ func importDesigns(r *http.Request, root *os.Root, token, key, file string, ids 
 	if failed != nil && !figmaAnyPicture(designs) {
 		return nil, failed
 	}
+	readFigmaArt(r.Context(), token, key, designs, failed)
 
 	designWriteMutex.Lock()
 	defer designWriteMutex.Unlock()
@@ -282,13 +289,24 @@ func importDesigns(r *http.Request, root *os.Root, token, key, file string, ids 
 	if len(ready) == 0 {
 		return nil, figmaUpstream("Nothing was imported. %s", strings.Join(result.Problems, "; "))
 	}
+	before := designAssetFiles(design)
 	for _, at := range ready {
-		frame := design.Frames[at]
+		frame := &design.Frames[at]
 		found := designs[frame.NodeID]
 		base := path.Join("design", file, frame.ID)
 		source := fmt.Sprintf("https://www.figma.com/design/%s?node-id=%s", key, strings.ReplaceAll(frame.NodeID, ":", "-"))
-		text := fmt.Sprintf("# %s\n\nFigma design, imported from %s. Picture: %s.png\nOne line per layer: type, name, size and position in the frame, style.\n\n%s",
-			strings.Join(strings.Fields(frame.Name), " "), source, frame.ID, describeFigma(found.node, names))
+		art, missing, err := saveFigmaArt(root, file, frame, found)
+		if err != nil {
+			return nil, err
+		}
+		if missing != "" {
+			result.Problems = append(result.Problems, frame.Name+": "+missing)
+		}
+		result.Illustrations += len(frame.Assets)
+		list := listFigmaArt(found, art)
+		text := fmt.Sprintf("# %s\n\nFigma design, imported from %s. Picture: %s.png\n\n%sOne line per layer: type, name, size and position in the frame, style.\n\n%s",
+			strings.Join(strings.Fields(frame.Name), " "), source, frame.ID, list,
+			describeFigma(found.node, names, art, figmaMaxDescription-len([]rune(list))))
 		if err := writeDesignFile(root, base+".png", found.picture); err != nil {
 			return nil, err
 		}
@@ -297,7 +315,11 @@ func importDesigns(r *http.Request, root *os.Root, token, key, file string, ids 
 		}
 		result.Imported = append(result.Imported, frame.ID)
 	}
-	return result, writeDesignJSON(root, design)
+	if err := writeDesignJSON(root, design); err != nil {
+		return nil, err
+	}
+	removeUnusedDesignAssets(root, design, before)
+	return result, nil
 }
 
 // deleteDesigns removes one frame, or every one, of a file: only the files that
@@ -322,6 +344,7 @@ func deleteDesigns(root *os.Root, file, frame string) error {
 		return fs.ErrNotExist
 	}
 	folder := path.Join("design", file)
+	assets := designAssetFiles(design)
 	design.Frames = kept
 	if len(kept) > 0 {
 		err = writeDesignJSON(root, design)
@@ -338,6 +361,7 @@ func deleteDesigns(root *os.Root, file, frame string) error {
 			}
 		}
 	}
+	removeUnusedDesignAssets(root, design, assets)
 	if len(kept) == 0 {
 		// Fails, as it should, when the user put something else there.
 		root.Remove(folder)
