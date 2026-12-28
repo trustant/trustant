@@ -106,6 +106,41 @@ func parseFigmaLink(link string) (key, node string, err error) {
 	return key, node, nil
 }
 
+// handleFigmaToken handles /api/figma/token: POST saves the token, DELETE
+// removes it. The answer says only whether there is one.
+func handleFigmaToken(w http.ResponseWriter, r *http.Request) {
+	token := ""
+	switch r.Method {
+	case http.MethodPost:
+		var req struct {
+			Token string `json:"token"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "Invalid request")
+			return
+		}
+		var err error
+		if token, err = validateSecretToken("Figma token", req.Token); err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if token == "" {
+			writeJSONError(w, http.StatusBadRequest, "Paste a token first")
+			return
+		}
+	case http.MethodDelete:
+	default:
+		writeJSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	if err := updateSecretToken("Figma token", figmaTokenPath(), token, token == ""); err != nil {
+		log.Printf("figma: %v", err)
+		writeJSONError(w, http.StatusInternalServerError, "The token file could not be written")
+		return
+	}
+	writeJSON(w, map[string]any{"has_token": hasFigmaToken()})
+}
+
 type figmaColor struct{ R, G, B, A float64 }
 
 type figmaPaint struct {

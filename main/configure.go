@@ -2821,10 +2821,6 @@ func handlePostConfiguration(w http.ResponseWriter, r *http.Request) {
 			GitHubToken string `json:"github_token"`
 			ClearToken  bool   `json:"clear_token"`
 		} `json:"notebook"`
-		Figma struct {
-			Token      string `json:"token"`
-			ClearToken bool   `json:"clear_token"`
-		} `json:"figma"`
 	}
 	if err := json.Unmarshal(body, &notebookInput); err != nil {
 		http.Error(w, "Invalid notebook configuration: "+err.Error(), http.StatusBadRequest)
@@ -2832,10 +2828,6 @@ func handlePostConfiguration(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := validateNotebookGitHubTokenUpdate(notebookInput.Notebook.GitHubToken); err != nil {
 		http.Error(w, "Invalid notebook configuration: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-	if _, err := validateSecretToken("Figma token", notebookInput.Figma.Token); err != nil {
-		http.Error(w, "Invalid Figma configuration: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 
@@ -2898,10 +2890,6 @@ func handlePostConfiguration(w http.ResponseWriter, r *http.Request) {
 		notebookInput.Notebook.ClearToken,
 	); err != nil {
 		http.Error(w, "Failed to save notebook credentials: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if err := updateSecretToken("Figma token", figmaTokenPath(), notebookInput.Figma.Token, notebookInput.Figma.ClearToken); err != nil {
-		http.Error(w, "Failed to save Figma credentials: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 

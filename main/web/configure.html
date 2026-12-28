@@ -239,15 +239,16 @@
                 <div>
                     <label for="figmaToken" class="block text-sm font-medium text-[color:var(--nu-ink)] mb-1">Personal access token</label>
                     <input type="password" id="figmaToken" autocomplete="new-password"
-                        placeholder="Leave empty to keep the configured token"
-                        oninput="renderFigmaTokenStatus()"
                         class="nu-input w-full px-3 py-2 text-sm">
-                    <p id="figmaTokenStatus" class="text-xs text-[color:var(--nu-muted)] mt-2"></p>
+                    <p id="figmaTokenStatus" class="text-sm mt-2" role="status"></p>
                 </div>
-                <label class="flex items-center gap-2 text-sm text-[color:var(--nu-muted)]">
-                    <input type="checkbox" id="figmaClearToken" onchange="renderFigmaTokenStatus()">
-                    Remove the configured token
-                </label>
+                <div id="figmaFeedback" class="hidden"></div>
+                <div class="flex flex-wrap gap-3">
+                    <button type="button" id="figmaSaveBtn" onclick="saveFigmaToken()" class="nu-btn nu-btn-primary">Save token</button>
+                    <button type="button" id="figmaRemoveBtn" onclick="removeFigmaToken()"
+                        class="nu-btn nu-btn-secondary hidden">Remove</button>
+                    <a id="figmaBackToApp" href="applist.html" class="nu-btn nu-btn-secondary hidden"></a>
+                </div>
             </div>
         </div>
 
@@ -520,8 +521,7 @@ trumcp -l      # show where it is registered</pre>
                 document.getElementById('notebookClearToken').checked = false;
                 renderNotebookTokenStatus();
                 document.getElementById('figmaToken').value = '';
-                document.getElementById('figmaClearToken').checked = false;
-                renderFigmaTokenStatus();
+                renderFigmaToken();
                 loadLicenseStatus();
                 if (config.provider === 'private') {
                     await loadPrivateModels();
@@ -728,16 +728,65 @@ trumcp -l      # show where it is registered</pre>
                 : 'No token configured. Template save, add, and remove actions will stay disabled.';
         }
 
-        function renderFigmaTokenStatus() {
+        // The app last opened in this browser (the NAME cookie of app.html), or
+        // '' when there is none or it was deleted.
+        function lastAppName() {
+            const cookie = document.cookie.split('; ').find((c) => c.startsWith('NAME='));
+            const name = cookie ? decodeURIComponent(cookie.slice(5)) : '';
+            return name && Object.hasOwn(config.apps || {}, name) ? name : '';
+        }
+
+        function renderFigmaToken() {
+            const saved = Boolean(config.figma?.has_token);
             const status = document.getElementById('figmaTokenStatus');
-            const replacement = document.getElementById('figmaToken').value.trim();
-            const clear = document.getElementById('figmaClearToken');
-            clear.disabled = !config.figma?.has_token && !replacement;
-            if (clear.checked) status.textContent = 'The current token will be removed when you save.';
-            else if (replacement) status.textContent = 'A new token will be stored when you save.';
-            else status.textContent = config.figma?.has_token
-                ? 'Token configured. Leave this field empty to keep it.'
-                : 'No token configured. Figma designs cannot be imported.';
+            status.textContent = saved ? '\u2713 Token saved' : 'No token saved. Figma designs cannot be imported.';
+            status.className = 'text-sm mt-2 ' + (saved ? 'font-medium text-green-700' : 'text-[color:var(--nu-muted)]');
+            document.getElementById('figmaToken').placeholder = saved ? 'Paste a new token to replace the saved one' : 'figd_...';
+            document.getElementById('figmaRemoveBtn').classList.toggle('hidden', !saved);
+            // The app list opens it: at once when it is running, else it starts it.
+            const app = lastAppName();
+            const back = document.getElementById('figmaBackToApp');
+            back.textContent = 'Back to ' + app;
+            back.href = 'applist.html?launch=' + encodeURIComponent(app);
+            back.classList.toggle('hidden', !app);
+        }
+
+        // Saved on its own, not with Save & Configure: that also tests the AI
+        // model, and a failed test hid that the token had been saved.
+        async function updateFigmaToken(options) {
+            const feedback = document.getElementById('figmaFeedback');
+            const save = document.getElementById('figmaSaveBtn');
+            feedback.classList.add('hidden');
+            save.disabled = true;
+            try {
+                const resp = await fetch('/api/figma/token', options);
+                const data = await resp.json().catch(() => ({}));
+                if (!resp.ok) throw new Error(data.error || 'HTTP ' + resp.status);
+                config.figma = data;
+                document.getElementById('figmaToken').value = '';
+                renderFigmaToken();
+                return true;
+            } catch (e) {
+                feedback.className = 'nu-feedback nu-feedback-error text-sm p-3';
+                feedback.textContent = 'The Figma token was not changed: ' + e.message;
+                return false;
+            } finally {
+                save.disabled = false;
+            }
+        }
+
+        function saveFigmaToken() {
+            return updateFigmaToken({
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: document.getElementById('figmaToken').value.trim() })
+            });
+        }
+
+        function removeFigmaToken() {
+            if (confirm('Remove the saved Figma token? Designs already imported stay in your apps.')) {
+                updateFigmaToken({ method: 'DELETE' });
+            }
         }
 
         function renderPrivateHost() {
@@ -1247,10 +1296,6 @@ trumcp -l      # show where it is registered</pre>
             if (document.getElementById('notebookClearToken').checked) {
                 notebook.clear_token = true;
             }
-            const figma = {};
-            const figmaToken = document.getElementById('figmaToken').value.trim();
-            if (figmaToken) figma.token = figmaToken;
-            if (document.getElementById('figmaClearToken').checked) figma.clear_token = true;
             return {
                 provider: config.provider || '',
                 base_url: baseURL,
@@ -1265,7 +1310,6 @@ trumcp -l      # show where it is registered</pre>
                     email: document.getElementById('gitEmail').value.trim()
                 },
                 notebook,
-                figma,
                 apps: config.apps || {},
                 // Echoed back for the same reason as `apps`: this POST is a
                 // full-document write, so a field left out here is erased from
@@ -1782,6 +1826,12 @@ trumcp -l      # show where it is registered</pre>
             const btn = document.getElementById('saveBtn');
             btn.disabled = true;
             setSaveStatus('Saving configuration…', 'info');
+            // A Figma token typed but not saved in its card is not lost.
+            if (document.getElementById('figmaToken').value.trim() && !await saveFigmaToken()) {
+                setSaveStatus('The Figma token could not be saved. See the Figma section.', 'error');
+                btn.disabled = false;
+                return;
+            }
             try {
                 const resp = await fetch('/api/configuration', {
                     method: 'POST',

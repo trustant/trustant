@@ -15,7 +15,7 @@ Limit of Figma's API: it reads designs, it cannot create or change them. Trustan
 
 ## How it works for the user
 
-1. In Configure, save a Figma personal access token (scope `file_content:read`), once.
+1. In Configure, save a Figma personal access token (scope `file_content:read`), once. A tick shows that it is saved, and **Back to <app>** returns to the app.
 2. In the Designs tab, paste a Figma link. A link to a frame selects that frame; a link to a file or page lists its frames to tick. **Import**.
 3. The designs appear as thumbnails, grouped by Figma file. Click one to see it large.
 4. Tick designs, then **Add to chat**. The chat opens with a chip for each design; write the request and send.
@@ -118,6 +118,9 @@ Implemented as planned. Differences:
   does not give it with the frames themselves.
 - When Figma cannot make a picture at 2x, 1x is tried too, not only when the
   picture is larger than 5 MB.
+- The Figma token has its own Save and Remove buttons and its own endpoint,
+  `/api/figma/token`, instead of being part of Save & Configure: that also tests
+  the AI model, and a failed test hid that the token had been saved.
 - The tab reads the list when it is opened and after each action; it does not
   poll.
 

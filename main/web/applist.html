@@ -3458,6 +3458,14 @@
                 return;
             }
 
+            // "Back to <app>" of Configure. The server reuses the app when it is
+            // still running. When it cannot start, the list loads behind the error.
+            const backTo = bootParams.get('launch');
+            if (backTo) {
+                window.history.replaceState(null, '', 'applist.html');
+                await launchApp(backTo);
+            }
+
             // Status check (every applist load): show the operator message
             // banner AND, for the active provider, detect a modelsVersion
             // change and route the user through configure.html?reselect=1.

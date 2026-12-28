@@ -58,6 +58,37 @@ func TestFigmaTokenIsPrivateAndWriteOnly(t *testing.T) {
 	}
 }
 
+func TestFigmaTokenHasItsOwnEndpoint(t *testing.T) {
+	previous := WorkspaceDir
+	WorkspaceDir = t.TempDir()
+	t.Cleanup(func() { WorkspaceDir = previous })
+
+	for _, step := range []struct {
+		method, body string
+		status       int
+		answer       string
+		saved        string
+	}{
+		{"POST", `{"token":" figd_one "}`, 200, `"has_token":true`, "figd_one"},
+		{"POST", `{"token":""}`, 400, "Paste a token first", "figd_one"},
+		{"POST", `{"token":"a b"}`, 400, "whitespace", "figd_one"},
+		{"POST", `{`, 400, "Invalid request", "figd_one"},
+		{"GET", "", 405, "not allowed", "figd_one"},
+		{"POST", `{"token":"figd_two"}`, 200, `"has_token":true`, "figd_two"},
+		{"DELETE", "", 200, `"has_token":false`, ""},
+		{"DELETE", "", 200, `"has_token":false`, ""},
+	} {
+		w := httptest.NewRecorder()
+		handleFigmaToken(w, httptest.NewRequest(step.method, "/api/figma/token", strings.NewReader(step.body)))
+		if w.Code != step.status || !strings.Contains(w.Body.String(), step.answer) || strings.Contains(w.Body.String(), "figd_") {
+			t.Errorf("%s %s = %d %s", step.method, step.body, w.Code, w.Body)
+		}
+		if got := readFigmaToken(); got != step.saved {
+			t.Errorf("%s %s: saved %q, want %q", step.method, step.body, got, step.saved)
+		}
+	}
+}
+
 func TestVisionReachesPiModels(t *testing.T) {
 	yes, no := true, false
 	models := buildPiModels(&trustantConfig{Provider: "private", Models: map[string]*ModelLimits{
