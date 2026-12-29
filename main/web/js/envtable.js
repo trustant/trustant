@@ -95,7 +95,7 @@
     // A variable is missing when it is declared but has no development value.
     // Fixed rows never count: the server supplies those itself on every launch.
     function isMissing(v) {
-        return !v.readonly && !(v.dev_value || '').trim();
+        return !v.readonly && v.default_value === undefined && !(v.dev_value || '').trim();
     }
 
     function EnvTable(options) {
@@ -110,6 +110,10 @@
         // mutator is inert. Used by the workbench Env modal, which shows what a
         // launched app received — editing lives in the app list's Env action.
         this.readOnly = Boolean(options.readOnly);
+        // The Default column: the NAME=?value lines of .env.dist (issue #384).
+        // Off in the "missing variables" dialog, which only asks for values.
+        this.showDefault = Boolean(options.showDefault);
+        this.defaultsEditable = false;
         this.vars = [];
         this.savedSnapshot = '[]';
         this.localEnvKeys = [];
@@ -124,6 +128,7 @@
         this.vars = data.vars || [];
         this.localEnvKeys = data.localenv_keys || [];
         this.prodHost = data.prod_host || '';
+        this.defaultsEditable = Boolean(data.defaults_editable);
         this.savedSnapshot = JSON.stringify(this.vars);
         this.render();
         return data;
@@ -155,6 +160,14 @@
                 ? `<span class="nu-code text-xs">${escapeHtml(v.name)}</span>`
                 : `<input type="text" value="${escapeHtml(v.name)}" onchange="${id}.update(${i}, 'name', this.value)"
                     class="nu-input nu-code w-full px-2 py-1 text-xs">`;
+
+            let defaultCell = '';
+            if (this.showDefault) {
+                defaultCell = (this.readOnly || v.readonly || v.fixed || v.imported || !this.defaultsEditable)
+                    ? `<td><span class="text-xs text-[color:var(--nu-muted)]">${escapeHtml(v.default_value)}</span></td>`
+                    : `<td><input type="text" value="${escapeHtml(v.default_value)}" onchange="${id}.update(${i}, 'default_value', this.value)"
+                        placeholder="no default" class="nu-input w-full px-2 py-1 text-xs"></td>`;
+            }
 
             // An imported variable takes its value from a shared variable another
             // application exports, so it is re-pointed with a pull-down rather
@@ -201,6 +214,7 @@
             return `
                 <tr>
                     <td>${nameField}</td>
+                    ${defaultCell}
                     <td>${devField}</td>
                     <td>${prodField}</td>
                     <td class="text-right">${removeBtn}</td>
@@ -238,7 +252,7 @@
         this.render();
         const inputs = this.tbody.querySelectorAll('input[type="text"]');
         if (inputs.length > 0) {
-            inputs[inputs.length - 3]?.focus();
+            inputs[inputs.length - (this.showDefault && this.defaultsEditable ? 4 : 3)]?.focus();
         }
     };
 
@@ -382,7 +396,9 @@
         // this one just makes the message immediate (spec/19-import.md).
         const blank = this.vars.filter((v) =>
             v.name && !v.readonly && !v.fixed && !v.imported &&
-            !(v.dev_value || '').trim() && !(v.prod_value || '').trim());
+            !(v.dev_value || '').trim() && !(v.prod_value || '').trim() &&
+            // An empty default may be an optional variable: the server knows.
+            v.default_value === undefined);
         if (blank.length) {
             throw new Error(
                 blank.map((v) => v.name).join(', ') +
@@ -397,7 +413,17 @@
         if (!resp.ok) {
             throw new Error(await resp.text());
         }
+        // As the server does: the default is the development value until there is one.
+        let filled = false;
+        this.vars.forEach((v) => {
+            const value = (v.default_value || '').trim();
+            if (value && !(v.dev_value || '').trim()) {
+                v.dev_value = value;
+                filled = true;
+            }
+        });
         this.savedSnapshot = JSON.stringify(this.vars);
+        if (filled) this.render();
         return this.missingNames();
     };
 

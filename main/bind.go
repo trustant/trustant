@@ -28,6 +28,9 @@ package main
 //	DATABASE_PASSWORD=                 exact:    pool entry named DATABASE_PASSWORD
 //	EXT_POSTGRESQLURL=*__POSTGRESDB    wildcard: any pool entry matching that shape
 //
+//	GREETING=?hello                    default:  not an import, starts as "hello"
+//	OPTIONAL=?                         optional: empty by default, never asked for
+//
 // An empty pattern is the pre-existing meaning of every .env.dist ever written,
 // so old files keep resolving exactly as they did.
 
@@ -48,6 +51,10 @@ import (
 type EnvBinding struct {
 	Name    string `json:"name"`
 	Pattern string `json:"pattern"`
+	// HasDefault marks a `NAME=?value` line: a variable of the app's own that
+	// starts with Default, never matched against the pool (issue #384).
+	HasDefault bool   `json:"-"`
+	Default    string `json:"-"`
 }
 
 // Exact reports whether this binding matches by name alone. An empty pattern is
@@ -92,6 +99,9 @@ type ImportResolution struct {
 	// then carries that candidate's value, so a regenerate outside the popup
 	// still fills .env.
 	Suggested string `json:"suggested,omitempty"`
+	// Default is what the publish popup starts with for a variable that has a
+	// default but no production value. Production only: development takes it.
+	Default string `json:"default,omitempty"`
 	// Producer names the app that would supply a missing production value — the
 	// one to publish to this host first. Production only.
 	Producer string `json:"producer,omitempty"`
@@ -108,28 +118,68 @@ func parseEnvDistBindings(content string) []EnvBinding {
 	var bindings []EnvBinding
 	seen := make(map[string]bool)
 	for _, rawLine := range strings.Split(content, "\n") {
-		line := strings.TrimSpace(rawLine)
-		if line == "" || strings.HasPrefix(line, "#") {
+		b, ok := parseEnvDistLine(rawLine)
+		if !ok || seen[b.Name] {
 			continue
 		}
-		line = strings.TrimPrefix(line, "export ")
-		eq := strings.Index(line, "=")
-		if eq <= 0 {
-			continue
-		}
-		name := strings.TrimSpace(line[:eq])
-		if name == "" || seen[name] {
-			continue
-		}
-		seen[name] = true
-		// Everything after the first `=` is the pattern, so a pool name
-		// containing `=` survives. Quotes are stripped: .env syntax allows them
-		// and a quoted pattern would otherwise never match anything.
-		pattern := strings.TrimSpace(line[eq+1:])
-		pattern = strings.Trim(pattern, `"'`)
-		bindings = append(bindings, EnvBinding{Name: name, Pattern: pattern})
+		seen[b.Name] = true
+		bindings = append(bindings, b)
 	}
 	return bindings
+}
+
+// parseEnvDistLine is one declaration; false for a blank line, a comment or
+// anything else.
+func parseEnvDistLine(rawLine string) (EnvBinding, bool) {
+	line := strings.TrimSpace(rawLine)
+	if line == "" || strings.HasPrefix(line, "#") {
+		return EnvBinding{}, false
+	}
+	line = strings.TrimPrefix(line, "export ")
+	eq := strings.Index(line, "=")
+	if eq <= 0 {
+		return EnvBinding{}, false
+	}
+	b := EnvBinding{Name: strings.TrimSpace(line[:eq])}
+	if b.Name == "" {
+		return EnvBinding{}, false
+	}
+	// Everything after the first `=` counts, so a pool name or a default
+	// containing `=` survives.
+	rest := strings.TrimSpace(line[eq+1:])
+	if value, ok := strings.CutPrefix(rest, "?"); ok {
+		value = unquoteOnce(strings.TrimSpace(value))
+		// A default naming a shared variable would hand its secret to a cloned
+		// app with nobody asked: it is an ordinary import, to be confirmed.
+		if _, isRef := importRefTarget(value); !isRef {
+			b.HasDefault, b.Default = true, value
+		}
+		return b, true
+	}
+	// Quotes are stripped: .env syntax allows them and a quoted pattern would
+	// otherwise never match anything.
+	b.Pattern = strings.Trim(rest, `"'`)
+	return b, true
+}
+
+// unquoteOnce removes one pair of quotes around a value.
+func unquoteOnce(v string) string {
+	if n := len(v); n >= 2 && (v[0] == '"' || v[0] == '\'') && v[n-1] == v[0] {
+		return v[1 : n-1]
+	}
+	return v
+}
+
+// line is the declaration as .env.dist holds it; parseEnvDistLine reads it back.
+func (b EnvBinding) line() string {
+	if !b.HasDefault {
+		return b.Name + "=" + b.Pattern
+	}
+	value := b.Default
+	if unquoteOnce(value) != value || strings.TrimSpace(value) != value {
+		value = `"` + value + `"`
+	}
+	return b.Name + "=?" + value
 }
 
 // parseEnvDistNames keeps the old name-only view for callers that only need the
@@ -184,12 +234,13 @@ func writeEnvDistBindings(path string, bindings []EnvBinding) (bool, error) {
 
 	var sb strings.Builder
 	for _, b := range bindings {
-		sb.WriteString(b.Name)
-		sb.WriteString("=")
-		sb.WriteString(b.Pattern)
-		sb.WriteString("\n")
+		sb.WriteString(b.line() + "\n")
 	}
-	content := sb.String()
+	return writeEnvDist(path, sb.String())
+}
+
+// writeEnvDist writes the file unless it is the same already.
+func writeEnvDist(path, content string) (bool, error) {
 
 	if existing, err := os.ReadFile(path); err == nil && string(existing) == content {
 		return false, nil
@@ -370,6 +421,12 @@ func resolveOneImport(b EnvBinding, dev, pool map[string]string) ImportResolutio
 		return res
 	}
 
+	// A variable of the app's own that starts with its default: nothing to ask.
+	if b.HasDefault {
+		res.Value = b.Default
+		return res
+	}
+
 	// Nothing recorded yet. Even an unambiguous candidate — an exact hit, or the
 	// only wildcard match — is pending: the user sees and confirms every binding
 	// once, and the confirmation records a ${{NAME}} reference that resolves
@@ -486,6 +543,12 @@ func resolveOneProductionImport(cfg *trustantConfig, appName string, b EnvBindin
 		res.Pending = true
 		res.Producer = producer
 		return res
+	}
+
+	// A default is a value to start developing with: for production the user
+	// confirms it, or types another one. An empty one has nothing to confirm.
+	if b.HasDefault {
+		return ImportResolution{Name: b.Name, Default: b.Default, Pending: b.Default != ""}
 	}
 
 	res := resolveOneImport(b, prod, pool)
@@ -606,6 +669,116 @@ func applyImportChoices(appName string, choices map[string]string, literals map[
 	return saveWorkspaceConfig(wsCfg)
 }
 
+// --- Defaults (issue #384) --------------------------------------------------
+
+// envDefaults are the variables an app declares with a default, by name. The
+// ones the server supplies itself are not the app's to declare.
+func envDefaults(app string) map[string]string {
+	defaults := map[string]string{}
+	for _, b := range readAppEnvDistBindings(app) {
+		if b.HasDefault && !isEnvDistFixedKey(b.Name) && !isServiceRuntimeEnvKey(b.Name) {
+			defaults[b.Name] = b.Default
+		}
+	}
+	return defaults
+}
+
+// initEnvDefaults gives every variable that has a default and no development
+// value its default, in the app's configuration. A value already there stays.
+func initEnvDefaults(app string) error {
+	defaults := envDefaults(app)
+	if len(defaults) == 0 {
+		return nil
+	}
+	cfg, err := loadWorkspaceConfig()
+	if err != nil {
+		return err
+	}
+	if cfg.Apps == nil {
+		cfg.Apps = make(map[string]*AppConfig)
+	}
+	if cfg.Apps[app] == nil {
+		cfg.Apps[app] = &AppConfig{}
+	}
+	if cfg.Apps[app].Development == nil {
+		cfg.Apps[app].Development = make(map[string]string)
+	}
+	dev, changed := cfg.Apps[app].Development, false
+	for name, value := range defaults {
+		if value != "" && strings.TrimSpace(dev[name]) == "" {
+			dev[name], changed = value, true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return saveWorkspaceConfig(cfg)
+}
+
+// envDefaultsEditable: .env.dist is written in the checkout, which an app that
+// was never launched does not have.
+func envDefaultsEditable(app string) bool {
+	_, err := os.Stat(filepath.Join(WorkbenchDir, app))
+	return err == nil
+}
+
+// setEnvDistDefaults changes the given defaults in .env.dist (nil removes the
+// variable) and commits it. Every other line, comments included, stays as it is.
+func setEnvDistDefaults(app string, changes map[string]*string) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	if !envDefaultsEditable(app) {
+		return fmt.Errorf("application %s has no workbench — launch it once before changing a default", app)
+	}
+	workbenchPath := filepath.Join(WorkbenchDir, app)
+	path := filepath.Join(workbenchPath, ".env.dist")
+	data, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	var lines []string
+	written := make(map[string]bool)
+	if content := strings.TrimRight(string(data), "\r\n"); content != "" {
+		for _, raw := range strings.Split(content, "\n") {
+			if b, ok := parseEnvDistLine(raw); ok {
+				if value, change := changes[b.Name]; change {
+					if value == nil || written[b.Name] {
+						continue
+					}
+					raw = EnvBinding{Name: b.Name, HasDefault: true, Default: *value}.line()
+					written[b.Name] = true
+				}
+			}
+			lines = append(lines, raw)
+		}
+	}
+	names := make([]string, 0, len(changes))
+	for name, value := range changes {
+		if value != nil && !written[name] {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		lines = append(lines, EnvBinding{Name: name, HasDefault: true, Default: *changes[name]}.line())
+	}
+
+	var changed bool
+	if len(lines) == 0 {
+		changed, err = writeEnvDistBindings(path, nil) // removes it
+	} else {
+		changed, err = writeEnvDist(path, strings.Join(lines, "\n")+"\n")
+	}
+	if err != nil {
+		return err
+	}
+	if changed {
+		commitEnvDist(workbenchPath)
+	}
+	return nil
+}
+
 // --- HTTP ------------------------------------------------------------------
 
 // handleImports dispatches /api/imports/<app>.
@@ -673,9 +846,12 @@ func handleImportsGet(w http.ResponseWriter, app string) {
 	}
 	sort.Strings(poolNames)
 
-	bindings := readAppEnvDistBindings(app)
-	if bindings == nil {
-		bindings = []EnvBinding{}
+	// The Import tab edits the imports; the defaults are the Env form's.
+	bindings := []EnvBinding{}
+	for _, b := range readAppEnvDistBindings(app) {
+		if !b.HasDefault {
+			bindings = append(bindings, b)
+		}
 	}
 	if resolutions == nil {
 		resolutions = []ImportResolution{}
@@ -776,6 +952,15 @@ func saveImportBindings(app string, bindings []EnvBinding) error {
 
 	seen := make(map[string]bool)
 	cleaned := make([]EnvBinding, 0, len(bindings))
+	// The tab does not show the variables with a default, so it cannot mean to
+	// delete them.
+	defaults := make(map[string]bool)
+	for _, b := range readAppEnvDistBindings(app) {
+		if b.HasDefault {
+			defaults[b.Name] = true
+			cleaned = append(cleaned, b)
+		}
+	}
 	for _, b := range bindings {
 		name := strings.TrimSpace(b.Name)
 		if name == "" {
@@ -789,6 +974,12 @@ func saveImportBindings(app string, bindings []EnvBinding) error {
 		}
 		if isEnvDistFixedKey(name) || isServiceRuntimeEnvKey(name) {
 			return fmt.Errorf("%q is supplied by the server and cannot be imported", name)
+		}
+		if defaults[name] {
+			return fmt.Errorf("%q has a default value in this app's environment — remove it there first", name)
+		}
+		if strings.HasPrefix(strings.TrimSpace(b.Pattern), "?") {
+			return fmt.Errorf("%q: a default value is set in the environment form, not here", name)
 		}
 		// The disjunction. A name that already has a value is owned by the env
 		// editor; importing it too would give one variable two sources.
