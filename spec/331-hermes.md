@@ -1,9 +1,17 @@
 # Replace Codex and Claude Code with Hermes
 
+> Codex is back as a third agent: see [366-restore-codex.md](366-restore-codex.md).
+> What this plan says about removing Codex no longer applies.
+>
+> In the Docker image Hermes is now preinstalled: see
+> [367-hermes-image.md](367-hermes-image.md), and `setup.sh` builds it in the VM
+> the same way. The on-demand install below is left for a VM whose `setup.sh`
+> has not run again yet.
+
 Remove Codex and Claude Code from the docker image and the dev VM. Add
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT, Nous
 Research) as a TruACP agent next to Pi, **installed on demand**, running as a
-service once installed, with its admin page reachable from Configure.
+service once installed, with its dashboard reachable from the app list.
 
 ## What Hermes gives us (checked on tag v1.0.7)
 
@@ -85,22 +93,23 @@ The services run as the user that owns the workbench (guest user in the VM,
   model go to Hermes through `hermes config set` (`model.provider custom`,
   `base_url`, `key_env`, `default`); the key goes in `$HERMES_HOME/.env`, never
   on a command line. A failure only warns.
+- Before the services first start, `writeHermesDefaults` turns off kanban's
+  background jobs, the conversation review and the update check, once
+  (`$HERMES_HOME/.trustant-defaults`): see `spec/367-hermes-image.md`.
 
 ### 5. Install UI and Hermes admin
 
 - `web/js/hermes.js`: one modal with the steps, a progress bar per step and an
   overall one, the log, and the actions **Install Hermes**, **Retry this
   step**, **Repeat install** and **Restart services**.
-- `main/hermes.go`: `/hermes/` on the `trustant.<domain>` host reverse-proxies
-  to `127.0.0.1:9119` behind the Trustant session, sets
-  `X-Forwarded-Prefix: /hermes`, rewrites `Host` and `Origin`, drops the other
-  forwarding headers and the Trustant cookie, and adds the dashboard session
-  token (`$HERMES_HOME/dashboard.token`). The dashboard cannot send Trustant's
-  CSRF header, so writes under `/hermes/` are held to the same-origin check
-  (`auth.go`).
-- `main/web/configure.html`: a "Hermes" card, shown **only when Hermes is
-  installed**, with **Hermes admin** (opens `/hermes/` in a new window, not an
-  iframe) and **Install and services…** (the modal).
+- `main/hermes_view.go` shows the dashboard (`127.0.0.1:9119`) on
+  `vite.<domain>` while the viewer is open, with its own access key; the proxy
+  in `main/hermes.go` rewrites `Host` and `Origin`, drops the forwarding headers
+  and the cookies, and adds the dashboard session token
+  (`$HERMES_HOME/dashboard.token`). See `spec/367-hermes-image.md`.
+- `main/web/applist.html`: **Hermes dashboard** in the top bar, shown **only
+  when Hermes is installed**, opens the viewer. Configure has no Hermes
+  section; the modal opens from the chat, when Hermes is selected.
 
 ### 5b. Clean start order and `mcpapp` (asked for in this issue)
 
@@ -129,7 +138,11 @@ The services run as the user that owns the workbench (guest user in the VM,
 ## Done, and not verified
 
 - In `acp`, the forced no-prompt write mode went away with Codex and Claude
-  Code: Hermes asks for each approval. The legacy Obsidian plugin under
+  Code: Hermes asks for each approval. Since issue #367 TruACP answers every
+  permission request of Hermes itself, with the first allow option
+  (`autoAllowsAgent` in `acp/src/acp/permission-handler.ts`): `config.yaml` has
+  no key for it, Hermes' own "Don't Ask" mode is per session and still asks for
+  `.env` and `.git`. Pi and Codex keep `permissions.autoAllow`. The legacy Obsidian plugin under
   `acp/src/` still mentions both agents; it is not part of the image or the VM.
 - Hermes stays in `DEPS`/`LICENSE`/`NOTICE` although it is no longer shipped.
 
@@ -141,6 +154,6 @@ proxy, the auth rule, the config writer, the systemd unit and the modal logic.
 
 **Not yet run for real:** the install one `--stage` at a time, the two
 services under systemd and supervisord, `hermes acp` under TruACP, `hermes
-config set` with our keys, and the dashboard behind the `/hermes/` proxy
+config set` with our keys, and the dashboard behind the then `/hermes/` proxy
 (prefix rewriting, token, WebSocket). The dashboard is deprecated upstream; the
 pinned commit keeps it.

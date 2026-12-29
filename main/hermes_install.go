@@ -34,11 +34,11 @@ import (
 	"time"
 )
 
-// On-demand install of Hermes (spec/331-hermes.md). Hermes is ~2 GB, so it is
-// neither in the image nor installed by setup.sh: the Configure page starts
+// On-demand install of Hermes (spec/331-hermes.md): the chat (app.html) starts
 // this job, which runs the upstream installer one stage at a time, then starts
-// the two services. Everything lands under HERMES_HOME, which the image keeps
-// on the workspace volume, so it is installed once per workspace.
+// the two services. Everything lands under HERMES_HOME. The image and setup.sh
+// build their own Hermes instead (spec/367-hermes-image.md), and there this job
+// is refused: it is left for a VM whose setup.sh has not run again yet.
 
 //go:embed hermes.version
 var hermesVersionFile string
@@ -416,6 +416,9 @@ var hermesStartServices = func() error {
 	if err := ensureHermesToken(); err != nil {
 		return err
 	}
+	if err := writeHermesDefaults(); err != nil {
+		log.Printf("Hermes defaults: %s", err) // they are tried again at the next start
+	}
 	run := func(name string, args ...string) error {
 		if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
 			return fmt.Errorf("%s %s: %v: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
@@ -455,6 +458,26 @@ var hermesStartServices = func() error {
 	return fmt.Errorf("no service manager (supervisord or systemd) to run Hermes")
 }
 
+// hermesUnitRuns reports whether a systemd unit runs the Hermes at bin.
+func hermesUnitRuns(unit []byte, bin string) bool {
+	return bytes.Contains(unit, []byte("ExecStart="+bin+" "))
+}
+
+// hermesUnitsCurrent is false when a systemd unit still runs another Hermes:
+// the on-demand install, after setup.sh has built Hermes in the VM.
+func hermesUnitsCurrent() bool {
+	if hermesServiceManager() != "systemd" {
+		return true
+	}
+	for _, name := range hermesServices {
+		unit, err := os.ReadFile("/etc/systemd/system/" + name + ".service")
+		if err != nil || !hermesUnitRuns(unit, hermesBinary()) {
+			return false
+		}
+	}
+	return true
+}
+
 func hermesServiceRunning(name string) bool {
 	switch hermesServiceManager() {
 	case "supervisor":
@@ -476,7 +499,7 @@ func hermesStartup() {
 	if err := ensureHermesLauncher(); err != nil {
 		log.Printf("Hermes launcher: %s", err)
 	}
-	if hermesServiceRunning("hermes-gateway") && hermesDashboardRunning() {
+	if hermesServiceRunning("hermes-gateway") && hermesDashboardRunning() && hermesUnitsCurrent() {
 		return
 	}
 	if err := hermesStartServices(); err != nil {
@@ -489,10 +512,10 @@ func handleHermesStatus(w http.ResponseWriter, r *http.Request) {
 	installed := hermesBinary() != ""
 	writeJSON(w, map[string]interface{}{
 		"installed": installed,
+		"builtin":   hermesImageBinary() != "",
 		"commit":    hermesCommit(),
 		"gateway":   installed && hermesServiceRunning("hermes-gateway"),
 		"dashboard": installed && hermesDashboardRunning(),
-		"url":       hermesProxyPrefix + "/",
 		"job":       hermesJob.snapshot(),
 	})
 }
@@ -502,6 +525,10 @@ func handleHermesStatus(w http.ResponseWriter, r *http.Request) {
 func handleHermesInstall(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if hermesImageBinary() != "" {
+		writeJSONError(w, http.StatusConflict, "Hermes is part of this installation: there is nothing to install")
 		return
 	}
 	if !hermesJob.start(r.URL.Query().Get("from")) {

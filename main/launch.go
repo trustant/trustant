@@ -802,6 +802,10 @@ func isPortFree(port int) bool {
 // otherwise wedge the launcher. Best-effort; returns true if the port ended up
 // free. Uses `lsof` to find the listeners by port, independent of any pgid file.
 func reclaimPort(port int) bool {
+	if port == opsdevelPort {
+		// The listener may be this very process, showing the Hermes admin.
+		closeHermesView()
+	}
 	out, err := exec.Command("lsof", "-nP", "-tiTCP:"+strconv.Itoa(port), "-sTCP:LISTEN").Output()
 	if err == nil {
 		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
@@ -1094,6 +1098,56 @@ func reportLaunchProgress(w http.ResponseWriter, stage int, message string) {
 	reportProgress(w, stage, message)
 }
 
+// codexEnv returns CODEX_HOME for TruACP when the server has one: the image
+// puts it on the workspace volume, so the ChatGPT login survives a redeploy
+// (issue #366); the VM leaves Codex on its default ~/.codex. Codex refuses to
+// start when the directory is missing, and it holds credentials. Either way its
+// config.toml gets the instruction budget (ensureCodexDocBudget).
+func codexEnv() []string {
+	home := strings.TrimSpace(os.Getenv("CODEX_HOME"))
+	if home == "" {
+		if userHome, err := os.UserHomeDir(); err == nil {
+			ensureCodexDocBudget(filepath.Join(userHome, ".codex"))
+		}
+		return nil
+	}
+	if err := os.MkdirAll(home, 0700); err != nil {
+		log.Printf("codex: cannot create CODEX_HOME %s: %s", home, err)
+	}
+	ensureCodexDocBudget(home)
+	return []string{"CODEX_HOME=" + home}
+}
+
+// codexDocBudget is Codex's project_doc_max_bytes. Its default, 32768, is less
+// than the app's AGENTS.md (about 64 KB), which Codex then reads only in part,
+// with a warning in the chat.
+const codexDocBudget = 262144
+
+// ensureCodexDocBudget adds project_doc_max_bytes to config.toml in Codex's
+// home when the file does not set it: a value the user wrote stays. The key
+// goes first, because a top-level key must come before any table.
+func ensureCodexDocBudget(home string) {
+	path := filepath.Join(home, "config.toml")
+	data, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		log.Printf("codex: cannot read %s: %s", path, err)
+		return
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "project_doc_max_bytes") {
+			return
+		}
+	}
+	if err := os.MkdirAll(home, 0700); err != nil {
+		log.Printf("codex: cannot create %s: %s", home, err)
+		return
+	}
+	updated := fmt.Sprintf("project_doc_max_bytes = %d\n%s", codexDocBudget, data)
+	if err := os.WriteFile(path, []byte(updated), 0600); err != nil {
+		log.Printf("codex: cannot write %s: %s", path, err)
+	}
+}
+
 func handleLaunchGet(w http.ResponseWriter, r *http.Request, app string) {
 	var ok bool
 	w, ok = prepareLaunchResponseWriter(w, r)
@@ -1320,6 +1374,7 @@ func handleLaunchGet(w http.ResponseWriter, r *http.Request, app string) {
 		"PI_SKIP_VERSION_CHECK=1",
 	}
 	managedEnv = append(managedEnv, notebookEnv...)
+	managedEnv = append(managedEnv, codexEnv()...)
 	// One-shot bootstrap (spec/4-launch.md): an app created with a notebook to
 	// run on first launch (the Lovable conversion) asks TruACP to auto-run
 	// template.md. Cleared below once TruACP has started.
@@ -1652,6 +1707,7 @@ func handleRedeploy(w http.ResponseWriter, r *http.Request) {
 
 	// Step 2: Wait for port free
 	send("status", "Waiting for port 5173 to be free...")
+	closeHermesView()
 	if err := waitForPortFree(opsdevelPort, 10*time.Second); err != nil {
 		send("error", fmt.Sprintf("Port %d did not free up: %s", opsdevelPort, err))
 		return

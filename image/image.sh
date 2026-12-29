@@ -37,6 +37,7 @@ cleanup() {
     # WHY: every staged local MCP must be ephemeral build context. Leaving the
     # React source behind can make a later image build hash stale local files.
     rm -rf "$MCP_CONTEXT_DIR" "$REACT_CONTEXT_DIR" "$TRUACP_ARTIFACT_DIR"
+    rm -f hermes.version
 }
 trap cleanup EXIT
 
@@ -190,6 +191,9 @@ echo "Using trustant-react-mcp source hash: $REACT_HASH"
 TRUREACT_REF="$(git ls-remote https://github.com/trustable-ai/trureact refs/heads/main | cut -f1)"
 [ -n "$TRUREACT_REF" ] || { echo "Error: cannot read the trureact version from GitHub" >&2; exit 1; }
 echo "Using trureact: $TRUREACT_REF"
+
+# The Hermes pin the server embeds is the one the image builds (issue #367).
+cp ../main/hermes.version hermes.version
 
 # Build the whole Dockerfile in one pass.
 # WHY: this used to be split at a separator into a hash-tagged base image plus a

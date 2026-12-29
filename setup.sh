@@ -210,19 +210,74 @@ if [[ "$OPS_SOURCE_ACTUAL" != "$OPS_SOURCE_EXPECTED" ]]; then
 fi
 ok "ops resolves the Trustant task source ($OPS_SOURCE_EXPECTED)"
 
-# --- 3. Add ~/.ops/linux-<arch>/bin to PATH and ensure uv ---
-echo "--- Checking ops bin dir and uv ---"
+# --- 3. Hermes first: its Node, npm and uv are the only ones (issue #367) ---
+# WHY: the same as the image. Hermes always runs on its own pinned Node and uv,
+# so Pi, Codex, the MCP servers and the apps use those too, and setup installs
+# no other Node (no NodeSource) and no other uv (no astral.sh installer).
+# image/hermes-build.sh is the script the image builds Hermes with.
+echo "--- Checking Hermes, its Node and its uv ---"
 add_to_path "$HOME/.ops/linux-${ARCH}/bin"
 
-if ! command -v uv &>/dev/null; then
-  warn "uv not found, installing for the local user..."
-  curl -LsSf https://astral.sh/uv/install.sh \
-    | env UV_INSTALL_DIR="$HOME/.local/bin" INSTALLER_NO_MODIFY_PATH=1 sh \
-    || fail "uv install failed"
-  add_to_path "$HOME/.local/bin"
+HERMES_ROOT="$HOME/.local/share/trustant/hermes-agent"
+NPM_DEFAULT_PREFIX="$HOME/.npm-global"
+HERMES_PIN="$(grep -v '^[[:space:]]*#' main/hermes.version | tr -d '[:space:]')"
+[[ "$HERMES_PIN" =~ ^[0-9a-f]{40}$ ]] || fail "main/hermes.version must hold one commit SHA"
+# The build script is part of the version: a change to it rebuilds Hermes too.
+HERMES_WANT="$HERMES_PIN $(sha256sum image/hermes-build.sh | cut -c1-12)"
+if [[ "$(cat "$HERMES_ROOT/.trustant-built" 2>/dev/null)" != "$HERMES_WANT" ]]; then
+  warn "building Hermes ${HERMES_PIN:0:12} in $HERMES_ROOT (several minutes)..."
+  HERMES_APT=()
+  for pkg in ca-certificates curl git python3 xz-utils build-essential libatomic1; do
+    dpkg -s "$pkg" &>/dev/null || HERMES_APT+=("$pkg")
+  done
+  if [[ ${#HERMES_APT[@]} -gt 0 ]]; then
+    sudo env "${APT_QUIET[@]}" apt-get update -qq || fail "apt-get update failed"
+    sudo env "${APT_QUIET[@]}" apt-get install -y --no-install-recommends "${HERMES_APT[@]}" \
+      || fail "apt-get install ${HERMES_APT[*]} failed"
+  fi
+  # The services of the Hermes being replaced; the server starts them again.
+  sudo -n systemctl stop hermes-gateway hermes-dashboard &>/dev/null || true
+  if [[ -e "$HERMES_ROOT" ]]; then
+    chmod -R u+w "$HERMES_ROOT" 2>/dev/null || true
+    rm -rf "$HERMES_ROOT" || fail "cannot remove the old $HERMES_ROOT"
+  fi
+  mkdir -p "$(dirname "$HERMES_ROOT")"
+  HERMES_NPM_PREFIX="$NPM_DEFAULT_PREFIX" bash image/hermes-build.sh "$HERMES_PIN" "$HERMES_ROOT" \
+    || fail "Hermes build failed"
+  echo "$HERMES_WANT" >"$HERMES_ROOT/.trustant-built"
 fi
-command -v uv &>/dev/null || fail "uv not found in PATH"
-ok "uv is available"
+ok "Hermes ${HERMES_PIN:0:12} is built"
+
+# ~/.local/bin is the first entry of PATH (step 6, run.sh, the image ordering
+# below), so these links win over a Node or a uv that is still on the machine,
+# such as the uv that ops brings.
+mkdir -p "$HOME/.local/bin"
+for tool in node-*/bin/node npm-*/bin/npm npm-*/bin/npx uv-*/uv uv-*/uvx; do
+  # shellcheck disable=SC2086 # the pattern must expand
+  target="$(ls -d "$HERMES_ROOT"/tools/$tool 2>/dev/null | head -1)"
+  [[ -n "$target" && -x "$target" ]] || fail "Hermes has no ${tool##*/} in $HERMES_ROOT/tools"
+  ln -sfn "$target" "$HOME/.local/bin/${tool##*/}"
+done
+add_to_path "$HOME/.local/bin"
+hash -r
+for tool in node npm uv; do
+  [[ "$(readlink -f "$(command -v "$tool")")" == "$(readlink -f "$HOME/.local/bin/$tool")" ]] \
+    || fail "$tool resolves to $(command -v "$tool"), not to Hermes' ($HOME/.local/bin/$tool)"
+done
+ok "node $(node --version), npm $(npm --version) and $(uv --version) are Hermes'"
+
+# A Node that an earlier setup installed from NodeSource leaves, unless another
+# package needs it (then Hermes' Node still comes first in PATH).
+if dpkg -s nodejs &>/dev/null; then
+  if [[ -z "$(apt-cache rdepends --installed --no-recommends --no-suggests --no-enhances nodejs 2>/dev/null | sed '1,2d')" ]]; then
+    warn "removing the system Node (package nodejs): Trustant runs on Hermes' Node"
+    sudo env "${APT_QUIET[@]}" apt-get remove -y nodejs || fail "apt-get remove nodejs failed"
+    sudo rm -f /etc/apt/sources.list.d/nodesource.list /etc/apt/sources.list.d/nodesource.sources
+    hash -r
+  else
+    warn "the system Node (package nodejs) stays: other packages need it. Hermes' Node comes first in PATH"
+  fi
+fi
 
 # --- 4. Check Go (install via g if missing), activate version from go.mod, air ---
 echo "--- Checking Go ---"
@@ -286,21 +341,15 @@ fi
 command -v license-eye &>/dev/null || fail "license-eye installation failed"
 ok "license-eye is available"
 
-# --- 5. Install Node 24 via NodeSource if npm is missing (may be from the .deb) ---
+# --- 5. npm global prefix (npm is Hermes', linked in step 3) ---
 echo "--- Checking npm ---"
-if ! command -v npm &>/dev/null; then
-  warn "npm not found, installing Node 24 via NodeSource..."
-  curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash - || fail "NodeSource setup failed"
-  sudo env "${APT_QUIET[@]}" apt-get install -y nodejs || fail "apt-get install nodejs failed"
-fi
-command -v npm &>/dev/null || fail "npm not in PATH after install"
+command -v npm &>/dev/null || fail "npm not in PATH"
 ok "npm is available"
 
 # Repository-root setup owns the persistent npm policy for Lima/WSL. WHY: the
 # nested TruACP installer must consume one caller-selected prefix instead of
 # independently falling back to a second location and making PATH resolution
 # depend on which installer ran first.
-NPM_DEFAULT_PREFIX="$HOME/.npm-global"
 NPM_CONFIGURED_PREFIX="${NPM_CONFIG_PREFIX:-}"
 if [[ -z "$NPM_CONFIGURED_PREFIX" ]]; then
   NPM_CONFIGURED_PREFIX="$(npm config get prefix 2>/dev/null || true)"
@@ -575,9 +624,12 @@ done
   || fail "npm install of the pi toolchain failed"
 
 hash -r
-# pi.version pins the upstream Pi CLI. Codex and Claude Code are not installed
-# (issue #331); Hermes, the other agent, is installed on demand by the server.
+# pi.version pins the upstream Pi CLI and Codex with its ACP adapter (issue
+# #366), installed with Hermes' npm, on Hermes' Node (step 3). Claude Code is
+# not installed (issue #331).
 command -v pi &>/dev/null || fail "pi not on PATH after install (expected $NPM_GLOBAL_BIN/pi)"
+command -v codex &>/dev/null || fail "codex not on PATH after install (expected $NPM_GLOBAL_BIN/codex)"
+command -v codex-acp &>/dev/null || fail "codex-acp not on PATH after install (expected $NPM_GLOBAL_BIN/codex-acp)"
 ok "pi toolchain installed (${#PI_PACKAGES[@]} pinned packages)"
 
 # --- 12. Install MCP servers (openserverless, redis, milvus, postgres, s3) ---

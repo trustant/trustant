@@ -127,9 +127,19 @@ guards, and it would otherwise make the assertion above pass or fail for the
 wrong reason.
 
 3. Add to the path ~/.ops/linux-<arch>/bin (<arch> from dpkg --print-architecture:
-arm64/amd64) and check uv is in path. If uv is missing, install it for the user:
+arm64/amd64), then **build Hermes first** and use its Node, npm and uv for
+everything that follows, as the image does ([367-hermes-image.md](367-hermes-image.md)):
 
-curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="$HOME/.local/bin" INSTALLER_NO_MODIFY_PATH=1 sh
+- Build the commit in `main/hermes.version` with `image/hermes-build.sh`, the
+  script of the image, into `~/.local/share/trustant/hermes-agent`. Install its
+  build packages with apt when missing. Rebuild only when the commit or the
+  script changed (`.trustant-built` inside holds both); stop the Hermes
+  services first.
+- Link Hermes' `node`, `npm`, `npx`, `uv` and `uvx` into `~/.local/bin`, the
+  first entry of PATH, and fail if `node`, `npm` or `uv` resolve elsewhere.
+- **Never install another Node or uv**: no NodeSource, no `astral.sh/uv`
+  installer. Remove the `nodejs` package of an earlier setup, unless another
+  installed package needs it. The uv that ops brings stays, behind in PATH.
 
 4. if g is not in the path, install it — even when another `go` (apt,
 /usr/local/go) is already on the path; g's toolchain is prepended so it wins:
@@ -152,11 +162,7 @@ missing a header, `license-eye header fix` adds one. The version is pinned
 rather than `@latest` because the header recognition pattern changes between
 releases, which would rewrite files that already carry a valid header.
 
-5. if npm is not on the path, install Node 24 via NodeSource (matching the
-Dockerfile; node may already be present from the VM package):
-
-curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
-sudo apt-get install -y nodejs
+5. npm is Hermes' (step 3): fail if it is not on the path.
 
 After npm is available and before any global npm installation, repository-root
 `setup.sh` owns one npm-prefix policy:
@@ -266,11 +272,12 @@ an account and never reads a developer machine's normal `~/.config/gh`.
 - Reject any entry without an explicit version separator; setup must never
   resolve a floating Pi CLI or extension.
 - Install the complete list globally under the selected user-owned npm prefix
-  and verify the upstream Pi CLI (`pi`) is on `PATH`. Codex and Claude Code are
-  not installed (issue #331).
+  and verify that `pi`, `codex` and `codex-acp` are on `PATH`
+  ([366-restore-codex.md](366-restore-codex.md)). Claude Code is not installed
+  (issue #331).
 
-Do not install **Hermes Agent** here: the server installs it on demand
-([331-hermes.md](331-hermes.md)).
+**Hermes Agent** is already built, in step 3: Pi and Codex are installed with
+its npm and run on its Node.
 
 Do not install OpenCode, use `https://opencode.ai/install`, or replace the
 checked-in Trustant ACP adapter with a public unpinned package.

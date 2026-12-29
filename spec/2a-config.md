@@ -1073,11 +1073,12 @@ background), the same provider and model
 are written to **Hermes** when it is installed (`hermes config set
 model.provider|base_url|key_env|default`, the key in `$HERMES_HOME/.env`); a
 failure only warns. The page shows a **Hermes** card only when
-`/api/hermes/status` reports it installed (it is installed on demand, when
-selected in the chat): **Hermes admin** opens `/hermes/` (the Hermes dashboard,
-proxied behind the Trustant session) in a new window, not an iframe, and
+`/api/hermes/status` reports it installed (part of the image; in the VM installed
+on demand, when selected in the chat): **Hermes admin** shows the Hermes dashboard in a frame on
+`vite.<domain>`, in place of the running app (it asks before stopping one), and
 **Install and services…** opens the install modal to restart the services or
-repeat the install. See [331-hermes.md](331-hermes.md).
+repeat the install (**Services…** in the image, restart only). See
+[331-hermes.md](331-hermes.md) and [367-hermes-image.md](367-hermes-image.md).
 
 After **Save & Configure** succeeds and the selected model passes its
 connection probe, navigate once to `applist.html?configured=1`. The app list

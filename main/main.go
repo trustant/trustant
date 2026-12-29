@@ -148,13 +148,13 @@ func main() {
 	http.HandleFunc("/api/terminal/", handleTerminal)
 	http.HandleFunc("/api/files/", handleFiles)
 	http.HandleFunc("/api/browse/", handleBrowse)
-	// Hermes admin (spec/331-hermes.md): the dashboard, proxied behind the session.
+	// Hermes admin (spec/331-hermes.md): install, services and the dashboard viewer.
 	http.HandleFunc("/api/hermes/status", handleHermesStatus)
 	http.HandleFunc("/api/hermes/install", handleHermesInstall)
 	http.HandleFunc("/api/hermes/restart", handleHermesRestart)
+	http.HandleFunc("/api/hermes/view", handleHermesView)
 	go hermesStartup()
-	http.HandleFunc("/hermes", handleHermesProxy)
-	http.HandleFunc("/hermes/", handleHermesProxy)
+	codexEnv() // Codex reads the whole AGENTS.md from the first session on (config.toml)
 	http.HandleFunc("/api/redeploy", handleRedeploy)
 	http.HandleFunc("/api/undeploy", handleUndeploy)
 	http.HandleFunc("/api/clean", handleClean)

@@ -176,7 +176,7 @@ Instructions require discovering a server with `mcp({connect:"<name>"})` (or
 to be used (issue #75); a successful `connect` proves both proxy reachability
 and discovery for that server.
 
-Codex and Claude receive the exact same host-selected private server set through
+Codex and Hermes receive the exact same host-selected private server set through
 the ACP `session/new`, `session/load`, `session/resume`, and `session/fork`
 `mcpServers` field. Pi receives an empty ACP list because its pinned adapter owns
 the proxy. TruACP keeps only one initialized agent process at a time, so an
@@ -190,7 +190,7 @@ Unknown tools fail closed. The shared S3 entry sets
 `S3_CONNECTION_NAME=default`, so `s3_list_connections` exposes exactly one
 primary connection reconstructed from private host configuration after every
 MCP restart. These guarantees are server-side and therefore do not depend on
-Pi, Codex, or Claude following prompt guidance.
+Pi, Codex, or Hermes following prompt guidance.
 
 `pi-mcp-adapter@7.0.1` recovers by itself when a co-located Streamable HTTP
 server restarts and rejects the cached session ID, so it is not patched

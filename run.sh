@@ -155,6 +155,12 @@ if [[ -z "$NPM_GLOBAL_PREFIX" || "$NPM_GLOBAL_PREFIX" != /* ]]; then
 fi
 export NPM_CONFIG_PREFIX="$NPM_GLOBAL_PREFIX"
 export PATH="$HOME/.local/bin:$NPM_GLOBAL_PREFIX/bin:$PATH"
+# The Hermes that setup.sh builds (issue #367): the server uses it, as it uses
+# the image's, and has nothing to install.
+HERMES_ROOT="$HOME/.local/share/trustant/hermes-agent"
+if [[ -x "$HERMES_ROOT/.venv/bin/hermes" ]]; then
+    export TRUSTANT_HERMES_ROOT="$HERMES_ROOT"
+fi
 for runtime_command in pi pi-acp; do
     command -v "$runtime_command" &>/dev/null \
         || { echo "$runtime_command is missing from the configured npm prefix $NPM_GLOBAL_PREFIX — run ./setup.sh first" >&2; exit 1; }

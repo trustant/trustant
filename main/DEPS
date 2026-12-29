@@ -48,14 +48,14 @@ golang.org/x/time                       0.15.0                             BSD-3
 
 Embedded into the trustant executable and served to the browser.
 
-NAME                                                          VERSION  LICENSE  HOMEPAGE
-----                                                          -------  -------  --------
-@tailwindcss/browser (web/tailwind.js)                        4.1.18   MIT      https://github.com/tailwindlabs/tailwindcss
-@xterm/addon-fit (web/js/xterm-addon-fit.min.js)              0.11.0   MIT      https://github.com/xtermjs/xterm.js
-@xterm/xterm (web/js/xterm.min.js, xterm.css)                 6.0.0    MIT      https://github.com/xtermjs/xterm.js
-codejar (web/js/codejar.min.js)                               4.2.0    MIT      https://github.com/antonmedv/codejar
-marked (web/js/marked.min.js)                                 15.0.12  MIT      https://github.com/markedjs/marked
-simple-icons (Claude, MCP, GitHub icons in web/)              16.41.0  CC0-1.0  https://simpleicons.org
+NAME                                              VERSION  LICENSE  HOMEPAGE
+----                                              -------  -------  --------
+@tailwindcss/browser (web/tailwind.js)            4.1.18   MIT      https://github.com/tailwindlabs/tailwindcss
+@xterm/addon-fit (web/js/xterm-addon-fit.min.js)  0.11.0   MIT      https://github.com/xtermjs/xterm.js
+@xterm/xterm (web/js/xterm.min.js, xterm.css)     6.0.0    MIT      https://github.com/xtermjs/xterm.js
+codejar (web/js/codejar.min.js)                   4.2.0    MIT      https://github.com/antonmedv/codejar
+marked (web/js/marked.min.js)                     15.0.12  MIT      https://github.com/markedjs/marked
+simple-icons (Claude, MCP, GitHub icons in web/)  16.41.0  CC0-1.0  https://simpleicons.org
 
 
 3. GIT SUBMODULES
@@ -460,13 +460,16 @@ Downloaded by image/Dockerfile (and by start.sh/setup.sh in the dev VM).
 
 NAME                      VERSION  LICENSE            HOMEPAGE
 ----                      -------  -------            --------
+CPython (Hermes)          3.14.9   PSF-2.0            https://github.com/astral-sh/python-build-standalone
 gh (GitHub CLI)           2.96.0   MIT                https://github.com/cli/cli
 hermes-agent              1.0.7    MIT                https://github.com/NousResearch/hermes-agent
 mcp-s3                    1.3.0    Apache-2.0         https://github.com/txn2/mcp-s3
-Node.js (NodeSource)      24.x     MIT                https://nodejs.org
+Node.js                   26.15.1  MIT                https://nodejs.org
+npm                       12.2.2   Artistic-2.0       https://github.com/npm/cli
 ollama                    0.32.14  MIT                https://github.com/ollama/ollama
 ops (OpenServerless CLI)  latest   Apache-2.0         https://github.com/apache/openserverless-cli
-uv (/usr/bin/uv)          latest   Apache-2.0 OR MIT  https://github.com/astral-sh/uv
+ripgrep                   15.2.0   MIT OR Unlicense   https://github.com/BurntSushi/ripgrep
+uv (/usr/bin/uv)          0.13.5   Apache-2.0 OR MIT  https://github.com/astral-sh/uv
 
 
 10. OPS PREREQUISITES (oplugins/prereq.yml)
@@ -499,6 +502,7 @@ tree, with its license files, is installed under the global node_modules.
 
 NAME                             VERSION  LICENSE     HOMEPAGE
 ----                             -------  -------     --------
+@agentclientprotocol/codex-acp   2.18.0   Apache-2.0  https://www.npmjs.com/package/@agentclientprotocol/codex-acp
 @earendil-works/pi-agent-core    1.10.0   MIT         https://github.com/earendil-works/pi
 @earendil-works/pi-ai            1.10.0   MIT         https://github.com/earendil-works/pi
 @earendil-works/pi-codemode      1.10.0   MIT         https://github.com/earendil-works/pi
@@ -507,6 +511,7 @@ NAME                             VERSION  LICENSE     HOMEPAGE
 @earendil-works/pi-schema        1.10.0   MIT         https://github.com/earendil-works/pi
 @earendil-works/pi-telemetry     1.10.0   MIT         https://github.com/earendil-works/pi
 @earendil-works/pi-tui           1.10.0   MIT         https://github.com/earendil-works/pi
+@openai/codex                    0.180.0  Apache-2.0  https://github.com/openai/codex
 pi-mcp-adapter                   7.0.1    MIT         https://www.npmjs.com/package/pi-mcp-adapter
 pi-web-access                    0.49.0   MIT         https://www.npmjs.com/package/pi-web-access
 tsx                              latest   MIT         https://github.com/privatenumber/tsx
