@@ -9,7 +9,7 @@ pod always makes its app from `trustable-ai/trureact`. We want links that start 
 Decisions:
 
 - `util/starters.txt` lists the starters, one name per line, each being `trustable-ai/<name>`. The first is the
-  default: `trureact`, so a plain `try.trustant.ai` behaves as today. Now: `trureact`, `truerp`.
+  default: `trureact`, so a plain `try.trustant.ai` behaves as today. Now: `trureact`, `trufatt` (`truerp`, in the examples below, was replaced).
 - An unknown name in the home page link gives the default.
 - One app per email stays. Whoever already has an app keeps it, and the connect page says so.
 
