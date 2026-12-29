@@ -67,7 +67,9 @@ Loading merges both layers: workspace fields override base fields. Maps (models,
   - `maxToken` — the context window. Falls back to `maxInput`, then to **128000**.
   - `maxOutput` — the output budget. Falls back to **32768**.
 
-  Both are written to Pi's `models.json` as `contextWindow` / `maxTokens` (see [pi.md](pi.md)). An absent key means "use the default"; clearing a field in the UI deletes the key rather than storing `0`, since the Go side treats absent and zero identically and a stored `0` would only mislead whoever reads this file.
+  A third, `vision` (boolean), says that the model accepts images. It is filled from Ollama's reported capabilities and editable with the **Images** checkbox. Without it Pi does not show pictures to the model. The catalog does not give it, so when the models are replaced by a new catalog version, a saved value is kept for each model of the same provider that comes without one.
+
+  Both limits are written to Pi's `models.json` as `contextWindow` / `maxTokens` (see [pi.md](pi.md)). An absent key means "use the default"; clearing a field in the UI deletes the key rather than storing `0`, since the Go side treats absent and zero identically and a stored `0` would only mislead whoever reads this file.
 
   A legacy form exists where the whole entry is a string context size — `"<model-name>": "256K"` — which is still parsed into `maxToken` on read. It is never written.
 - `pi.default` — must be a name that exists as a key in `models`. The
@@ -318,7 +320,7 @@ Backend behavior:
 
 1. Issue `GET <base_url>/models` with a short timeout (5 seconds).
 2. Parse the OpenAI-compatible response `{ "object": "list", "data": [{ "id": "<model>", ... }, ...] }`.
-3. Return `{ "models": ["<id1>", "<id2>", ...] }` sorted alphabetically.
+3. Return `{ "models": ["<id1>", "<id2>", ...] }` sorted alphabetically, with `vision` naming those that Ollama reports as accepting images.
 
 On any failure return `{ "error": "<message>" }` with an HTTP status reflecting the cause (400 for bad input, 502/504 for upstream failures, 500 for parse errors).
 
@@ -934,7 +936,15 @@ preflight does not invent one and the normal Configure guard remains mandatory.
 
 Returns the merged configuration (base + workspace overrides) as JSON. The
 notebook block includes `repository`, `ref`, and `has_token`; it never contains
-the GitHub token value.
+the GitHub token value. `figma.has_token` says the same for the Figma token.
+
+# POST and DELETE /api/figma/token
+
+`POST {"token": "..."}` stores the Figma token in the private workspace secret
+file (mode 0600, never passed to TruACP or the agent); `DELETE` removes it. Both
+answer `{"has_token": true|false}`, never the token. An empty token, or one with
+spaces, is refused with 400 and changes nothing. It is separate from
+`POST /api/configuration` so that it does not depend on the model test.
 
 # POST /api/configuration
 
@@ -945,7 +955,8 @@ The unified save endpoint used by `configure.html` and by the splash provider-ch
    stored in the private workspace secret file, never in `trustant.json`.
    Omitting it preserves the current token; `notebook.clear_token=true`
    explicitly removes it. Repository/ref are validated and normalized before
-   persistence.
+   persistence. The Figma token is not part of this request: see
+   `/api/figma/token` below.
 2. **Run testmodel** — invoke the same logic as `GET /api/testmodel` (say-OK prompt against `pi.default` using the resolved provider URL and `api_key` of the just-saved merged config). For internal Ollama, `base_url` remains `http://localhost:11434/v1` on disk and server-side requests use `OLLAMA_ENDPOINT`; in the Trustant pod this resolves to the pod-local `ollama serve` process. An Ollama authentication failure is preserved as `testmodel.auth_required` in the save response and as `AUTH_REQUIRED:` in the streamed Configure gate. The browser opens the managed Ollama Cloud sign-in modal and reruns the complete gate after Retry, ensuring the Pi global configuration is written only after the model succeeds.
 3. **Write global Pi configuration** — only when testmodel succeeds, merge the Trustant provider into `models.json`, `settings.json`, and `auth.json`. On test failure the previously working files remain unchanged.
 4. **Set the AI shared variables** — only when testmodel succeeds, write `AI_BASE_URL`, `AI_API_KEY` and `AI_CHAT_MODEL` into `predefined_env` (see "Configure-owned entries").
@@ -1056,6 +1067,14 @@ Sections (rendered top to bottom in this order):
   configured. Leaving the password field blank preserves it; an explicit
   remove checkbox clears it. Public notebook reads do not require a token, but
   TruACP save/add/remove remain disabled until one is configured.
+- **Figma** — write-only personal access token (scope `file_content:read`), used
+  to import Figma designs, with its own **Save token** and **Remove** buttons.
+  "✓ Token saved" shows that there is one, not that Figma accepts it: that is
+  known at the first import. **Back to <app>** shows next to them when an app was
+  opened in this browser and still exists. It opens `applist.html?launch=<app>`,
+  which launches the app: at once when it is still running, else it starts it.
+  **Save & Configure** saves a token that was typed but not saved.
+  See [355-figma-import.md](355-figma-import.md).
 - **Git User** — name and email used as commit-author defaults. The card is
   visible while no managed GitHub account is connected. It is hidden when
   `GET /api/github/status` reports an authenticated account, because showing it

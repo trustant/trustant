@@ -114,6 +114,7 @@
                         <th class="text-left">Model</th>
                         <th class="text-left">Context Size</th>
                         <th class="text-left">Max Output</th>
+                        <th class="text-left" title="The model accepts images">Images</th>
                         <th class="text-left">For coding</th>
                         <th class="text-right">Actions</th>
                     </tr>
@@ -224,6 +225,30 @@
                     <input type="checkbox" id="notebookClearToken" onchange="renderNotebookTokenStatus()">
                     Remove the configured token
                 </label>
+            </div>
+        </div>
+
+        <!-- Figma (spec/355-figma-import.md) -->
+        <div class="nu-card p-5 mb-4" id="figmaSettings">
+            <h2 class="text-lg font-medium mb-1">Figma</h2>
+            <p class="text-sm text-[color:var(--nu-muted)] mb-4">
+                Needed only to import Figma designs in the Designs tab of an app. Create a personal access token in Figma,
+                Settings, Security, with the "File content: read" scope.
+            </p>
+            <div class="space-y-3">
+                <div>
+                    <label for="figmaToken" class="block text-sm font-medium text-[color:var(--nu-ink)] mb-1">Personal access token</label>
+                    <input type="password" id="figmaToken" autocomplete="new-password"
+                        class="nu-input w-full px-3 py-2 text-sm">
+                    <p id="figmaTokenStatus" class="text-sm mt-2" role="status"></p>
+                </div>
+                <div id="figmaFeedback" class="hidden"></div>
+                <div class="flex flex-wrap gap-3">
+                    <button type="button" id="figmaSaveBtn" onclick="saveFigmaToken()" class="nu-btn nu-btn-primary">Save token</button>
+                    <button type="button" id="figmaRemoveBtn" onclick="removeFigmaToken()"
+                        class="nu-btn nu-btn-secondary hidden">Remove</button>
+                    <a id="figmaBackToApp" href="applist.html" class="nu-btn nu-btn-secondary hidden"></a>
+                </div>
             </div>
         </div>
 
@@ -495,6 +520,8 @@ trumcp -l      # show where it is registered</pre>
                 document.getElementById('notebookGitHubToken').value = '';
                 document.getElementById('notebookClearToken').checked = false;
                 renderNotebookTokenStatus();
+                document.getElementById('figmaToken').value = '';
+                renderFigmaToken();
                 loadLicenseStatus();
                 if (config.provider === 'private') {
                     await loadPrivateModels();
@@ -701,6 +728,67 @@ trumcp -l      # show where it is registered</pre>
                 : 'No token configured. Template save, add, and remove actions will stay disabled.';
         }
 
+        // The app last opened in this browser (the NAME cookie of app.html), or
+        // '' when there is none or it was deleted.
+        function lastAppName() {
+            const cookie = document.cookie.split('; ').find((c) => c.startsWith('NAME='));
+            const name = cookie ? decodeURIComponent(cookie.slice(5)) : '';
+            return name && Object.hasOwn(config.apps || {}, name) ? name : '';
+        }
+
+        function renderFigmaToken() {
+            const saved = Boolean(config.figma?.has_token);
+            const status = document.getElementById('figmaTokenStatus');
+            status.textContent = saved ? '\u2713 Token saved' : 'No token saved. Figma designs cannot be imported.';
+            status.className = 'text-sm mt-2 ' + (saved ? 'font-medium text-green-700' : 'text-[color:var(--nu-muted)]');
+            document.getElementById('figmaToken').placeholder = saved ? 'Paste a new token to replace the saved one' : 'figd_...';
+            document.getElementById('figmaRemoveBtn').classList.toggle('hidden', !saved);
+            // The app list opens it: at once when it is running, else it starts it.
+            const app = lastAppName();
+            const back = document.getElementById('figmaBackToApp');
+            back.textContent = 'Back to ' + app;
+            back.href = 'applist.html?launch=' + encodeURIComponent(app);
+            back.classList.toggle('hidden', !app);
+        }
+
+        // Saved on its own, not with Save & Configure: that also tests the AI
+        // model, and a failed test hid that the token had been saved.
+        async function updateFigmaToken(options) {
+            const feedback = document.getElementById('figmaFeedback');
+            const save = document.getElementById('figmaSaveBtn');
+            feedback.classList.add('hidden');
+            save.disabled = true;
+            try {
+                const resp = await fetch('/api/figma/token', options);
+                const data = await resp.json().catch(() => ({}));
+                if (!resp.ok) throw new Error(data.error || 'HTTP ' + resp.status);
+                config.figma = data;
+                document.getElementById('figmaToken').value = '';
+                renderFigmaToken();
+                return true;
+            } catch (e) {
+                feedback.className = 'nu-feedback nu-feedback-error text-sm p-3';
+                feedback.textContent = 'The Figma token was not changed: ' + e.message;
+                return false;
+            } finally {
+                save.disabled = false;
+            }
+        }
+
+        function saveFigmaToken() {
+            return updateFigmaToken({
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: document.getElementById('figmaToken').value.trim() })
+            });
+        }
+
+        function removeFigmaToken() {
+            if (confirm('Remove the saved Figma token? Designs already imported stay in your apps.')) {
+                updateFigmaToken({ method: 'DELETE' });
+            }
+        }
+
         function renderPrivateHost() {
             const section = document.getElementById('privateHostSection');
             section.classList.toggle('hidden', config.provider !== 'private');
@@ -822,6 +910,7 @@ trumcp -l      # show where it is registered</pre>
                 config.models = {};
                 for (const name of models) {
                     config.models[name] = { maxToken: DEFAULT_CONTEXT, maxOutput: DEFAULT_MAX_OUTPUT };
+                    if (typeof data.vision?.[name] === 'boolean') config.models[name].vision = data.vision[name];
                 }
                 // A discovered catalog requires an explicit Pi selection; do
                 // not silently reuse an identifier from the previous host.
@@ -852,7 +941,7 @@ trumcp -l      # show where it is registered</pre>
             document.getElementById('refreshModelsBtn').classList.toggle('hidden', !config.provider || config.provider === 'ollama' || config.provider === 'private');
 
             if (keys.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-[color:var(--nu-muted)]">No models configured</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-[color:var(--nu-muted)]">No models configured</td></tr>';
                 return;
             }
             tbody.innerHTML = keys.map(name => {
@@ -876,6 +965,12 @@ trumcp -l      # show where it is registered</pre>
                             onchange="setModelLimit('${escapeAttr(name)}', 'maxOutput', this.value, this)"
                             title="Maximum output tokens. Empty uses the default (${formatSize(DEFAULT_MAX_OUTPUT)})."
                             class="nu-input nu-code w-24 px-2 py-1 text-xs">
+                    </td>
+                    <td>
+                        <input type="checkbox" ${models[name]?.vision === true ? 'checked' : ''}
+                            onchange="setModelVision('${escapeAttr(name)}', this.checked)"
+                            aria-label="${escapeAttr(name)} accepts images"
+                            title="The model accepts images, so the agent can look at pictures and designs">
                     </td>
                     <td>
                         <span class="inline-flex items-center rounded-full border px-2 py-0.5 text-xs ${badgeClass}">
@@ -915,6 +1010,12 @@ trumcp -l      # show where it is registered</pre>
                 if (!sec || !sec.models) {
                     alert('Status response has no models for provider: ' + config.provider);
                     return;
+                }
+                // The catalog does not say which models accept images: keep the
+                // Images boxes, as the server does (keepModelVision).
+                for (const [name, entry] of Object.entries(sec.models)) {
+                    const saved = config.models?.[name]?.vision;
+                    if (entry && entry.vision === undefined && saved !== undefined) entry.vision = saved;
                 }
                 config.models = sec.models;
                 config.pi = { default: sec.default || '' };
@@ -1021,6 +1122,16 @@ trumcp -l      # show where it is registered</pre>
                     ? effectiveContext(entry)
                     : effectiveMaxOutput(entry));
             }
+        }
+
+        function setModelVision(name, vision) {
+            let entry = config.models[name];
+            if (entry == null || typeof entry !== 'object') {
+                const legacy = typeof entry === 'string' ? parseSizeInput(entry) : null;
+                entry = Number.isFinite(legacy) && legacy > 0 ? { maxToken: legacy } : {};
+                config.models[name] = entry;
+            }
+            entry.vision = vision;
         }
 
         function hasModelRole(entry, roles) {
@@ -1721,6 +1832,12 @@ trumcp -l      # show where it is registered</pre>
             const btn = document.getElementById('saveBtn');
             btn.disabled = true;
             setSaveStatus('Saving configuration…', 'info');
+            // A Figma token typed but not saved in its card is not lost.
+            if (document.getElementById('figmaToken').value.trim() && !await saveFigmaToken()) {
+                setSaveStatus('The Figma token could not be saved. See the Figma section.', 'error');
+                btn.disabled = false;
+                return;
+            }
             try {
                 const resp = await fetch('/api/configuration', {
                     method: 'POST',
