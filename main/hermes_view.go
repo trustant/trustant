@@ -20,6 +20,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net"
@@ -29,7 +30,7 @@ import (
 	"time"
 )
 
-// The Hermes admin viewer (spec/367-hermes-image.md): Configure shows the
+// The Hermes admin viewer (spec/367-hermes-image.md): the app list shows the
 // Hermes dashboard in a frame on vite.<domain>, the ingress of the running app.
 // That ingress goes straight to port 5173, past the Trustant session, and Vite
 // holds the port while an app runs. So the viewer listens there only while it is
@@ -139,7 +140,7 @@ func (v *hermesView) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if ticket := r.URL.Query().Get(hermesViewTicketParam); ticket != "" {
 		if !v.redeem(ticket) {
-			http.Error(w, "Open the Hermes admin from Trustant's Configure page", http.StatusForbidden)
+			http.Error(w, "Open the Hermes dashboard from Trustant's app list", http.StatusForbidden)
 			return
 		}
 		http.SetCookie(w, &http.Cookie{
@@ -151,7 +152,7 @@ func (v *hermesView) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	cookie, err := r.Cookie(hermesViewCookie)
 	if err != nil || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(v.secret)) != 1 {
-		http.Error(w, "Open the Hermes admin from Trustant's Configure page", http.StatusForbidden)
+		http.Error(w, "Open the Hermes dashboard from Trustant's app list", http.StatusForbidden)
 		return
 	}
 	// The apps live on sibling hosts, which SameSite does not keep out: writes
@@ -163,6 +164,56 @@ func (v *hermesView) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	proxyHermesDashboard(w, r, v.parent)
+}
+
+// hermesViewBrowserRequest is r under the name the browser used. A proxy in
+// front (trumcp --proxy on the Mac) rewrites Host to trustant.miniops.me and
+// says the browser's name in X-Forwarded-Host; a frame on the rewritten name is
+// on another site, so its SameSite cookie is never sent back.
+func hermesViewBrowserRequest(r *http.Request) *http.Request {
+	forwarded := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Host"), ",")[0])
+	if !strings.HasPrefix(forwarded, "trustant.") {
+		return r
+	}
+	browser := r.Clone(r.Context())
+	browser.Host = forwarded
+	return browser
+}
+
+// declineHermesSharedMetrics answers "No thanks" to Hermes' question about
+// sending usage metrics to Nous, which the dashboard shows above every page
+// until it is answered. Only while undecided: what the user chose later in the
+// dashboard stays. Through Hermes' own route, which records the answer its way.
+func declineHermesSharedMetrics() {
+	token := hermesDashboardToken()
+	call := func(method, body string) (*http.Response, error) {
+		req, err := http.NewRequest(method, "http://"+hermesDashboardAddr+"/api/shared-metrics/consent", strings.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-Hermes-Session-Token", token)
+		return (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	}
+	resp, err := call(http.MethodGet, "")
+	if err != nil {
+		return
+	}
+	var state struct {
+		Decided bool `json:"decided"`
+		Managed bool `json:"managed"`
+	}
+	err = json.NewDecoder(resp.Body).Decode(&state)
+	resp.Body.Close()
+	if err != nil || resp.StatusCode != http.StatusOK || state.Decided || state.Managed {
+		return
+	}
+	if resp, err = call(http.MethodPut, `{"enabled":false,"send":false}`); err != nil {
+		log.Printf("Hermes shared metrics: %s", err)
+		return
+	}
+	resp.Body.Close()
 }
 
 // handleHermesView serves /api/hermes/view: POST opens the viewer and answers
@@ -183,7 +234,8 @@ func handleHermesView(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusServiceUnavailable, "The Hermes admin service is not running.")
 		return
 	}
-	origin, err := browserVisibleDevelopmentURL(r)
+	declineHermesSharedMetrics()
+	origin, err := browserVisibleDevelopmentURL(hermesViewBrowserRequest(r))
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return

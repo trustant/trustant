@@ -16,6 +16,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -223,6 +224,49 @@ func TestCodexHomeIsOnTheWorkspaceVolume(t *testing.T) {
 		t.Fatal("supervisord.ini: the server must have CODEX_HOME on the workspace volume")
 	}
 
+	home := filepath.Join(t.TempDir(), "state", "codex")
+	t.Setenv("CODEX_HOME", home)
+	if env := codexEnv(); len(env) != 1 || env[0] != "CODEX_HOME="+home {
+		t.Fatalf("codexEnv = %q", env)
+	}
+	if info, err := os.Stat(home); err != nil || info.Mode().Perm() != 0700 {
+		t.Fatalf("CODEX_HOME must be created private: %v, %v", info, err)
+	}
+	budget := fmt.Sprintf("project_doc_max_bytes = %d\n", codexDocBudget)
+	if data, _ := os.ReadFile(filepath.Join(home, "config.toml")); string(data) != budget {
+		t.Fatalf("config.toml must raise the instruction budget: %q", data)
+	}
+	t.Setenv("CODEX_HOME", "")
+	userHome := t.TempDir()
+	t.Setenv("HOME", userHome)
+	if env := codexEnv(); env != nil {
+		t.Fatalf("codexEnv without CODEX_HOME = %q", env)
+	}
+	if data, _ := os.ReadFile(filepath.Join(userHome, ".codex", "config.toml")); string(data) != budget {
+		t.Fatalf("~/.codex/config.toml must raise the instruction budget: %q", data)
+	}
+}
+
+// The budget goes before the tables of an existing config.toml, and a value the
+// user wrote stays.
+func TestCodexDocBudgetKeepsTheUsersConfig(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, "config.toml")
+	os.WriteFile(path, []byte("model = \"x\"\n[mcp_servers.a]\ncommand = \"a\"\n"), 0600)
+	ensureCodexDocBudget(home)
+	want := fmt.Sprintf("project_doc_max_bytes = %d\nmodel = \"x\"\n[mcp_servers.a]\ncommand = \"a\"\n", codexDocBudget)
+	if data, _ := os.ReadFile(path); string(data) != want {
+		t.Fatalf("config.toml = %q", data)
+	}
+	ensureCodexDocBudget(home)
+	if data, _ := os.ReadFile(path); string(data) != want {
+		t.Fatalf("a second call must change nothing: %q", data)
+	}
+	os.WriteFile(path, []byte("project_doc_max_bytes = 1000\n"), 0600)
+	ensureCodexDocBudget(home)
+	if data, _ := os.ReadFile(path); string(data) != "project_doc_max_bytes = 1000\n" {
+		t.Fatalf("the user's value must stay: %q", data)
+	}
 }
 
 // Hermes is pinned by one file, main/hermes.version. The image builds it in, and

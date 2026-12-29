@@ -98,7 +98,7 @@ func TestHermesPageIsSignedInWithoutTheRealToken(t *testing.T) {
 	rec := httptest.NewRecorder()
 	proxyHermesDashboard(rec, httptest.NewRequest(http.MethodGet, "http://vite.example.test/", nil), "http://trustant.example.test")
 	body := rec.Body.String()
-	if !strings.Contains(body, `window.__HERMES_SESSION_TOKEN__="trustant";</script></head>`) || strings.Contains(body, "tok123") {
+	if !strings.Contains(body, `window.__HERMES_SESSION_TOKEN__="trustant";`) || !strings.Contains(body, `sessionStorage.setItem("dashboardDeprecatedBannerDismissed","1")`) || strings.Contains(body, "tok123") {
 		t.Fatalf("page = %q", body)
 	}
 }

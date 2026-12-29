@@ -11,7 +11,7 @@
 Remove Codex and Claude Code from the docker image and the dev VM. Add
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT, Nous
 Research) as a TruACP agent next to Pi, **installed on demand**, running as a
-service once installed, with its admin page reachable from Configure.
+service once installed, with its dashboard reachable from the app list.
 
 ## What Hermes gives us (checked on tag v1.0.7)
 
@@ -107,9 +107,9 @@ The services run as the user that owns the workbench (guest user in the VM,
   in `main/hermes.go` rewrites `Host` and `Origin`, drops the forwarding headers
   and the cookies, and adds the dashboard session token
   (`$HERMES_HOME/dashboard.token`). See `spec/367-hermes-image.md`.
-- `main/web/configure.html`: a "Hermes" card, shown **only when Hermes is
-  installed**, with **Hermes admin** (opens the viewer)
-  and **Install and services…** (the modal).
+- `main/web/applist.html`: **Hermes dashboard** in the top bar, shown **only
+  when Hermes is installed**, opens the viewer. Configure has no Hermes
+  section; the modal opens from the chat, when Hermes is selected.
 
 ### 5b. Clean start order and `mcpapp` (asked for in this issue)
 
@@ -138,7 +138,11 @@ The services run as the user that owns the workbench (guest user in the VM,
 ## Done, and not verified
 
 - In `acp`, the forced no-prompt write mode went away with Codex and Claude
-  Code: Hermes asks for each approval. The legacy Obsidian plugin under
+  Code: Hermes asks for each approval. Since issue #367 TruACP answers every
+  permission request of Hermes itself, with the first allow option
+  (`autoAllowsAgent` in `acp/src/acp/permission-handler.ts`): `config.yaml` has
+  no key for it, Hermes' own "Don't Ask" mode is per session and still asks for
+  `.env` and `.git`. Pi and Codex keep `permissions.autoAllow`. The legacy Obsidian plugin under
   `acp/src/` still mentions both agents; it is not part of the image or the VM.
 - Hermes stays in `DEPS`/`LICENSE`/`NOTICE` although it is no longer shipped.
 

@@ -43,9 +43,12 @@ Hermes is part of the Docker image, in `/home/trustant/.hermes/hermes-agent`, an
 
 ### 5. Hermes admin viewer
 
-- **Hermes admin** in Configure opens the Hermes dashboard in a full-page frame on `vite.<domain>`, the ingress that shows the running app. It replaces the `/hermes/` proxy and its new window.
-- That ingress goes straight to port 5173, so the dashboard takes the place of the app: `main/hermes_view.go` listens on 5173 only while the viewer is open. If an app runs, Configure asks before stopping it. Launching an app closes the viewer.
+- **Hermes dashboard**, a button of the app list's top bar shown only when Hermes is installed (Configure has no Hermes section), opens the Hermes dashboard in a full-page frame on `vite.<domain>`, the ingress that shows the running app. It replaces the `/hermes/` proxy and its new window.
+- That ingress goes straight to port 5173, so the dashboard takes the place of the app: `main/hermes_view.go` listens on 5173 only while the viewer is open. If an app runs, the app list asks before stopping it. Launching an app closes the viewer.
 - Port 5173 is outside the Trustant session, and the dashboard holds keys and a terminal. `POST /api/hermes/view` (session and CSRF) gives a one-time ticket, valid one minute, that buys an HttpOnly cookie. Writes and WebSockets must come from the dashboard's own origin, and only `trustant.<domain>` may frame it. The key ends with the viewer: Close, logout, an app launch, or 8 hours.
+- The frame is on the name the browser used: behind a proxy that rewrites `Host` (`trumcp --proxy` on the Mac) that is `X-Forwarded-Host`, when it starts with `trustant.`. On the rewritten name the frame is on another site and its SameSite cookie is never sent back: the viewer then shows only "Open the Hermes dashboard from Trustant's app list".
+- Hermes marks its dashboard deprecated, in favour of its Webapp (the Hermes Desktop workspace, another product: not used), with a notice above every page. The viewer dismisses it in the page it serves (`sessionStorage` key `dashboardDeprecatedBannerDismissed`, what the notice's own Dismiss sets).
+- The dashboard also asks, above every page, whether to send usage metrics to Nous. Opening the viewer answers "No thanks" through Hermes' own route (`PUT /api/shared-metrics/consent`), only while the question is undecided: an answer given later in the dashboard is kept.
 - The dashboard's page asks for a sign-in link when it has no token: the proxy gives the page a placeholder and puts the real token on each request, so the token never reaches the browser.
 
 ### 6. Legal, tests, docs
@@ -62,7 +65,7 @@ Asked after the first implementation: the VM must work like the image, with Code
 - It rebuilds only when the commit or the build script changed (`.trustant-built`), after stopping the Hermes services. The build packages (`build-essential`, `python3`, `xz-utils`, `libatomic1`, ...) are installed with apt when missing.
 - `node`, `npm`, `npx`, `uv`, `uvx` are links in `~/.local/bin`, the first entry of PATH, to Hermes' copies. Setup fails if `node`, `npm` or `uv` resolve elsewhere.
 - No NodeSource and no `astral.sh/uv` installer. The `nodejs` package of an earlier setup is removed, unless another installed package needs it. The uv that ops brings stays, behind in PATH.
-- `hermes-build.sh` takes `HERMES_NPM_PREFIX` (default `/usr/local`, the image's): setup passes `~/.npm-global`. It now removes its scratch directory.
+- `hermes-build.sh` takes `HERMES_NPM_PREFIX` (default `/usr/local`, the image's): setup passes `~/.npm-global`. It now removes its scratch directory. The removal is retried once and never fails the build: the final `hermes acp --check` can still be writing there.
 - `run.sh` exports `TRUSTANT_HERMES_ROOT`, so the server behaves as in the image: `builtin` in the status, no install. At its start the server writes the systemd units again when they still run another Hermes (`hermesUnitsCurrent`).
 - Not changed: `./start.sh -i` (a server prepared for the gateway) still installs Node 24 from NodeSource to build the images; it runs no `setup.sh`.
 

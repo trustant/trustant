@@ -1013,13 +1013,16 @@ range-parser 1.3.0 (MIT)
 8. CONTAINER IMAGE - DOWNLOADED BINARIES AND RUNTIMES
 =====================================================
 
+CPython (Hermes) 3.14.9 (PSF-2.0)
+  Copyright (c) 1991 - 1995, Stichting Mathematisch Centrum Amsterdam,
+
 gh (GitHub CLI) 2.96.0 (MIT)
   Copyright (c) 2019 GitHub Inc.
 
 hermes-agent 1.0.7 (MIT)
   Copyright (c) 2025 Nous Research
 
-Node.js (NodeSource) 24.x (MIT)
+Node.js 26.15.1 (MIT)
   Copyright (C) 2012-2022 by various contributors (see AUTHORS)
   Copyright (c) 1998 Massachusetts Institute of Technology
   Copyright (c) 2007 - 2023 Daniel Stenberg with many contributors, see AUTHORS
@@ -1027,7 +1030,7 @@ Node.js (NodeSource) 24.x (MIT)
   Copyright (c) 2019 Intel Corporation. All rights reserved.
   Copyright (c) Marco Ippolito and Amaro contributors
   Copyright 2024 SWC contributors.
-  Copyright © 2016-2025 Unicode, Inc.
+  Copyright © 1991-2026 Unicode, Inc.
   Copyright (c) 1995-2016 International Business Machines Corporation and others
   Copyright (C) 2006-2008, Google Inc.
   Copyright (c) 1999 TaBE Project.
@@ -1047,8 +1050,8 @@ Node.js (NodeSource) 24.x (MIT)
   Copyright 1991 by the Massachusetts Institute of Technology
   Copyright (c) 1997-date Stuart Langridge
   Copyright (c) 2015-present libuv project contributors.
-  Copyright 2017 - 2025 R. Thomas
-  Copyright 2017 - 2025 Quarkslab
+  Copyright 2017 - 2026 R. Thomas
+  Copyright 2017 - 2026 Quarkslab
   Copyright Fedor Indutny, 2018.
   Copyright © Corepack contributors**
   Copyright (c) Matteo Collina and Undici contributors
@@ -1073,7 +1076,6 @@ Node.js (NodeSource) 24.x (MIT)
   Copyright 2008, Google Inc.
   Copyright (c) 2012, 2014, 2015, 2016 Tatsuhiro Tsujikawa
   Copyright (c) 2012, 2014, 2015, 2016 nghttp2 contributors
-  Copyright (C) 2018 Intel Corporation
   Copyright (C) 2018 Agoric
   Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
   Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
@@ -1090,6 +1092,12 @@ Node.js (NodeSource) 24.x (MIT)
   Copyright (c) 2021 Matteo Collina
   Copyright (c) 2017 Matteo Collina
 
+npm 12.2.2 (Artistic-2.0)
+  Copyright (c) npm, Inc. and Contributors
+  Copyright (c) Mathias Pettersson and Brian Hammond
+  Copyright (c) Tjarda Koster, https://jelloween.deviantart.com
+  Copyright (c) 2000-2006, The Perl Foundation.
+
 ollama 0.32.14 (MIT)
   Copyright (c) Ollama
 
@@ -1102,7 +1110,10 @@ ops (OpenServerless CLI) latest (Apache-2.0)
   | This product includes software developed at
   | The Apache Software Foundation (http://www.apache.org/).
 
-uv (/usr/bin/uv) latest (Apache-2.0 OR MIT)
+ripgrep 15.2.0 (MIT OR Unlicense)
+  Copyright (c) 2015 Andrew Gallant
+
+uv (/usr/bin/uv) 0.13.5 (Apache-2.0 OR MIT)
   Copyright (c) 2025 Astral Software Inc.
 
 
@@ -1168,8 +1179,9 @@ yq 4.47.1 (MIT)
 @openai/codex 0.180.0 (Apache-2.0)
   Copyright 2025 OpenAI
 
+  NOTICE:
   | OpenAI Codex
-  | Copyright 2025 OpenAI
+  | Copyright 2025 OpenAI
   |
   | This project includes code derived from [Ratatui](https://github.com/ratatui/ratatui), licensed under the MIT license.
   | Copyright (c) 2016-2022 Florian Dehau

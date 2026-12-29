@@ -158,3 +158,45 @@ func TestReclaimPortClosesTheHermesViewer(t *testing.T) {
 		t.Fatal("viewer still open")
 	}
 }
+
+// Behind trumcp --proxy the Host is trustant.miniops.me: the frame must be on
+// the name the browser used, or its SameSite cookie never comes back.
+func TestHermesViewUsesTheBrowsersName(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPost, "http://trustant.miniops.me/api/hermes/view", nil)
+	r.Header.Set("X-Forwarded-Host", "trustant.127.0.0.1.nip.io:8910")
+	if got, err := browserVisibleDevelopmentURL(hermesViewBrowserRequest(r)); err != nil || got != "http://vite.127.0.0.1.nip.io:8910" {
+		t.Fatalf("proxied = %q %v", got, err)
+	}
+	for _, forwarded := range []string{"", "evil.example.test", "vite.example.test"} {
+		r.Header.Set("X-Forwarded-Host", forwarded)
+		if got, _ := browserVisibleDevelopmentURL(hermesViewBrowserRequest(r)); got != "http://vite.miniops.me" {
+			t.Fatalf("X-Forwarded-Host %q = %q", forwarded, got)
+		}
+	}
+}
+
+// Opening the viewer answers "No thanks" to the usage metrics question, once:
+// an answer the user gave is kept.
+func TestHermesViewDeclinesSharedMetricsWhileUndecided(t *testing.T) {
+	for _, decided := range []bool{false, true} {
+		puts := 0
+		stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/shared-metrics/consent" || r.Header.Get("Authorization") == "" {
+				t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			}
+			if r.Method == http.MethodPut {
+				puts++
+			}
+			json.NewEncoder(w).Encode(map[string]bool{"decided": decided})
+		}))
+		old := hermesDashboardAddr
+		hermesDashboardAddr = strings.TrimPrefix(stub.URL, "http://")
+		t.Setenv("HERMES_HOME", t.TempDir())
+		declineHermesSharedMetrics()
+		hermesDashboardAddr = old
+		stub.Close()
+		if want := map[bool]int{false: 1, true: 0}[decided]; puts != want {
+			t.Fatalf("decided=%v: %d answers, want %d", decided, puts, want)
+		}
+	}
+}

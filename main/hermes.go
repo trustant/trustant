@@ -113,7 +113,9 @@ var hermesRelayHeaders = []string{
 
 // signInHermesPage tells the dashboard's page that it has a session: without a
 // token it only shows how to sign in from a terminal. The value is a
-// placeholder, because the proxy puts the real token on every request.
+// placeholder, because the proxy puts the real token on every request. It also
+// dismisses Hermes' notice that the dashboard is deprecated, as its own Dismiss
+// button does: Trustant chose the dashboard, the user cannot act on it.
 func signInHermesPage(resp *http.Response) error {
 	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
 		return nil
@@ -123,7 +125,7 @@ func signInHermesPage(resp *http.Response) error {
 	if err != nil {
 		return err
 	}
-	page = bytes.Replace(page, []byte("</head>"), []byte(`<script>window.__HERMES_SESSION_TOKEN__="trustant";</script></head>`), 1)
+	page = bytes.Replace(page, []byte("</head>"), []byte(`<script>window.__HERMES_SESSION_TOKEN__="trustant";try{sessionStorage.setItem("dashboardDeprecatedBannerDismissed","1")}catch(e){}</script></head>`), 1)
 	resp.Body = io.NopCloser(bytes.NewReader(page))
 	resp.ContentLength = int64(len(page))
 	resp.Header.Set("Content-Length", strconv.Itoa(len(page)))

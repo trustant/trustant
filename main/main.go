@@ -154,14 +154,7 @@ func main() {
 	http.HandleFunc("/api/hermes/restart", handleHermesRestart)
 	http.HandleFunc("/api/hermes/view", handleHermesView)
 	go hermesStartup()
-	startCodexBridge()
-	// Codex follows the stored AI choice and reads the whole AGENTS.md from the
-	// first session on (spec/366-restore-codex.md).
-	if cfg, err := loadTrustantConfig(); err != nil {
-		log.Printf("codex: configuration not loaded: %s", err)
-	} else if err := writeCodexConfig(cfg); err != nil {
-		log.Printf("codex: configuration not written: %s", err)
-	}
+	codexEnv() // Codex reads the whole AGENTS.md from the first session on (config.toml)
 	http.HandleFunc("/api/redeploy", handleRedeploy)
 	http.HandleFunc("/api/undeploy", handleUndeploy)
 	http.HandleFunc("/api/clean", handleClean)

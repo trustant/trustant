@@ -34,7 +34,7 @@ import (
 	"time"
 )
 
-// On-demand install of Hermes (spec/331-hermes.md): the Configure page starts
+// On-demand install of Hermes (spec/331-hermes.md): the chat (app.html) starts
 // this job, which runs the upstream installer one stage at a time, then starts
 // the two services. Everything lands under HERMES_HOME. The image and setup.sh
 // build their own Hermes instead (spec/367-hermes-image.md), and there this job

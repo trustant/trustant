@@ -1609,11 +1609,6 @@ func handleConfigure(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		sendMsg("OK: Pi global configuration written")
-		if err := writeCodexConfig(cfg); err != nil {
-			sendMsg("WARNING: Codex configuration not written: " + err.Error())
-		} else {
-			sendMsg("OK: Codex configuration written")
-		}
 		// Hermes follows the same choice; it is optional, so a failure only warns.
 		if written, err := writeHermesConfig(cfg); err != nil {
 			sendMsg("WARNING: Hermes configuration not written: " + err.Error())
@@ -2835,9 +2830,6 @@ func handlePostConfiguration(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, err := writeHermesConfig(merged); err != nil {
 			log.Printf("Hermes configuration not written: %s", err)
-		}
-		if err := writeCodexConfig(merged); err != nil {
-			log.Printf("Codex configuration not written: %s", err)
 		}
 		if err := syncAISharedVariables(merged); err != nil {
 			http.Error(w, "Failed to set the AI shared variables: "+err.Error(), http.StatusInternalServerError)

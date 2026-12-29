@@ -39,6 +39,13 @@ on the Configure page (see [2a-config.md](2a-config.md)). Each of the three
 segments is conditional on its value being present, and the ` — ` separators
 adapt when any is missing.
 
+## Hermes dashboard
+
+The top bar carries a **Hermes dashboard** button, before Shared Variables,
+shown only when Hermes is installed (`GET /api/hermes/status`). It opens
+Hermes' own dashboard in a full-page viewer: see
+[367-hermes-image.md](367-hermes-image.md), section 5.
+
 ## Terminal
 
 The top bar carries a **Terminal** button, before Configure. It opens a modal

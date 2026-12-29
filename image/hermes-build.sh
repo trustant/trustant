@@ -38,7 +38,9 @@ COMMIT="${1:?commit}"
 ROOT="${2:?root}"
 WORK="$(mktemp -d)"
 [ ! -e "$ROOT" ] || { echo "$ROOT already exists" >&2; exit 1; }
-trap 'chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
+# The check at the end can leave a process still writing in $WORK: retry, and
+# never fail a finished build for the scratch directory.
+trap 'chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK" 2>/dev/null || { sleep 2; rm -rf "$WORK"; } || true' EXIT
 
 export HERMES_HOME="$WORK/home" PYTHONDONTWRITEBYTECODE=1
 
