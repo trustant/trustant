@@ -44,6 +44,7 @@ const (
 	hostedPasswordEnv = "TRUSTANT_HOSTED_PASSWORD"
 	hostedTokenEnv    = "TRUSTANT_HOSTED_TOKEN"
 	hostedURLEnv      = "TRUSTANT_PUBLIC_URL"
+	hostedStarterEnv  = "TRUSTANT_HOSTED_STARTER"
 )
 
 // Claude cuts a tool call at 240 s: hosted tools answer before that.
@@ -55,6 +56,7 @@ type hostedConfig struct {
 	Password  string // of the OpenServerless user
 	Token     string // bearer the gateway uses for this pod
 	PublicURL string // https://<user>.<domain>
+	Starter   string // owner/repository the app is made from
 }
 
 var hosted hostedConfig
@@ -67,7 +69,11 @@ func loadHostedConfig(getenv func(string) string) (hostedConfig, error) {
 		return hostedConfig{}, nil
 	}
 	c := hostedConfig{Enabled: true, App: getenv(hostedAppEnv), Password: getenv(hostedPasswordEnv),
-		Token: getenv(hostedTokenEnv), PublicURL: strings.TrimRight(getenv(hostedURLEnv), "/")}
+		Token: getenv(hostedTokenEnv), PublicURL: strings.TrimRight(getenv(hostedURLEnv), "/"),
+		Starter: strings.TrimSpace(getenv(hostedStarterEnv))}
+	if c.Starter == "" { // a pod made before the choice of the starter
+		c.Starter = mcpDefaultStarter
+	}
 	if !namePattern.MatchString(c.App) {
 		return c, fmt.Errorf("%s: invalid app name %q", hostedAppEnv, c.App)
 	}
@@ -79,6 +85,9 @@ func loadHostedConfig(getenv func(string) string) (hostedConfig, error) {
 	}
 	if u, err := url.Parse(c.PublicURL); err != nil || u.Host == "" {
 		return c, fmt.Errorf("%s must be a URL", hostedURLEnv)
+	}
+	if !repoPattern.MatchString(c.Starter) {
+		return c, fmt.Errorf("%s: invalid repository %q", hostedStarterEnv, c.Starter)
 	}
 	return c, nil
 }
@@ -103,9 +112,9 @@ func defaultMCPApp() string {
 }
 
 // Test seam.
-var hostedStarterURL = "https://github.com/" + mcpDefaultStarter
+var hostedStarterHost = "https://github.com/"
 
-// createHostedApp clones the default starter into the workspace. Unlike
+// createHostedApp clones the starter of this pod into the workspace. Unlike
 // /api/repo it creates no user: the gateway did.
 func createHostedApp(ctx context.Context) error {
 	dest := filepath.Join(WorkspaceDir, "workspace", hosted.App)
@@ -116,14 +125,15 @@ func createHostedApp(ctx context.Context) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
 		return err
 	}
-	source := hostedStarterURL
-	if seed := filepath.Join(starterSeedDir, "repo.git"); workspaceRepoExists(seed) {
+	origin := hostedStarterHost + hosted.Starter
+	source := origin
+	if seed := filepath.Join(starterSeedsDir, filepath.Base(hosted.Starter), "repo.git"); workspaceRepoExists(seed) {
 		source = seed // in the image: no download
 	}
-	for _, args := range [][]string{{"clone", "--bare", source, tmp}, {"--git-dir", tmp, "remote", "set-url", "origin", hostedStarterURL}} {
+	for _, args := range [][]string{{"clone", "--bare", source, tmp}, {"--git-dir", tmp, "remote", "set-url", "origin", origin}} {
 		if out, err := gitCommand("", args...).CombinedOutput(); err != nil {
 			os.RemoveAll(tmp)
-			return fmt.Errorf("cannot clone %s: %s", mcpDefaultStarter, strings.TrimSpace(string(out)))
+			return fmt.Errorf("cannot clone %s: %s", hosted.Starter, strings.TrimSpace(string(out)))
 		}
 	}
 	return os.Rename(tmp, dest)

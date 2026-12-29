@@ -304,6 +304,8 @@
         // suggested: pre-select it, so confirming is one click.
         this.rows.forEach((row) => {
             if (row.pending && row.suggested) this.choices[row.name] = row.suggested;
+            // Publishing a variable that has a default: typed in, to confirm.
+            else if (row.pending && row.default) this.values[row.name] = row.default;
         });
 
         const nameEl = this.el('AppName');
@@ -395,7 +397,7 @@
                     </div>`;
             } else if (row.pending) {
                 control = `
-                    <input type="text" value="${escapeHTML(row.value || '')}"
+                    <input type="text" value="${escapeHTML(row.value || row.default || '')}"
                         oninput="${g}.setValue('${escapeHTML(row.name)}', this.value)"
                         placeholder="Enter a value"
                         class="nu-input nu-mono text-xs w-full" />`;
@@ -411,7 +413,7 @@
             }
 
             const flag = row.pending
-                ? `<span class="text-[11px] text-amber-500 ml-2">${row.suggested ? 'confirm' : 'needs a value'}</span>`
+                ? `<span class="text-[11px] text-amber-500 ml-2">${row.suggested || row.default ? 'confirm' : 'needs a value'}</span>`
                 : '';
             // Production: the producer chosen in development has nothing on this
             // host yet. Publishing it there first is the usual way out.

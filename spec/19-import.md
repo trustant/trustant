@@ -47,6 +47,8 @@ is the **matching pattern**:
 DATABASE_PASSWORD=
 EXT_POSTGRESQLURL=*__POSTGRESDB
 MY_URL=APPSUITE__POSTGRES_URL
+GREETING=?hello
+OPTIONAL=?
 ```
 
 | Pattern | Meaning |
@@ -54,6 +56,7 @@ MY_URL=APPSUITE__POSTGRES_URL
 | empty | **exact**: the pool entry named `DATABASE_PASSWORD` |
 | no `*` | **exact, renamed**: `MY_URL` takes the value of `APPSUITE__POSTGRES_URL` |
 | contains `*` | **wildcard**: every pool entry matching the shape |
+| `?value` | **default**: not an import, see [Defaults](#defaults) |
 
 `*` matches any run of characters, including none, and is the only
 metacharacter. A full glob or regex would turn a typo in a committed file into a
@@ -67,7 +70,26 @@ Parsing keeps the **first** occurrence of a duplicate name: a later line would
 silently reassign a variable declared above it, and the author of the first line
 is not there to notice.
 
+## Defaults
+
+`NAME=?value` declares a variable of the app's own that starts with `value` (issue #384). The value is the rest of the line,
+`=`, `#` and `?` included, less one pair of quotes around it. It is never matched against the pool.
+
+- **Launch**: `initEnvDefaults`, called by `prepareWorkbench` (the UI launch, the MCP init and the gateway's pods), stores the
+  default as the development value when there is none. Nothing is pending. A value already there is never replaced, also when
+  the default changes.
+- **Publish**: the default is not a production value. The row is pending with `default`, which the popup has typed in; confirming
+  stores it in `apps.<name>.production`. Until then it is not in `.env.production`.
+- **`NAME=?`** is an optional variable: empty in `.env`, never asked for, at launch or at publish.
+- **`NAME=?${{X}}`** is read as `NAME=`: a cloned app must not take a shared secret with nobody asked.
+- **Edited in the Env form**, its Default column ([353-env-tab.md](353-env-tab.md), [2a-config.md](2a-config.md)), which changes
+  only that line (`setEnvDistDefaults`) and commits the file. The Import tab does not list these variables, keeps their
+  lines, and refuses their names and any pattern starting with `?`.
+- **They are public**: the file is committed and pushed, so a default is no place for a password. Both forms say so.
+
 ## The two editors are disjoint
+
+A variable with a default is the exception: declared in `.env.dist`, its value is in `.env`, and only the Env editor touches both.
 
 | | `.env` (Env editor) | `.env.dist` (Import tab) |
 |---|---|---|

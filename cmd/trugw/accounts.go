@@ -218,6 +218,7 @@ const (
 // after a restart the page says to start again.
 type login struct {
 	email   string
+	starter string // for a new app
 	code    string // hash; empty once proven
 	tries   int
 	step    string
@@ -235,7 +236,7 @@ const createFailed = "Your app could not be created. Try again in a few minutes.
 // startLogin mails a code to the address as typed; the login is of its normal
 // form. No code is sent when the email has no account here but an
 // OpenServerless user already has it: one app per email.
-func (g *Gateway) startLogin(ctx context.Context, to, addr string) (string, error) {
+func (g *Gateway) startLogin(ctx context.Context, to, starter, addr string) (string, error) {
 	to = strings.ToLower(strings.TrimSpace(to))
 	email := normalEmail(to)
 	if !validEmail(to) || !validEmail(email) {
@@ -273,7 +274,7 @@ func (g *Gateway) startLogin(ctx context.Context, to, addr string) (string, erro
 		}
 	}
 	id := randomToken()
-	g.logins[id] = &login{email: email, code: hashToken(id + code), step: stepCode, at: now}
+	g.logins[id] = &login{email: email, starter: starter, code: hashToken(id + code), step: stepCode, at: now}
 	return id, nil
 }
 
@@ -315,10 +316,10 @@ func (g *Gateway) proveLogin(id, code, addr string) error {
 		g.mu.Unlock()
 		return nil // already going on
 	}
-	email := l.email
+	email, starter := l.email, l.starter
 	l.step, l.message = stepAccount, ""
 	g.mu.Unlock()
-	if err := g.register(email, addr); err != nil {
+	if err := g.register(email, starter, addr); err != nil {
 		g.setStep(id, stepCode) // proven: the next try needs no code
 		return err
 	}
@@ -346,11 +347,20 @@ func (g *Gateway) progress(email, step, message string) {
 
 func (g *Gateway) loginStatus(id string) (step, message string) {
 	g.mu.Lock()
-	defer g.mu.Unlock()
-	if l := g.logins[id]; l != nil {
-		return l.step, l.message
+	l := g.logins[id]
+	if l == nil {
+		g.mu.Unlock()
+		return stepFailed, sentence(errExpired)
 	}
-	return stepFailed, sentence(errExpired)
+	step, message = l.step, l.message
+	email, starter := l.email, l.starter
+	g.mu.Unlock()
+	if step == stepDone {
+		if a, ok := g.store.byEmail(email); ok && a.starter() != starter {
+			message = "You already have an app, made from " + a.starter() + ": it is the one that opens."
+		}
+	}
+	return step, message
 }
 
 // endLogin gives the account of a finished login, once.
@@ -368,8 +378,8 @@ func (g *Gateway) endLogin(id string) (Account, bool) {
 }
 
 // register makes sure that the owner of the email has an app; the login pages
-// follow it with progress.
-func (g *Gateway) register(email, addr string) error {
+// follow it with progress. An app that is there already keeps its starter.
+func (g *Gateway) register(email, starter, addr string) error {
 	email = normalEmail(email)
 	if a, ok := g.store.byEmail(email); ok {
 		g.follow(a)
@@ -401,7 +411,7 @@ func (g *Gateway) register(email, addr string) error {
 	if !g.signups.take("all", g.cfg.SignupsPerHour, now) {
 		return errors.New("too many people are registering now: try again in an hour")
 	}
-	a := &Account{Email: email, PodToken: randomToken(), State: stateCreating, Created: now, Terms: now}
+	a := &Account{Email: email, Starter: starter, PodToken: randomToken(), State: stateCreating, Created: now, Terms: now}
 	for {
 		if a.Name, err = g.freeName(email, taken); err != nil {
 			return errUnavailable

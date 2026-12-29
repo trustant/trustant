@@ -27,9 +27,10 @@ import (
 )
 
 func TestStarterSeed(t *testing.T) {
-	saved, path := starterSeedDir, os.Getenv("PATH")
-	t.Cleanup(func() { starterSeedDir = saved })
-	starterSeedDir = t.TempDir()
+	saved, path := starterSeedsDir, os.Getenv("PATH")
+	t.Cleanup(func() { starterSeedsDir = saved })
+	starterSeedsDir = t.TempDir()
+	seed := filepath.Join(starterSeedsDir, "truerp")
 	write := func(dir, name, text string) {
 		t.Helper()
 		file := filepath.Join(dir, name)
@@ -41,7 +42,7 @@ func TestStarterSeed(t *testing.T) {
 		}
 	}
 	app := t.TempDir()
-	for _, dir := range []string{starterSeedDir, app} {
+	for _, dir := range []string{seed, app} {
 		write(dir, "package.json", "{}")
 		write(dir, "package-lock.json", "lock")
 	}
@@ -55,9 +56,14 @@ func TestStarterSeed(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(src, "node_modules/.package-lock.json"), old, old); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("tar", "-czf", filepath.Join(starterSeedDir, "node_modules.tgz"), "-C", src, "node_modules").CombinedOutput(); err != nil {
+	if out, err := exec.Command("tar", "-czf", filepath.Join(seed, "node_modules.tgz"), "-C", src, "node_modules").CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
+	// Another starter, first in the directory, with other dependencies.
+	other := filepath.Join(starterSeedsDir, "another")
+	write(other, "package.json", "{}")
+	write(other, "package-lock.json", "other")
+	write(other, "node_modules.tgz", "broken")
 	write(app, "package-lock.json", "another lock")
 	if err := unpackStarterModules(app); !errors.Is(err, errNoStarterModules) {
 		t.Fatalf("other dependencies must be installed by npm: %v", err)
@@ -81,7 +87,7 @@ func TestStarterSeed(t *testing.T) {
 	broken := t.TempDir()
 	write(broken, "package.json", "{}")
 	write(broken, "package-lock.json", "lock")
-	write(starterSeedDir, "node_modules.tgz", "broken")
+	write(seed, "node_modules.tgz", "broken")
 	if err := unpackStarterModules(broken); err == nil {
 		t.Error("a broken archive is an error")
 	}
@@ -90,31 +96,40 @@ func TestStarterSeed(t *testing.T) {
 	}
 }
 
-// A hosted app is cloned from the image, and its origin is still the public one.
+// A hosted app is cloned from its starter in the image, else from GitHub; its
+// origin is the public one in both cases.
 func TestHostedAppFromTheImage(t *testing.T) {
 	hostedTestEnv(t)
-	savedSeed, savedURL := starterSeedDir, hostedStarterURL
-	t.Cleanup(func() { starterSeedDir, hostedStarterURL = savedSeed, savedURL })
-	starterSeedDir, hostedStarterURL = t.TempDir(), "https://example.invalid/starter"
-	seed := filepath.Join(starterSeedDir, "repo.git")
-	if out, err := exec.Command("git", "init", "--bare", seed).CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
+	savedSeeds, savedHost := starterSeedsDir, hostedStarterHost
+	t.Cleanup(func() { starterSeedsDir, hostedStarterHost = savedSeeds, savedHost })
+	starterSeedsDir, hostedStarterHost = t.TempDir(), t.TempDir()+"/"
+	repo := func(dir string) {
+		t.Helper()
+		if out, err := exec.Command("git", "init", "--bare", "-b", "main", dir).CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
 	}
-	hosted.App = "fromimage"
-	if err := createHostedApp(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	out, _ := exec.Command("git", "--git-dir", filepath.Join(WorkspaceDir, "workspace", "fromimage"), "remote", "get-url", "origin").Output()
-	if strings.TrimSpace(string(out)) != hostedStarterURL {
-		t.Errorf("origin %s", out)
+	repo(filepath.Join(starterSeedsDir, "trureact", "repo.git"))
+	repo(filepath.Join(starterSeedsDir, "truerp", "repo.git"))
+	repo(hostedStarterHost + "trustable-ai/truchat")
+	for app, starter := range map[string]string{"react1": "trustable-ai/trureact", "erp1": "trustable-ai/truerp", "chat1": "trustable-ai/truchat"} {
+		hosted.App, hosted.Starter = app, starter
+		if err := createHostedApp(context.Background()); err != nil {
+			t.Fatalf("%s: %v", starter, err)
+		}
+		out, _ := exec.Command("git", "--git-dir", filepath.Join(WorkspaceDir, "workspace", app), "remote", "get-url", "origin").Output()
+		if strings.TrimSpace(string(out)) != hostedStarterHost+starter {
+			t.Errorf("%s: origin %s", starter, out)
+		}
 	}
 }
 
 // The image must hold what starterseed.go looks for.
-func TestDockerfileInstallsTheStarter(t *testing.T) {
+func TestDockerfileInstallsTheStarters(t *testing.T) {
 	for file, wants := range map[string][]string{
-		"../image/Dockerfile": {"ARG TRUREACT_REF", starterSeedDir, "https://github.com/" + mcpDefaultStarter, "node_modules.tgz", "repo.git"},
-		"../image/image.sh":   {"https://github.com/" + mcpDefaultStarter, `--build-arg "TRUREACT_REF=$TRUREACT_REF"`},
+		"../image/Dockerfile":  {"ARG STARTERS", `SEED="` + starterSeedsDir + `/$name"`, "https://github.com/trustable-ai/$name", "node_modules.tgz", "repo.git"},
+		"../image/image.sh":    {"../util/starters.txt", "https://github.com/trustable-ai/$name", `--build-arg "STARTERS=$STARTERS"`},
+		"../util/starters.txt": {strings.TrimPrefix(mcpDefaultStarter, "trustable-ai/")},
 	} {
 		data, err := os.ReadFile(file)
 		if err != nil {

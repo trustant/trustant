@@ -115,6 +115,7 @@ func (b gwBox) setup(args ...string) (string, bool) {
 // PATH of the root helpers replaced.
 func gwScript(b gwBox, path string) string {
 	b.t.Helper()
+	b.write("repo/util/starters.txt", "# the first is the default\ntrureact\n\ntruerp # another\n")
 	for _, name := range []string{"util/setup-gateway.sh", "util/gateway/firewall", "util/gateway/renew-cert",
 		"cmd/trugw/k8s/gateway.yaml", "cmd/trugw/k8s/proxy.yaml"} {
 		content, err := os.ReadFile("../" + name)
@@ -147,7 +148,7 @@ func TestSetupGatewayInstalls(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("settings must have mode 0600: %v %v", info, err)
 	}
-	for _, want := range []string{"image: localhost/trugw:k3s_new", `value: "ghcr.io/trustant/trustant:k3s_new"`,
+	for _, want := range []string{"image: localhost/trugw:k3s_new", `value: "ghcr.io/trustant/trustant:k3s_new"`, `{name: STARTERS, value: "trureact,truerp"}`,
 		"100.64.0.0/10, 1.2.3.4/32]", "externalTrafficPolicy: Local", "server_name try.trustant.ai;",
 		`(?<app>[a-z0-9-]+)\.try\.trustant\.ai$"`, `"PROVISIONING_TOKEN": "newtoken"`, "{name: couchdb-auth-abc, key: db_password}"} {
 		if !strings.Contains(first, want) {

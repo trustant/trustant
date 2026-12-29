@@ -33,6 +33,8 @@ their own code on the server (`npm install`, `vite build`).
 
 1. `https://try.trustant.ai` opens Claude with the connector filled in. **Connect** opens our page: email, activation code,
    creation of the app, return to Claude: [373-gateway-registration.md](373-gateway-registration.md).
+   `https://try.trustant.ai/?<starter>` does the same with another starter for the new app
+   ([382-gateway-starters.md](382-gateway-starters.md)).
 2. `app_show`, file editing and function deploys work on that user's one app; there is
    no app list.
 3. `app_publish` puts the frontend, until then visible only through `app_show`, online at
@@ -55,7 +57,7 @@ Claude --HTTPS :443--> Traefik: Ingress for <domain> and *.<domain>, with the ce
                                 |- try.trustant.ai          --> trugw
                                 |    |- /                        opens Claude's connector dialog (/terms: terms of use, /privacy: privacy policy)
                                 |    |- /oauth/*, /connect/*     sign-in: email, code, creation
-                                |    |- /mcp                      token -> user -> that user's pod /mcp
+                                |    |- /mcp, /mcp/<starter>      token -> user -> that user's pod /mcp
                                 |    '- creates users, pods, volumes; sends mail
                                 |- s3.try.trustant.ai       --> SeaweedFS, Host unchanged (S3 signs it)
                                 |- trustant. truacp. vite.  --> 404, never forwarded
@@ -104,7 +106,8 @@ the user has Trustant Desktop too. `util/log-gateway.sh` follows the log and sho
 ### 2. Hosted mode in the Trustant server (`main/`, `TRUSTANT_HOSTED=1`)
 
 - Only `/mcp` and `/api/v1/init` are served: no UI, no terminal, no other `/api`.
-- The app and its OpenServerless password come from the pod's Secret. The pod has
+- The app, its starter (`TRUSTANT_HOSTED_STARTER`, `trustable-ai/trureact` when missing) and its
+  OpenServerless password come from the pod's Secret. The pod has
   **no kubeconfig**, so `handleRepo` (`repo.go`) and `ensureAppAccount` (`launch.go`)
   skip `kubeget`/`adduser`. The clone step is factored out of `handleRepo` and reused.
 - Both workspace **and workbench** are on the volume: in the normal image the
