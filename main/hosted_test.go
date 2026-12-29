@@ -37,7 +37,7 @@ func hostedTestEnv(t *testing.T) *mcp.ClientSession {
 	app, _ := mcpTestEnv(t)
 	saved := hosted
 	hosted = hostedConfig{Enabled: true, App: app, Password: "secret-pw", Token: testMCPToken,
-		PublicURL: "https://" + app + ".try.example.com"}
+		PublicURL: "https://" + app + ".try.example.com", Starter: mcpDefaultStarter}
 	savedJob := mcpPublish
 	mcpPublish = &mcpPublishJob{}
 	t.Cleanup(func() { hosted, mcpPublish = saved, savedJob })
@@ -75,7 +75,7 @@ func TestHostedConfig(t *testing.T) {
 		hostedURLEnv: "https://maria1.try.example.com/"}
 	get := func(k string) string { return env[k] }
 	c, err := loadHostedConfig(get)
-	if err != nil || !c.Enabled || c.PublicURL != "https://maria1.try.example.com" {
+	if err != nil || !c.Enabled || c.PublicURL != "https://maria1.try.example.com" || c.Starter != mcpDefaultStarter {
 		t.Fatalf("%+v %v", c, err)
 	}
 	for k := range env {
@@ -88,6 +88,14 @@ func TestHostedConfig(t *testing.T) {
 			t.Errorf("a missing %s must be fatal, not a normal server", k)
 		}
 		env[k] = v
+	}
+	env[hostedStarterEnv] = "trustable-ai/truerp"
+	if c, err := loadHostedConfig(get); err != nil || c.Starter != "trustable-ai/truerp" {
+		t.Errorf("starter: %+v %v", c, err)
+	}
+	env[hostedStarterEnv] = "truerp"
+	if _, err := loadHostedConfig(get); err == nil {
+		t.Error("a bad starter must be fatal")
 	}
 	env[hostedEnv] = ""
 	if c, err := loadHostedConfig(get); err != nil || c.Enabled {
@@ -272,9 +280,9 @@ func TestHostedCreatesItsApp(t *testing.T) {
 			t.Fatalf("git: %s", out)
 		}
 	}
-	saved := hostedStarterURL
-	hostedStarterURL = src
-	defer func() { hostedStarterURL = saved }()
+	saved := hostedStarterHost
+	hostedStarterHost, hosted.Starter = filepath.Dir(src)+"/", filepath.Base(src)
+	defer func() { hostedStarterHost = saved }()
 	app, err := ensureMCPCurrentApp(context.Background(), func(string, string) {}, func() bool { return true })
 	if err != nil || app != "maria1" || !mcpAppExists("maria1") || mcpApp() != "maria1" {
 		t.Fatalf("%q %v", app, err)

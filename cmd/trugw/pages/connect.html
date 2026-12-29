@@ -165,6 +165,7 @@ section:focus{outline:none}
 <div class="card">
 <p class="error" id="error" role="alert" hidden></p>
 <form id="email">
+<input type="hidden" name="resource" value="{{.Auth.Resource}}">
 <label>Email<input type="email" name="email" autocomplete="email" maxlength="254" required autofocus></label>
 <label class="check"><input type="checkbox" name="terms" value="yes" required><span>I have read and accept the <a href="/terms" target="_blank" rel="noopener">terms of use</a></span></label>
 <label class="check"><input type="checkbox" name="privacy" value="yes" required><span>I have read and accept the <a href="{{.PrivacyURL}}" target="_blank" rel="noopener">privacy policy</a></span></label>
@@ -191,6 +192,7 @@ section:focus{outline:none}
 <input type="hidden" name="code_challenge_method" value="S256">
 <input type="hidden" name="resource" value="{{.Auth.Resource}}">
 <input type="hidden" name="id">
+<p id="kept" role="status" hidden></p>
 <p><b>Your app is ready.</b> Back in {{.Auth.Agent}}, ask in a new chat: <b>Show Trustant app</b>. Then build what you want.</p>
 <button class="go">Confirm and return to {{.Auth.Agent}}</button>
 </form>
@@ -245,7 +247,7 @@ async function send(){
 }
 $('#email').addEventListener('submit',e=>{e.preventDefault();mail=new FormData(e.target);send()});
 $('#again').addEventListener('click',send);
-$('#change').addEventListener('click',()=>{show('email');$('#email input').focus()});
+$('#change').addEventListener('click',()=>{show('email');$('#email [name=email]').focus()});
 $('#code').addEventListener('input',e=>{if(e.target.value.replace(/\D/g,'').length===6&&!$('#activate button').disabled)$('#activate').requestSubmit()});
 $('#activate').addEventListener('submit',async e=>{e.preventDefault();if(await ask('/connect/code',{id,code:$('#code').value}))follow();else $('#code').select()});
 $('#retry button').addEventListener('click',async()=>{if(await ask('/connect/code',{id}))follow()});
@@ -260,7 +262,7 @@ async function follow(){
  for(let errors=0;;){
   let s=null;try{s=await post('/connect/progress',{id});errors=0}catch{if(++errors>30){show('retry');fail(lost);return}}
   if(s&&s.step==='failed'){show('retry');expired(s.message);fail(s.message);return}
-  if(s){go(s.step);if(s.step==='done')break}
+  if(s){go(s.step);if(s.step==='done'){$('#kept').textContent=s.message;$('#kept').hidden=!s.message;break}}
   await sleep(1000);
  }
  await sleep(500);

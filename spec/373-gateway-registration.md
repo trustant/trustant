@@ -97,9 +97,9 @@ kubectl -n openserverless delete whisksuser <name>
   OpenServerless then refuses the name. This implements the cleaner planned in spec 311 §1a: `trugw cleaner`, same image,
   own deployment in `openserverless`, holding the CouchDB credentials, with the single operation "clean `<name>`". It
   refuses if the user still exists; a NetworkPolicy lets only the gateway call it. Failures are retried each minute.
-- The registration notice to `MAIL_NOTIFY` contains name, email, app address and the removal command.
+- The registration notice to `MAIL_NOTIFY` contains name, email, starter, app address and the removal command.
 - When a registration is activated (right code, app created) the gateway also calls the website's notify function (`NOTIFY_URL`,
-  default `https://trustant.ai/v1/notify`), which writes email, name and app address to the operators' chat. A failure is only logged.
+  default `https://trustant.ai/v1/notify`), which writes email, name, starter and app address to the operators' chat. A failure is only logged.
 
 ## How it works
 
@@ -113,6 +113,9 @@ kubectl -n openserverless delete whisksuser <name>
   published pages are on subdomains. `/connect/confirm` validates the OAuth request again.
 - **No page can be framed** (`frame-ancestors 'none'`). The page has no `form-action` in its CSP: browsers would apply it to
   the redirect to Claude too, and block it.
+- **The starter** (#382) is in the connector's path (`/mcp/truerp`), so it comes in the OAuth `resource`. `/connect/email` keeps it in the
+  sign-in, and a new account in `starter`. Who already has an app from another starter keeps it, and the page says so when it is
+  ready, after the code: the answer to an email still reveals nothing.
 - **Limits per hour**: 5 codes to one email, 10 per address, 200 in all; then 3 apps created per address and 20 in all, and
   100 accounts. When full, the page says so and `MAIL_NOTIFY` gets one mail.
 - **The answer to an email** is the same whether or not it has an account.

@@ -30,6 +30,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -62,7 +64,16 @@ type Config struct {
 	SignupsPerHour    int
 	CleanerURL        string
 	Idle              time.Duration
+	Starters          []string // names of the starters in starterOrg; the first is the default
 }
+
+const (
+	starterOrg = "trustable-ai"
+	// firstStarter made every app before accounts recorded theirs.
+	firstStarter = "trureact"
+)
+
+var starterPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
 func (c Config) appURL(name string) string { return "https://" + name + "." + c.Domain }
 
@@ -118,6 +129,13 @@ func loadConfig(getenv func(string) string) (Config, error) {
 	if u, err := url.Parse(c.BaseURL); err != nil || u.Host != c.Domain || strings.ContainsAny(c.Domain, "/:@ ") {
 		errs = append(errs, fmt.Errorf("DOMAIN %q is not a host name", c.Domain))
 	}
+	for _, name := range strings.Split(str("STARTERS", firstStarter), ",") {
+		name = strings.TrimSpace(name)
+		if !starterPattern.MatchString(name) || slices.Contains(c.Starters, name) {
+			errs = append(errs, fmt.Errorf("STARTERS: %q is not a starter name, or is there twice", name))
+		}
+		c.Starters = append(c.Starters, name)
+	}
 	return c, errors.Join(errs...)
 }
 
@@ -159,12 +177,19 @@ func (g *Gateway) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 
-	metadataURL := g.cfg.BaseURL + "/.well-known/oauth-protected-resource/mcp"
-	resource := auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
-		Resource: g.cfg.BaseURL + "/mcp", AuthorizationServers: []string{g.cfg.BaseURL},
-		BearerMethodsSupported: []string{"header"}, ResourceName: "Trustant"})
-	mux.Handle("/.well-known/oauth-protected-resource", resource)
-	mux.Handle("/.well-known/oauth-protected-resource/mcp", resource)
+	const resourcePath, serverPath = "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server"
+	// /mcp, and /mcp/<starter> for each starter: the same server, but the path
+	// tells the connect page what to make a new app from (starterOf).
+	endpoints := []string{"/mcp"}
+	for _, name := range g.cfg.Starters {
+		endpoints = append(endpoints, "/mcp/"+name)
+	}
+	resource := func(endpoint string) http.Handler {
+		return auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
+			Resource: g.cfg.BaseURL + endpoint, AuthorizationServers: []string{g.cfg.BaseURL},
+			BearerMethodsSupported: []string{"header"}, ResourceName: "Trustant"})
+	}
+	mux.Handle(resourcePath, resource("/mcp"))
 	// Public documents and endpoints without cookies: any origin may call them.
 	open := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -177,7 +202,8 @@ func (g *Gateway) handler() http.Handler {
 			h(w, r)
 		}
 	}
-	for _, p := range []string{"/.well-known/oauth-authorization-server", "/.well-known/oauth-authorization-server/mcp"} {
+	for _, endpoint := range append([]string{""}, endpoints...) {
+		p := serverPath + endpoint
 		mux.HandleFunc("GET "+p, open(g.handleServerMetadata))
 		mux.HandleFunc("OPTIONS "+p, open(nil))
 	}
@@ -196,7 +222,11 @@ func (g *Gateway) handler() http.Handler {
 		}
 		return &auth.TokenInfo{UserID: a.Name, Expiration: expires}, nil
 	}
-	mux.Handle("/mcp", auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOptions{ResourceMetadataURL: metadataURL})(http.HandlerFunc(g.handleMCP)))
+	for _, endpoint := range endpoints {
+		mux.Handle(resourcePath+endpoint, resource(endpoint))
+		mux.Handle(endpoint, auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOptions{
+			ResourceMetadataURL: g.cfg.BaseURL + resourcePath + endpoint})(http.HandlerFunc(g.handleMCP)))
+	}
 
 	g.registerPages(mux)
 	return mux

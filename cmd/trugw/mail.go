@@ -281,8 +281,8 @@ func operatorMail(cfg Config, subject, text string) Mail {
 // it.
 func registrationNotice(cfg Config, a Account) Mail {
 	return operatorMail(cfg, "New Trustant registration: "+a.Name, fmt.Sprintf(
-		"New registration on %s\n\nUser name: %s\nEmail: %s\nRegistered: %s\nApplication: %s\n\nTo remove it, on the server:\nsudo k3s kubectl -n %s delete whisksuser %s\n",
-		cfg.Domain, a.Name, a.Email, a.Created.UTC().Format(whenFormat), cfg.appURL(a.Name), cfg.OpsNamespace, a.Name))
+		"New registration on %s\n\nUser name: %s\nEmail: %s\nRegistered: %s\nStarter: %s\nApplication: %s\n\nTo remove it, on the server:\nsudo k3s kubectl -n %s delete whisksuser %s\n",
+		cfg.Domain, a.Name, a.Email, a.Created.UTC().Format(whenFormat), a.starter(), cfg.appURL(a.Name), cfg.OpsNamespace, a.Name))
 }
 
 func fullNotice(cfg Config) Mail {
