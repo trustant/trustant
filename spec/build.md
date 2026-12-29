@@ -127,18 +127,17 @@ registry only, so it could not see a base image that had just been loaded into
 containerd. The builder's layer cache already keeps unchanged base stages from
 being rebuilt, so the split bought nothing that cache does not.
 
-**The default starter is installed in the image** (`/opt/trustant/starter`: the bare
-repository, its package files and `node_modules.tgz`). `image/image.sh` passes the
-current commit of `trustable-ai/trureact` as `TRUREACT_REF`, so a new version rebuilds that
-layer. `main/starterseed.go` uses it: a hosted app (issue #373) is cloned from there, and any
-checkout with exactly the same `package.json` and `package-lock.json` gets its dependencies
-unpacked (about 3 s, and dated now, so that the init does not find them older than the checkout) instead of running `npm install`, which took two minutes in a user's
-pod. It adds about 70 MB. With other dependencies, or outside the image, `npm install` runs.
-
-The first stage of the Dockerfile builds Hermes with `image/hermes-build.sh` from
-the commit in `main/hermes.version`, which `image.sh` stages. The whole image runs
-on the Node and uv of that Hermes: do not add NodeSource or the uv installer
-([367-hermes-image.md](367-hermes-image.md)).
+**The starters are installed in the image** (`/opt/trustant/starters/<name>`: the bare
+repository, its package files and `node_modules.tgz`). They are the names in
+`util/starters.txt`, each one `trustable-ai/<name>` (issue #382). `image/image.sh` passes their
+current commits as `STARTERS="<name>=<commit> ..."`, so a new version of one rebuilds that
+layer; a name without a repository stops the build. `main/starterseed.go` uses them: a hosted app
+(issue #373) is cloned from there, and any checkout with exactly the same `package.json` and
+`package-lock.json` as one of them gets its dependencies unpacked (about 3 s, and dated now, so
+that the init does not find them older than the checkout) instead of running `npm install`, which
+took two minutes in a user's pod. Each starter adds about 70 MB. With other dependencies, or outside
+the image, `npm install` runs. `hotfix.sh` does not add them: over an image from before #382 the
+apps are cloned from GitHub and run `npm install` until the next full build.
 
 It stages `openserverless-mcp` from the pinned
 `mcp` submodule, the local deterministic React MCP source, and the

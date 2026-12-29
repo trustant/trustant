@@ -234,7 +234,7 @@ func newEnv(t *testing.T) *env {
 	var h http.Handler
 	e.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
 	cfg := Config{Domain: "try.example.com", BaseURL: e.srv.URL, MailNotify: "info@example.com", MailFrom: "noreply@example.com",
-		MaxAccounts: 5, MaxPods: 2, SignupsPerAddr: 3, SignupsPerHour: 10, Idle: 30 * time.Minute}
+		MaxAccounts: 5, MaxPods: 2, SignupsPerAddr: 3, SignupsPerHour: 10, Idle: 30 * time.Minute, Starters: []string{"trureact", "truerp"}}
 	store, err := openStore(filepath.Join(t.TempDir(), "state.json"), e.clock.now)
 	if err != nil {
 		t.Fatal(err)
@@ -289,7 +289,7 @@ func (e *env) code(email string) string {
 // proven is a sign-in whose code was entered and whose creation is over.
 func (e *env) proven(email string) (id string) {
 	e.Helper()
-	id, err := e.g.startLogin(context.Background(), email, "")
+	id, err := e.g.startLogin(context.Background(), email, firstStarter, "")
 	if err != nil {
 		e.Fatalf("%s: %v", email, err)
 	}
@@ -535,7 +535,7 @@ func TestLoginCodes(t *testing.T) {
 	ctx := context.Background()
 	start := func(email string) (id, code, wrong string) {
 		t.Helper()
-		id, err := e.g.startLogin(ctx, email, "")
+		id, err := e.g.startLogin(ctx, email, firstStarter, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -572,16 +572,16 @@ func TestLoginCodes(t *testing.T) {
 	for range 3 {
 		start("maria1@example.com")
 	}
-	if _, err := e.g.startLogin(ctx, "maria1@example.com", ""); err == nil {
+	if _, err := e.g.startLogin(ctx, "maria1@example.com", firstStarter, ""); err == nil {
 		t.Error("the mails to one person must be limited")
 	}
 	for i := range 11 {
-		if _, err := e.g.startLogin(ctx, fmt.Sprintf("x%d@example.com", i), "203.0.113.9"); (err == nil) != (i < 10) {
+		if _, err := e.g.startLogin(ctx, fmt.Sprintf("x%d@example.com", i), firstStarter, "203.0.113.9"); (err == nil) != (i < 10) {
 			t.Errorf("mail %d from one address: %v", i, err)
 		}
 	}
 	e.mail.fail = true
-	if _, err := e.g.startLogin(ctx, "new@example.com", ""); err == nil || !strings.Contains(err.Error(), "could not be sent") {
+	if _, err := e.g.startLogin(ctx, "new@example.com", firstStarter, ""); err == nil || !strings.Contains(err.Error(), "could not be sent") {
 		t.Error(err)
 	}
 }
@@ -807,7 +807,7 @@ func TestNames(t *testing.T) {
 		t.Error(got)
 	}
 	e.cluster.failList = true
-	if err := e.g.register("x@example.com", ""); err == nil {
+	if err := e.g.register("x@example.com", firstStarter, ""); err == nil {
 		t.Error("without the list of the users no name can be given")
 	}
 }
@@ -825,7 +825,7 @@ func TestSimultaneousRegistrations(t *testing.T) {
 			e.g.mu.Lock()
 			e.g.logins[fmt.Sprint(i)] = &login{email: email, step: stepAccount, at: e.clock.now()}
 			e.g.mu.Unlock()
-			if err := e.g.register(email, ""); err != nil {
+			if err := e.g.register(email, firstStarter, ""); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -845,20 +845,20 @@ func TestSimultaneousRegistrations(t *testing.T) {
 func TestSignupLimits(t *testing.T) {
 	e := newEnv(t)
 	for i := range 3 {
-		if err := e.g.register(fmt.Sprintf("a%d@example.com", i), "203.0.113.9"); err != nil {
+		if err := e.g.register(fmt.Sprintf("a%d@example.com", i), firstStarter, "203.0.113.9"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := e.g.register("b@example.com", "203.0.113.9"); err == nil {
+	if err := e.g.register("b@example.com", firstStarter, "203.0.113.9"); err == nil {
 		t.Error("limit per address")
 	}
 	for i := range 2 {
-		if err := e.g.register(fmt.Sprintf("c%d@example.com", i), ""); err != nil {
+		if err := e.g.register(fmt.Sprintf("c%d@example.com", i), firstStarter, ""); err != nil {
 			t.Fatalf("an unknown address must not be limited as one: %v", err)
 		}
 	}
 	for range 2 {
-		if err := e.g.register("d@example.com", "203.0.113.10"); !errors.Is(err, errFull) {
+		if err := e.g.register("d@example.com", firstStarter, "203.0.113.10"); !errors.Is(err, errFull) {
 			t.Errorf("limit of accounts: %v", err)
 		}
 	}
@@ -1223,7 +1223,7 @@ func TestNotifyRegistration(t *testing.T) {
 	e.signin("maria@example.com")
 	e.g.work.Wait()
 	name := e.g.store.accounts()[0].Name
-	want := "Trustant registration activated\nEmail: maria@example.com\nUser name: " + name + "\nHost: try.example.com\nApplication: https://" + name + ".try.example.com"
+	want := "Trustant registration activated\nEmail: maria@example.com\nUser name: " + name + "\nHost: try.example.com\nStarter: trureact\nApplication: https://" + name + ".try.example.com"
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
@@ -1373,7 +1373,17 @@ func TestConfig(t *testing.T) {
 		}
 		m[k] = v
 	}
-	for k, v := range map[string]string{"IDLE": "1 day", "MAX_PODS": "0"} {
+	if len(c.Starters) != 1 || c.Starters[0] != firstStarter {
+		t.Errorf("starters %v", c.Starters)
+	}
+	m["STARTERS"] = "trureact, truerp"
+	if c, err := loadConfig(get); err != nil || strings.Join(c.Starters, " ") != "trureact truerp" {
+		t.Errorf("starters %v %v", c.Starters, err)
+	}
+	for k, v := range map[string]string{"IDLE": "1 day", "MAX_PODS": "0", "STARTERS": "trureact,../x", "STARTERS ": ""} {
+		if k == "STARTERS " {
+			k, v = "STARTERS", "truerp,truerp"
+		}
 		m[k] = v
 		if _, err := loadConfig(get); err == nil {
 			t.Errorf("invalid %s accepted", k)
@@ -1391,6 +1401,12 @@ func TestUserPodManifests(t *testing.T) {
 		`"memory":"2Gi"`, `"replicas":0`, `"maria1.miniops.me"`, `"openserverless.svc.cluster.local"`, `"subPath":"workbench"`} {
 		if !strings.Contains(string(all), want) {
 			t.Errorf("the Deployment lacks %s", want)
+		}
+	}
+	for starter, want := range map[string]string{"": "trustable-ai/trureact", "truerp": "trustable-ai/truerp"} {
+		secret, _ := json.Marshal(k.manifests(Account{Name: "maria1", PodToken: "tok", Starter: starter}, "pw", "10.43.0.9")[0].body)
+		if !strings.Contains(string(secret), `"TRUSTANT_HOSTED_STARTER":"`+want+`"`) {
+			t.Errorf("starter %q: %s", starter, secret)
 		}
 	}
 	if strings.Contains(string(all), `"pw"`) || strings.Contains(string(all), `"tok"`) {
@@ -1559,7 +1575,7 @@ func TestWithDisable(t *testing.T) {
 func TestOneAppPerEmail(t *testing.T) {
 	e := newEnv(t)
 	e.cluster.users["someone"], e.cluster.emails["someone"] = true, "Dup@Example.com"
-	if err := e.g.register("dup@example.com", ""); !errors.Is(err, errEmailTaken) {
+	if err := e.g.register("dup@example.com", firstStarter, ""); !errors.Is(err, errEmailTaken) {
 		t.Errorf("a second app for the email: %v", err)
 	}
 	e.g.work.Wait()
@@ -1600,7 +1616,7 @@ func TestNormalEmail(t *testing.T) {
 	// An email that a user of the cluster has, and no account here: no code.
 	e.cluster.users["someone"], e.cluster.emails["someone"] = true, "D.up+old@GMail.com"
 	sent := len(e.mail.sent)
-	if _, err := e.g.startLogin(context.Background(), "dup+new@googlemail.com", ""); !errors.Is(err, errEmailTaken) {
+	if _, err := e.g.startLogin(context.Background(), "dup+new@googlemail.com", firstStarter, ""); !errors.Is(err, errEmailTaken) {
 		t.Errorf("a code for a taken email: %v", err)
 	}
 	if len(e.mail.sent) != sent {
@@ -1617,5 +1633,101 @@ func TestNormalEmail(t *testing.T) {
 	}
 	if a, ok := st.byEmail("old@gmail.com"); !ok || a.Name != "old" {
 		t.Errorf("the old account is not found: %+v %v", a, ok)
+	}
+}
+
+// TestStarters: the link chooses the starter, the connector's path carries it
+// to the connect page, and a new account keeps it.
+func TestStarters(t *testing.T) {
+	e := newEnv(t)
+	for query, want := range map[string]string{"": "/mcp", "?trureact": "/mcp", "?truerp": "/mcp/truerp", "?truerp=": "/mcp/truerp",
+		"?utm_source=x&truerp": "/mcp/truerp", "?utm_source=truerp": "/mcp", "?nope": "/mcp", "?../x": "/mcp"} {
+		resp, _ := e.get(e.browser(), e.srv.URL+"/"+query)
+		loc, err := resp.Location()
+		if err != nil || loc.Query().Get("connectorUrl") != e.srv.URL+want {
+			t.Errorf("/%s: %v %v", query, loc, err)
+		}
+	}
+	const meta = "/.well-known/oauth-protected-resource"
+	for _, endpoint := range []string{"/mcp", "/mcp/trureact", "/mcp/truerp"} {
+		resp, _ := e.get(e.srv.Client(), e.srv.URL+endpoint)
+		if resp.StatusCode != 401 || !strings.Contains(resp.Header.Get("WWW-Authenticate"), `resource_metadata="`+e.srv.URL+meta+endpoint+`"`) {
+			t.Errorf("%s: %d %q", endpoint, resp.StatusCode, resp.Header.Get("WWW-Authenticate"))
+		}
+		_, body := e.get(e.srv.Client(), e.srv.URL+meta+endpoint)
+		var m struct{ Resource string }
+		if json.Unmarshal([]byte(body), &m); m.Resource != e.srv.URL+endpoint {
+			t.Errorf("%s: metadata %s", endpoint, body)
+		}
+		if resp, _ := e.get(e.srv.Client(), e.srv.URL+"/.well-known/oauth-authorization-server"+endpoint); resp.StatusCode != 200 {
+			t.Errorf("%s: server metadata %d", endpoint, resp.StatusCode)
+		}
+	}
+	for _, path := range []string{"/mcp/nope", "/mcp/truerp/x", meta + "/mcp/nope"} {
+		if resp, _ := e.get(e.srv.Client(), e.srv.URL+path); resp.StatusCode != 404 {
+			t.Errorf("%s: %d", path, resp.StatusCode)
+		}
+	}
+
+	// connect is the page's own requests, up to the end of the creation.
+	connect := func(email, resource string) (id string, progress map[string]string) {
+		t.Helper()
+		form := url.Values{"email": {email}, "terms": {"yes"}, "privacy": {"yes"}}
+		if resource != "" {
+			form.Set("resource", e.srv.URL+resource)
+		}
+		var r map[string]string
+		_, body := e.post(e.srv.Client(), "/connect/email", form)
+		if json.Unmarshal([]byte(body), &r); r["id"] == "" {
+			t.Fatalf("%s: %s", email, body)
+		}
+		id = r["id"]
+		if resp, body := e.post(e.srv.Client(), "/connect/code", url.Values{"id": {id}, "code": {e.code(email)}}); resp.StatusCode != 200 {
+			t.Fatalf("%s: %s", email, body)
+		}
+		e.g.work.Wait()
+		_, body = e.post(e.srv.Client(), "/connect/progress", url.Values{"id": {id}})
+		json.Unmarshal([]byte(body), &progress)
+		return id, progress
+	}
+	for email, c := range map[string][2]string{"erpuser@example.com": {"/mcp/truerp", "truerp"}, "reactuser@example.com": {"/mcp", "trureact"}, "nouser@example.com": {"", "trureact"}} {
+		_, p := connect(email, c[0])
+		if a, _ := e.g.store.byEmail(email); a.Starter != c[1] || p["step"] != stepDone || p["message"] != "" {
+			t.Errorf("%s: %+v %v", email, a, p)
+		}
+	}
+	// The page has the resource in both forms, and the whole sign-in works with it.
+	form := with(e.authForm(), "resource", e.srv.URL+"/mcp/truerp")
+	if _, body := e.get(e.srv.Client(), e.srv.URL+"/oauth/authorize?"+form.Encode()); strings.Count(body, `name="resource" value="`+e.srv.URL+`/mcp/truerp"`) != 2 {
+		t.Error("the page does not carry the starter")
+	}
+	// Who has an app keeps it, and is told.
+	id, p := connect("reactuser@example.com", "/mcp/truerp")
+	if a, _ := e.g.store.byEmail("reactuser@example.com"); a.Starter != "trureact" || p["step"] != stepDone || !strings.Contains(p["message"], "made from trureact") {
+		t.Errorf("%+v %v", a, p)
+	}
+	resp, body := e.post(e.browser(), "/connect/confirm", with(form, "id", id))
+	loc, err := resp.Location()
+	if err != nil {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	status, tk := e.token(with(e.codeForm(loc.Query().Get("code")), "resource", e.srv.URL+"/mcp/truerp"))
+	if status != 200 {
+		t.Fatalf("token: %d %+v", status, tk)
+	}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "1"}, nil).Connect(context.Background(),
+		&mcp.StreamableClientTransport{Endpoint: e.srv.URL + "/mcp/truerp", HTTPClient: &http.Client{Transport: addBearer{e.srv.Client().Transport, tk.Access}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	if r, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "whoami"}); err != nil || r.Content[0].(*mcp.TextContent).Text != "reactuser" {
+		t.Errorf("%v %v", r, err)
+	}
+	if resp, _ := e.post(e.srv.Client(), "/connect/email", url.Values{"email": {"z@example.com"}, "terms": {"yes"}, "privacy": {"yes"}, "resource": {e.srv.URL + "/mcp/nope"}}); resp.StatusCode != 400 {
+		t.Errorf("unknown resource: %d", resp.StatusCode)
+	}
+	if (Account{}).starter() != firstStarter {
+		t.Error("an old account was made from trureact")
 	}
 }
