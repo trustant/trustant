@@ -631,7 +631,7 @@ func TestMails(t *testing.T) {
 	if !strings.Contains(user[0].Subject, code) {
 		t.Error("the subject has the code")
 	}
-	for _, want := range []string{"maria1@example.com", "https://maria1.try.example.com", "delete whisksuser maria1"} {
+	for _, want := range []string{"maria1@example.com", "https://maria1.try.example.com", "util/delete-user.sh maria1"} {
 		if !strings.Contains(info[0].Text, want) {
 			t.Errorf("the notice lacks %q", want)
 		}
@@ -912,34 +912,50 @@ func TestUndoOnFailure(t *testing.T) {
 	}
 }
 
-func TestRemovalByHand(t *testing.T) {
+func TestForget(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	e.account("maria1")
 	e.account("bobby1")
-	minute := func() { e.g.watch(ctx); e.g.cleanup(false) }
+	minute := func() { e.g.cleanup(false) }
+	local := httptest.NewServer(e.g.localHandler())
+	defer local.Close()
+	forget := func(name string) error { return askForget(ctx, local.URL, name) }
+	if err := forget("maria1"); err == nil || !strings.Contains(err.Error(), "still exists") {
+		t.Errorf("a user that is there must be refused: %v", err)
+	}
+	// The gateway removes nothing by itself, not even when the user is gone.
+	e.cluster.kubectlDelete("maria1")
 	e.clock.add(100 * 24 * time.Hour)
 	minute()
 	minute()
-	if len(e.cluster.pods) != 2 {
+	if a, _ := e.g.store.account("maria1"); a.State != stateActive || len(e.cluster.pods) != 2 {
 		t.Fatal("nothing is removed by itself")
 	}
-	// An API that fails, or one list without the user, removes nothing.
 	e.cluster.failList = true
-	minute()
-	minute()
+	if forget("maria1") == nil {
+		t.Error("an API that fails must not count as a missing user")
+	}
 	e.cluster.failList = false
-	delete(e.cluster.users, "maria1")
-	minute()
-	e.cluster.users["maria1"] = true
-	minute()
-	delete(e.cluster.users, "maria1")
-	minute()
+	if resp, err := e.srv.Client().Post(e.srv.URL+"/forget/maria1", "", nil); err != nil || resp.StatusCode < 400 {
+		t.Errorf("the public address must not have it: %v %v", resp, err)
+	}
 	if a, _ := e.g.store.account("maria1"); a.State != stateActive {
-		t.Fatal("two lists in a row are needed")
+		t.Fatal("refused, yet removed")
 	}
 	tk := e.tokens("maria1")
-	e.cluster.kubectlDelete("maria1")
+	if err := forget("maria1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := forget("maria1"); err != nil {
+		t.Errorf("a second time is fine: %v", err)
+	}
+	if err := forget("nobody1"); err != nil {
+		t.Errorf("no account is fine: %v", err)
+	}
+	if _, ok := e.g.store.byEmail("maria1@example.com"); ok {
+		t.Error("the email must be free at once")
+	}
 	e.cluster.failDel = 1
 	minute()
 	// The app is out of reach at once, and the user is told why.
@@ -988,19 +1004,6 @@ func TestRemovalByHand(t *testing.T) {
 	}
 	if e.whoami(e.tokens("bobby1").Access) != "bobby1" {
 		t.Error("the others stay")
-	}
-}
-
-// An account being created has no user yet: it is not a removed one.
-func TestWatchIgnoresCreations(t *testing.T) {
-	e := newEnv(t)
-	e.g.store.reserve(&Account{Name: "halfway1", Email: "h@example.com", State: stateCreating, Created: e.clock.now()}, 10)
-	for range 3 {
-		e.g.watch(context.Background())
-		e.g.cleanup(false)
-	}
-	if a, _ := e.g.store.account("halfway1"); a.State != stateCreating {
-		t.Fatal(a.State)
 	}
 }
 
@@ -1199,6 +1202,14 @@ func TestCleaner(t *testing.T) {
 	}
 	if _, ok := dbs["openserverless_subjects"]["bobby1"]; ok || len(dbs["openserverless_subjects"]) != 1 {
 		t.Error("only the subject of the user must go")
+	}
+	if _, err := c.cleanRemoved(context.Background(), "alive1"); err != errUserExists {
+		t.Errorf("trugw clean must refuse a user that is there: %v", err)
+	}
+	for _, args := range [][]string{{"clean", "openserverless"}, {"forget", "../x"}, {"clean"}, {"serve"}} {
+		if command(context.Background(), args) == nil {
+			t.Errorf("%v must be refused", args)
+		}
 	}
 	dbs["openserverless_subjects"]["bobby1"], stuck = doc{"2-t", true}, true
 	if err := clean(context.Background(), "bobby1"); err == nil {

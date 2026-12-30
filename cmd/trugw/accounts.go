@@ -24,6 +24,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"math/big"
 	"net"
@@ -595,30 +596,58 @@ func (g *Gateway) cleanup(starting bool) {
 	}
 }
 
-// watch finds the active accounts whose OpenServerless user is gone: the
-// operator deletes it to remove an account. Missing in two lists in a row, so
-// that one odd answer deletes nothing. Called by one goroutine only.
-func (g *Gateway) watch(ctx context.Context) {
-	accounts := g.store.accounts() // before the list: every active one must be in it
+// forget is the last step of util/delete-user.sh, when everything else of the
+// user is gone: nobody gets in any more, the email is free at once, and cleanup
+// drops the account when the name has rested. Fine when already done.
+func (g *Gateway) forget(ctx context.Context, name string) error {
 	users, err := g.cluster.Users(ctx)
 	if err != nil {
-		log.Printf("listing the users: %v", err)
-		return
+		return err
 	}
-	missing := map[string]bool{}
-	for _, a := range accounts {
-		if a.State != stateActive || slices.ContainsFunc(users, func(u User) bool { return u.Name == a.Name }) {
-			continue
-		}
-		if !g.missing[a.Name] {
-			missing[a.Name] = true
-			continue
-		}
-		log.Printf("%s: its user was deleted, removing the rest", a.Name)
-		if err := g.store.setState(a.Name, stateRemoving, stateActive); err != nil {
-			log.Printf("%s: %v", a.Name, err)
-			missing[a.Name] = true
-		}
+	if slices.ContainsFunc(users, func(u User) bool { return u.Name == name }) {
+		return errUserExists
 	}
-	g.missing = missing
+	a, ok := g.store.account(name)
+	if !ok || a.State == stateRemoving {
+		return nil
+	}
+	if err := g.store.setState(name, stateRemoving, stateActive); err != nil {
+		return err
+	}
+	log.Printf("%s: removed by the operator, the name is free in %s", name, nameRest)
+	return nil
+}
+
+var errUserExists = errors.New("the user still exists")
+
+// localHandler is served on the pod's loopback only, for "trugw forget".
+func (g *Gateway) localHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /forget/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if err := g.forget(r.Context(), r.PathValue("name")); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	return mux
+}
+
+// askForget asks the gateway running at base to forget a user: it holds the
+// accounts in memory, so another process must not write them.
+func askForget(ctx context.Context, base, name string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/forget/"+name, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
+		return fmt.Errorf("forgetting %s: %s", name, strings.TrimSpace(string(b)))
+	}
+	return nil
 }

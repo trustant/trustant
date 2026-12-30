@@ -1,0 +1,145 @@
+#!/bin/bash
+# Copyright 2025-2026 Nuvolaris Inc
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published
+# by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+
+# delete-user.sh — back up the app of a user of the public MCP gateway (trugw),
+# then remove the user and all that is left of it, so that it can be created
+# again. Run it on the gateway server. See spec/386-delete-user.md. The gateway
+# removes nobody by itself.
+
+set -euo pipefail
+cd "$(dirname "$0")/.." # repo root
+
+usage() {
+  cat <<'USAGE'
+Usage: ./util/delete-user.sh [<name> [-y]]
+
+  <name>  back up the app in backup/<name>-<timestamp>.tar.gz, then remove the user
+  -y      do not ask for confirmation
+  -h      show this help
+
+Without a name it lists the users. The backup has the files of the app, not its
+data (PostgreSQL, Redis, Milvus, buckets), which is deleted.
+USAGE
+}
+
+name="" yes=false
+for arg in "$@"; do
+  case "$arg" in
+    -y) yes=true ;;
+    -h|--help) usage; exit 0 ;;
+    -*) usage >&2; exit 1 ;;
+    *) [[ -z "$name" ]] || { usage >&2; exit 1; }; name="$arg" ;;
+  esac
+done
+
+fail() { echo "ERROR: $*" >&2; exit 1; }
+kube() { sudo k3s kubectl "$@"; }
+users() { kube -n trustant-users "$@"; }
+ops() { kube -n openserverless "$@"; }
+# An API that fails is an error, never a missing object.
+found() { local out; out="$("$@" --ignore-not-found -o name)" || fail "cannot read the cluster"; [[ -n "$out" ]]; }
+
+if [[ -z "$name" ]]; then
+  users get deployments -l app=trustant-user -L trustant.ai/user
+  exit
+fi
+[[ "$name" =~ ^[a-z][a-z0-9]{5,19}$ ]] || fail "'$name' is not a user name"
+
+# An older trugw would start a second gateway instead of running the commands below.
+for d in trustant-gateway/trugw openserverless/trugw-cleaner; do
+  v="$(kube -n "${d%/*}" get deployment "${d#*/}" -o 'jsonpath={.metadata.annotations.trustant\.ai/delete-user}')" \
+    || fail "no gateway on this server (util/setup-gateway.sh installs it)"
+  [[ "$v" == 1 ]] || fail "the gateway is an older version: run util/setup-gateway.sh first. Nothing was changed"
+  kube -n "${d%/*}" rollout status deployment "${d#*/}" --timeout=60s >/dev/null || fail "${d#*/} is not running. Nothing was changed"
+done
+
+app="u-$name"
+deployment=false volume=false user=false saved=false
+if found users get deployment "$app"; then deployment=true; fi
+if found users get pvc "$app"; then volume=true; fi
+if found ops get whisksuser "$name"; then user=true; fi
+if compgen -G "backup/$name-[0-9]*.tar.gz" >/dev/null; then saved=true; fi
+
+backup=false
+if $deployment && $volume; then
+  backup=true
+elif ! $saved && $volume; then
+  fail "the volume $app is there but not its deployment, and there is no backup of $name. Nothing was changed"
+elif ! $saved && ! $deployment && $user; then
+  fail "$name has no app on this gateway: it is not one of its users. Nothing was changed"
+fi
+
+echo "This removes the user $name: account, app, database, Redis, Milvus, buckets and published page."
+if $backup; then echo "The files of the app are saved first in backup/. Its data is not."
+else echo "There are no files left to back up."; fi
+if ! $yes; then
+  read -r -p "Type $name to go on: " answer || true
+  [[ "${answer:-}" == "$name" ]] || fail "not confirmed. Nothing was changed"
+fi
+
+if $backup; then
+  if [[ "$(users get deployment "$app" -o 'jsonpath={.spec.replicas}')" == 0 ]]; then
+    echo "Starting $app, which is asleep..."
+    users scale deployment "$app" --replicas=1 >/dev/null
+  fi
+  users rollout status deployment "$app" --timeout=180s >/dev/null || fail "$app does not start. Nothing was deleted"
+  umask 077
+  mkdir -p backup
+  file="backup/$name-$(date +%Y%m%d-%H%M%S).tar.gz"
+  trap 'rm -f "$file.part" "$file.list"' EXIT
+  echo "Backing up in $file..."
+  # The repository may still be on its way in a pod that has just started.
+  users exec "deployment/$app" -- sh -c '
+    cd /home/trustant || exit 1
+    repo="workspace/workspace/$1" checkout="workbench/$1" n=0
+    while [ ! -f "$repo/HEAD" ]; do
+      n=$((n + 1)); [ $n -le 30 ] || { echo "no repository $repo" >&2; exit 1; }
+      sleep 2
+    done
+    [ -d "$checkout" ] || checkout=
+    exec tar -cz --exclude=node_modules -f - "$repo" $checkout' sh "$name" >"$file.part" \
+    || fail "the backup failed. Nothing was deleted"
+  # kubectl exec can cut the stream and still succeed.
+  gzip -t "$file.part" || fail "the backup is damaged. Nothing was deleted"
+  tar -tzf "$file.part" >"$file.list" || fail "the backup is damaged. Nothing was deleted"
+  grep -qx "workspace/workspace/$name/HEAD" "$file.list" || fail "the backup has no repository. Nothing was deleted"
+  mv "$file.part" "$file"
+  echo "Saved $file ($(du -h "$file" | cut -f1))"
+fi
+
+again="Run util/delete-user.sh $name again to go on"
+echo "Removing the OpenServerless user and its data..."
+ops delete whisksuser "$name" --ignore-not-found --timeout=300s || fail "the user was not removed. $again"
+echo "Removing the container and its volume..."
+users delete deployment "$app" --ignore-not-found --cascade=foreground --timeout=180s || fail "the container was not removed. $again"
+users delete service,secret,pvc "$app" --ignore-not-found --timeout=180s || fail "the volume was not removed. $again"
+echo "Removing the leftovers in CouchDB..."
+ops exec deployment/trugw-cleaner -- /trugw clean "$name" || fail "CouchDB was not cleaned. $again"
+echo "Removing the account..."
+kube -n trustant-gateway exec deployment/trugw -- /trugw forget "$name" || fail "the account was not removed. $again"
+
+unchecked="$name was removed, but the final check failed"
+left="$(users get deployments,pods,services,secrets,pvc -l "trustant.ai/user=$name" -o name)" || fail "$unchecked"
+others="$(ops get whisksusers,ingresses -o name)" || fail "$unchecked"
+left+=" $(grep -E "/$name(-|\$)" <<<"$others" || true)"
+postgres="$(ops get pods -l app=openserverless-postgres,replicationRole=primary -o name)" || fail "$unchecked"
+# shellcheck disable=SC2016 # expanded in the pod
+left+=" $(ops exec "${postgres%%$'\n'*}" -- sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U postgres -Atc "$1"' sh \
+  "select 'database ' || datname from pg_database where datname in ('$name', '${name}_ferretdb')")" || fail "$unchecked"
+left="$(xargs <<<"$left")"
+[[ -z "$left" ]] || fail "still there: $left"
+echo "$name was removed. The email can register again now, the name $name is free in 10 minutes."

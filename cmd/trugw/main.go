@@ -152,12 +152,11 @@ type Gateway struct {
 
 	disabled disabledSet // the connections that use Trustant Desktop instead
 
-	mu      sync.Mutex
-	logins  map[string]*login // sign-ins in progress, by the id their page has
-	codes   map[string]authCode
-	full    bool            // the operator was told that the server is full
-	missing map[string]bool // accounts whose user was not in the last list (watch)
-	work    sync.WaitGroup  // work in the background
+	mu     sync.Mutex
+	logins map[string]*login // sign-ins in progress, by the id their page has
+	codes  map[string]authCode
+	full   bool           // the operator was told that the server is full
+	work   sync.WaitGroup // work in the background
 }
 
 func newGateway(cfg Config, store *Store, cluster Cluster, mail Mailer, now func() time.Time) *Gateway {
@@ -232,8 +231,8 @@ func (g *Gateway) handler() http.Handler {
 	return mux
 }
 
-func serve(ctx context.Context, h http.Handler) {
-	server := &http.Server{Addr: ":8080", Handler: h, ReadHeaderTimeout: 10 * time.Second}
+func serve(ctx context.Context, addr string, h http.Handler) {
+	server := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -245,17 +244,48 @@ func serve(ctx context.Context, h http.Handler) {
 	}
 }
 
+const localAddr = "127.0.0.1:8081"
+
+// command runs "cleaner", the service, or one of the two steps that
+// util/delete-user.sh starts with kubectl exec: "clean <name>" in the cleaner's
+// pod, "forget <name>" in the gateway's.
+func command(ctx context.Context, args []string) error {
+	if len(args) == 2 && (!namePattern.MatchString(args[1]) || reservedNames[args[1]]) {
+		return fmt.Errorf("%q is not a user name", args[1])
+	}
+	switch {
+	case len(args) == 1 && args[0] == "cleaner":
+		c, err := newCleaner(os.Getenv)
+		if err != nil {
+			return err
+		}
+		log.Print("trugw cleaner on :8080")
+		serve(ctx, ":8080", c.handler())
+		return nil
+	case len(args) == 2 && args[0] == "clean":
+		c, err := newCleaner(os.Getenv)
+		if err != nil {
+			return err
+		}
+		n, err := c.cleanRemoved(ctx, args[1])
+		if err == nil {
+			log.Printf("cleaned %s: %d documents", args[1], n)
+		}
+		return err
+	case len(args) == 2 && args[0] == "forget":
+		return askForget(ctx, "http://"+localAddr, args[1])
+	}
+	return errors.New("usage: trugw [cleaner | clean <name> | forget <name>]")
+}
+
 func main() {
 	log.SetFlags(log.LstdFlags | log.LUTC)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	if len(os.Args) > 1 && os.Args[1] == "cleaner" {
-		c, err := newCleaner(os.Getenv)
-		if err != nil {
+	if len(os.Args) > 1 { // never start a second gateway on a command it does not know
+		if err := command(ctx, os.Args[1:]); err != nil {
 			log.Fatal(err)
 		}
-		log.Print("trugw cleaner on :8080")
-		serve(ctx, c.handler())
 		return
 	}
 	cfg, err := loadConfig(os.Getenv)
@@ -282,7 +312,6 @@ func main() {
 			select {
 			case <-tick.C:
 				g.pods.stopIdle(ctx)
-				g.watch(ctx)
 				g.cleanup(false)
 				g.disabled.prune(g.now())
 			case <-ctx.Done():
@@ -291,5 +320,6 @@ func main() {
 		}
 	}()
 	log.Printf("trugw for %s on :8080", cfg.Domain)
-	serve(ctx, g.handler())
+	go serve(ctx, localAddr, g.localHandler())
+	serve(ctx, ":8080", g.handler())
 }

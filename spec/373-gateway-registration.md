@@ -60,7 +60,7 @@ the repository and unpacks the dependencies.
 **Deploy**: the last button of the Trustant view puts the app online at `https://<user>.try.trustant.ai` and shows the address as
 a large link ([22-mcpserver.md](22-mcpserver.md) §6a). It replaces the text "Drag a tab to the right or bottom edge to dock it".
 
-**When the account is removed the user is told** (within two minutes, the time to notice the removal). An open Trustant view
+**When the account is removed the user is told**, at the end of `util/delete-user.sh`. An open Trustant view
 covers itself with "You are disconnected", the reason and how to connect again; in the chat, every Trustant tool answers the same
 to the agent. This lasts as long as the last access token, one hour at most; then Claude itself asks to connect again. Their
 tokens reach nobody's app meanwhile, not even that of a new user with the same name (`cmd/trugw/gone.go`).
@@ -87,16 +87,17 @@ time if the terms are broken; kept while a Developer Kit subscription (€99/yea
 ## Removal by hand
 
 ```
-kubectl -n openserverless delete whisksuser <name>
+util/delete-user.sh <name>
 ```
 
-- The gateway lists `whisksusers` every minute. When an active account's object is missing in **two successive successful
-  lists**, it deletes the pod and volume, cleans the leftovers, then drops the account: access refused at once, name and email free.
-  API errors never count as missing; accounts being created are skipped.
+- The script (#386, [386-delete-user.md](386-delete-user.md)) saves the app's files in `backup/`, then deletes the user, the pod and its volume,
+  the leftovers and the account: access refused, email free at once, name free after 10 minutes. **The gateway removes nobody by
+  itself**: a `whisksuser` deleted with `kubectl` alone leaves everything else, until the script is run.
 - **Leftovers**: deleting the object leaves the user's functions, activations and a deleted-user mark in CouchDB, and
   OpenServerless then refuses the name. This implements the cleaner planned in spec 311 §1a: `trugw cleaner`, same image,
   own deployment in `openserverless`, holding the CouchDB credentials, with the single operation "clean `<name>`". It
   refuses if the user still exists; a NetworkPolicy lets only the gateway call it. Failures are retried each minute.
+  The gateway calls it to undo a failed creation; the script runs the same operation in the cleaner's pod, `trugw clean <name>`.
 - The registration notice to `MAIL_NOTIFY` contains name, email, starter, app address and the removal command.
 - When a registration is activated (right code, app created) the gateway also calls the website's notify function (`NOTIFY_URL`,
   default `https://trustant.ai/v1/notify`), which writes email, name, starter and app address to the operators' chat. A failure is only logged.

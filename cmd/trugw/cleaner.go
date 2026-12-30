@@ -95,6 +95,16 @@ func (c *cleaner) handler() http.Handler {
 	return mux
 }
 
+// cleanRemoved is clean for a user that is no longer there.
+func (c *cleaner) cleanRemoved(ctx context.Context, name string) (int, error) {
+	if exists, err := c.exists(ctx, name); err != nil {
+		return 0, fmt.Errorf("looking up %s: %w", name, err)
+	} else if exists {
+		return 0, errUserExists
+	}
+	return c.clean(ctx, name)
+}
+
 // clean purges the entities called <name>/..., then the subject: while it is
 // there OpenServerless refuses the name.
 func (c *cleaner) clean(ctx context.Context, name string) (int, error) {
