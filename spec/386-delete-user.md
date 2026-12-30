@@ -10,7 +10,7 @@ the app first, then removes the user and every leftover, so that the user can be
 
 `util/delete-user.sh <name> [-y]`, on the gateway server. Without a name it lists the users.
 
-1. **Checks**: the name is valid, the user has a deployment `u-<name>` in `trustant-users`, and the running gateway has the new commands
+1. **Checks**: the name is valid, it is a user of this gateway (or what is left of one), and the running gateway has the new commands
    (otherwise it stops before touching anything and says to run `setup-gateway.sh`). It shows what will be deleted and asks to type the name (`-y` skips).
 2. **Backup**: starts the pod if it is asleep (replicas 1, waits for it), then `tar` through `kubectl exec` into
    `backup/<name>-<timestamp>.tar.gz`: the app's git repository (`workspace/workspace/<name>`) and its checkout
@@ -20,8 +20,11 @@ the app first, then removes the user and every leftover, so that the user can be
    deployment, service, secret and volume `u-<name>`; the CouchDB leftovers; the gateway's account.
 4. **Final check**: lists anything left with that name, and exits with an error if there is something.
 
-If it stops half way, running it again continues: missing objects are skipped, and the backup already made is kept. When the
-volume is already gone, the script says there is nothing to back up and goes on with the removal.
+If it stops half way, running it again continues: missing objects are skipped, and the backup already made is kept.
+
+**The user may already be gone** (deleted with `kubectl`): the script removes whatever is left, wherever it is. The app is still saved first when
+its volume is there; when the container is gone or does not start, the volume is read on the server's disk. With no volume, or no app in it, there is nothing to
+back up and the removal goes on.
 
 - The email is free at once. **The name is free after 10 minutes**, as today: OpenWhisk's controller caches the old functions.
   Registering earlier gives the next number.
@@ -49,7 +52,7 @@ A new issue, with its branch on top of `issue-384` (PR #385, still open).
 - The script knows that the gateway has the new commands from the annotation `trustant.ai/delete-user` on the deployments `trugw` and
   `trugw-cleaner` (`k8s/gateway.yaml`). It cannot try them: an older `trugw` ignores its arguments and would start a second gateway. The new one
   refuses a command it does not know.
-- A volume without its deployment and without a backup, or a `whisksuser` that has no app on the gateway, is refused.
+- An existing `whisksuser` that has no app on the gateway is refused: it is not one of its users.
 - The final check covers the cluster objects and the PostgreSQL databases; Redis, Milvus and the buckets are left to the operator.
 - Checked: Go tests (`trugw`, and the script on a fake cluster, `main/delete_user_script_test.go`); the `tar` command in the real image.
 - Not checked yet: a real removal on the server, which needs the new gateway installed.

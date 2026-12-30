@@ -47,17 +47,22 @@ func newDeleteUserBox(t *testing.T) deleteUserBox {
 	b.write("bin/sudo", "#!/bin/bash\nexec \"$@\"\n")
 	b.write("bin/sleep", "#!/bin/bash\n")
 	b.write("bin/k3s", `#!/bin/bash
-shift 3 # kubectl -n <namespace>
+shift # kubectl
+[ "$1 $2" != "get pv" ] || { echo "$BOX/app"; exit; }
+shift 2 # -n <namespace>
 call() { echo "$1" >>"$BOX/calls"; [ "$FAIL" != "$1" ] || { echo "$1 refused" >&2; exit 1; }; }
 case "$*" in
   *delete-user*) echo "${VERSION-1}" ;;
+  *"rollout status deployment u-maria1"*) exit ${BROKEN:-0} ;;
   *"rollout status"*) ;;
+  "get pvc u-maria1 -o jsonpath"*) echo pv-1 ;;
   *--ignore-not-found\ -o\ name) [ "$FAIL" != api ] || exit 1; [ ! -f "$BOX/objects/$2" ] || echo "$2/x" ;;
   *spec.replicas*) echo 0 ;;
   "scale deployment u-maria1 --replicas=1") call start ;;
   "exec deployment/u-maria1 "*) call backup
     case "$ARCHIVE" in
       cut) tar -cz -C "$BOX/app" . | head -c 60 ;;
+      noapp) exit 3 ;;
       empty) tar -cz -C "$BOX/app" --exclude=HEAD workspace ;;
       *) tar -cz -C "$BOX/app" workspace ;;
     esac ;;
@@ -172,5 +177,32 @@ func TestDeleteUserGoesOnAfterAFailure(t *testing.T) {
 	}
 	if out, ok, _ := b.run("", []string{"LEFT=secret/u-maria1"}, "maria1", "-y"); ok || !strings.Contains(out, "still there: secret/u-maria1") {
 		t.Error(out)
+	}
+}
+
+// The user was already deleted, with kubectl for instance: what is left goes.
+func TestDeleteUserRemovesTheLeftoversOfADeletedUser(t *testing.T) {
+	for name, c := range map[string]struct {
+		gone    []string
+		env     []string
+		calls   string
+		backups int
+	}{
+		"container there":         {[]string{"whisksuser"}, nil, "start backup " + removalSteps, 1},
+		"volume only":             {[]string{"whisksuser", "deployment"}, nil, removalSteps, 1},
+		"container does not run":  {[]string{"whisksuser"}, []string{"BROKEN=1"}, "start " + removalSteps, 1},
+		"no app was ever made":    {[]string{"whisksuser"}, []string{"ARCHIVE=noapp"}, "start backup " + removalSteps, 0},
+		"CouchDB or account only": {[]string{"whisksuser", "deployment", "pvc"}, nil, removalSteps, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newDeleteUserBox(t)
+			for _, o := range c.gone {
+				os.Remove(filepath.Join(b.dir, "objects", o))
+			}
+			out, ok, calls := b.run("", c.env, "maria1", "-y")
+			if !ok || calls != c.calls || len(b.backups()) != c.backups || !strings.Contains(out, "already gone") {
+				t.Errorf("calls %q, backups %v\n%s", calls, b.backups(), out)
+			}
+		})
 	}
 }

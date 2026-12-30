@@ -75,14 +75,13 @@ if found ops get whisksuser "$name"; then user=true; fi
 if compgen -G "backup/$name-[0-9]*.tar.gz" >/dev/null; then saved=true; fi
 
 backup=false
-if $deployment && $volume; then
+if $volume; then
   backup=true
-elif ! $saved && $volume; then
-  fail "the volume $app is there but not its deployment, and there is no backup of $name. Nothing was changed"
 elif ! $saved && ! $deployment && $user; then
   fail "$name has no app on this gateway: it is not one of its users. Nothing was changed"
 fi
 
+$user || echo "The OpenServerless user $name is already gone: only its leftovers are removed."
 echo "This removes the user $name: account, app, database, Redis, Milvus, buckets and published page."
 if $backup; then echo "The files of the app are saved first in backup/. Its data is not."
 else echo "There are no files left to back up."; fi
@@ -91,28 +90,59 @@ if ! $yes; then
   [[ "${answer:-}" == "$name" ]] || fail "not confirmed. Nothing was changed"
 fi
 
+# Both write the archive to stdout, and end with 3 when the user has no app.
+from_container() {
+  users exec "deployment/$app" -- sh -c '
+    cd /home/trustant || exit 1
+    repo="workspace/workspace/$1" checkout="workbench/$1" n=0
+    # The repository may still be on its way in a pod that has just started.
+    while [ ! -f "$repo/HEAD" ]; do
+      n=$((n + 1))
+      if [ $n -gt 30 ]; then [ -e "$repo" ] || [ -e "$checkout" ] || exit 3; echo "no repository $repo" >&2; exit 1; fi
+      sleep 2
+    done
+    [ -d "$checkout" ] || checkout=
+    exec tar -cz --exclude=node_modules -f - "$repo" $checkout' sh "$name"
+}
+
+# For a volume whose container is gone or does not start.
+from_volume() {
+  local pv dir dirs=()
+  pv="$(users get pvc "$app" -o 'jsonpath={.spec.volumeName}')" && [[ -n "$pv" ]] || return 1
+  dir="$(kube get pv "$pv" -o 'jsonpath={.spec.local.path}{.spec.hostPath.path}')" && [[ -n "$dir" ]] || return 1
+  sudo test -d "$dir" || { echo "no directory $dir" >&2; return 1; }
+  for d in "workspace/workspace/$name" "workbench/$name"; do
+    if sudo test -d "$dir/$d"; then dirs+=("$d"); fi
+  done
+  [[ ${#dirs[@]} -gt 0 ]] || return 3
+  sudo tar -cz --exclude=node_modules -C "$dir" -f - "${dirs[@]}"
+}
+
 if $backup; then
-  if [[ "$(users get deployment "$app" -o 'jsonpath={.spec.replicas}')" == 0 ]]; then
-    echo "Starting $app, which is asleep..."
-    users scale deployment "$app" --replicas=1 >/dev/null
+  from=from_volume
+  if $deployment; then
+    if [[ "$(users get deployment "$app" -o 'jsonpath={.spec.replicas}')" == 0 ]]; then
+      echo "Starting $app, which is asleep..."
+      users scale deployment "$app" --replicas=1 >/dev/null
+    fi
+    if users rollout status deployment "$app" --timeout=180s >/dev/null; then from=from_container
+    else echo "$app does not start: reading its volume."; fi
   fi
-  users rollout status deployment "$app" --timeout=180s >/dev/null || fail "$app does not start. Nothing was deleted"
   umask 077
   mkdir -p backup
   file="backup/$name-$(date +%Y%m%d-%H%M%S).tar.gz"
   trap 'rm -f "$file.part" "$file.list"' EXIT
   echo "Backing up in $file..."
-  # The repository may still be on its way in a pod that has just started.
-  users exec "deployment/$app" -- sh -c '
-    cd /home/trustant || exit 1
-    repo="workspace/workspace/$1" checkout="workbench/$1" n=0
-    while [ ! -f "$repo/HEAD" ]; do
-      n=$((n + 1)); [ $n -le 30 ] || { echo "no repository $repo" >&2; exit 1; }
-      sleep 2
-    done
-    [ -d "$checkout" ] || checkout=
-    exec tar -cz --exclude=node_modules -f - "$repo" $checkout' sh "$name" >"$file.part" \
-    || fail "the backup failed. Nothing was deleted"
+  status=0
+  $from >"$file.part" || status=$?
+  if [[ $status == 3 ]]; then
+    echo "The user has no app: nothing to back up."
+    backup=false
+  elif [[ $status != 0 ]]; then
+    fail "the backup failed. Nothing was deleted"
+  fi
+fi
+if $backup; then
   # kubectl exec can cut the stream and still succeed.
   gzip -t "$file.part" || fail "the backup is damaged. Nothing was deleted"
   tar -tzf "$file.part" >"$file.list" || fail "the backup is damaged. Nothing was deleted"
