@@ -23,6 +23,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // deleteUserBox runs util/delete-user.sh, copied in a directory of its own, on a
@@ -52,6 +53,11 @@ shift # kubectl
 shift 2 # -n <namespace>
 call() { echo "$1" >>"$BOX/calls"; [ "$FAIL" != "$1" ] || { echo "$1 refused" >&2; exit 1; }; }
 case "$*" in
+  "get whisksusers -o json") cat "$BOX/list/users" ;;
+  "get deployments,pvc,services,secrets "*) cat "$BOX/list/objects" ;;
+  "get pvc trugw "*) echo pv-0 ;;
+  "exec statefulset/couchdb "*) [ -z "$COUCH_DOWN" ] || exit 1; cat "$BOX/list/couchdb" ;;
+  "exec pod/pg-0 "*datistemplate*) cat "$BOX/list/databases" ;;
   *delete-user*) echo "${VERSION-1}" ;;
   *"rollout status deployment u-maria1"*) exit ${BROKEN:-0} ;;
   *"rollout status"*) ;;
@@ -204,5 +210,44 @@ func TestDeleteUserRemovesTheLeftoversOfADeletedUser(t *testing.T) {
 				t.Errorf("calls %q, backups %v\n%s", calls, b.backups(), out)
 			}
 		})
+	}
+}
+
+func TestDeleteUserListsUsersAndLeftovers(t *testing.T) {
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("jq not available")
+	}
+	b := newDeleteUserBox(t)
+	ago := func(d time.Duration) string { return time.Now().Add(-d).UTC().Format(time.RFC3339) }
+	b.write("list/users", `{"items":[{"metadata":{"name":"maria1","creationTimestamp":"`+ago(50*time.Hour)+`"}},
+		{"metadata":{"name":"bobby1","creationTimestamp":"`+ago(125*time.Minute)+`"}}]}`)
+	object := func(kind, user string, replicas string) string {
+		return `{"kind":"` + kind + `","metadata":{"labels":{"trustant.ai/user":"` + user + `"}},"spec":{"replicas":` + replicas + `}}`
+	}
+	b.write("list/objects", `{"items":[`+strings.Join([]string{object("Deployment", "maria1", "0"), object("Deployment", "bobby1", "1"),
+		object("Deployment", "gianni1", "0"), object("PersistentVolumeClaim", "gianni1", "null")}, ",")+`]}`)
+	b.write("app/state.json", `{"accounts":{"maria1":{"name":"maria1","state":"active"},"gianni1":{"name":"gianni1","state":"active"},
+		"resting1":{"name":"resting1","state":"removing"}}}`)
+	b.write("list/couchdb", "maria1 functions\ngianni1 functions\nopenserverless functions\nwhisk.system functions\nluigi12 reserved-name\n")
+	b.write("list/databases", "postgres database\nopenserverless database\nmaria1 database\npaolo12 database\npaolo12 database\n")
+
+	out, ok, calls := b.run("", nil)
+	if !ok || calls != "" {
+		t.Fatalf("calls %q\n%s", calls, out)
+	}
+	users, left, _ := strings.Cut(out, "Removed, but with leftovers")
+	for _, want := range []string{`(?m)^maria1 .* 2d 2h +asleep$`, `(?m)^bobby1 .* 2h 5m +running$`} {
+		if !regexp.MustCompile(want).MatchString(users) {
+			t.Errorf("no %s in\n%s", want, users)
+		}
+	}
+	_, left, _ = strings.Cut(left, "\n")
+	want := "gianni1               container, volume, account, functions\nluigi12               reserved-name\npaolo12               database\n"
+	if left != want {
+		t.Errorf("leftovers\n%s\nwant\n%s", left, want)
+	}
+	// A list that could not be read is not an empty one.
+	if out, ok, _ := b.run("", []string{"COUCH_DOWN=1"}); ok || strings.Contains(out, "No removed user") {
+		t.Error(out)
 	}
 }

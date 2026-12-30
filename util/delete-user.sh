@@ -31,7 +31,8 @@ Usage: ./util/delete-user.sh [<name> [-y]]
   -y      do not ask for confirmation
   -h      show this help
 
-Without a name it lists the users. The backup has the files of the app, not its
+Without a name it lists the users, with their age, and those already removed that
+left something behind. The backup has the files of the app, not its
 data (PostgreSQL, Redis, Milvus, buckets), which is deleted.
 USAGE
 }
@@ -53,8 +54,91 @@ ops() { kube -n openserverless "$@"; }
 # An API that fails is an error, never a missing object.
 found() { local out; out="$("$@" --ignore-not-found -o name)" || fail "cannot read the cluster"; [[ -n "$out" ]]; }
 
+postgres() { # <query>
+  local pods
+  pods="$(ops get pods -l app=openserverless-postgres,replicationRole=primary -o name)" && [[ -n "$pods" ]] || return 1
+  # shellcheck disable=SC2016 # expanded in the pod
+  ops exec "${pods%%$'\n'*}" -- sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U postgres -Atc "$1"' sh "$1"
+}
+
+# The namespaces with documents in CouchDB, as "<name> <what>": read in its own
+# pod, where the credentials are.
+couchdb_names() {
+  # shellcheck disable=SC2016 # expanded in the pod
+  ops exec statefulset/couchdb -- sh -c '
+    get() { curl -sfg -u "$COUCHDB_USER:$COUCHDB_PASSWORD" "http://localhost:5984/openserverless_$1"; }
+    for db in whisks activations; do
+      from=a
+      # One document for each namespace: "0" follows "/", so the next one starts there.
+      while :; do
+        row="$(get "$db/_all_docs?limit=1&startkey=%22$from%22")" || exit 1
+        id="$(printf %s "$row" | tr -d "\n" | sed -n "s/.*\"id\":\"\([^\"]*\)\".*/\1/p")"
+        case "$id" in */*) ;; "") break ;; *) from="${id}0"; continue ;; esac
+        [ $db = whisks ] && echo "${id%%/*} functions" || echo "${id%%/*} activations"
+        from="${id%%/*}0"
+      done
+    done
+    marks="$(get subjects/_changes)" || exit 1
+    printf "%s\n" "$marks" | sed -n "s/.*\"id\":\"\([^\"]*\)\".*\"deleted\":true.*/\1 reserved-name/p"'
+}
+
+# The accounts of the gateway, as "<name> <state>". Its image has no shell: the
+# file is read on the server's disk.
+accounts() {
+  local pv dir
+  pv="$(kube -n trustant-gateway get pvc trugw -o 'jsonpath={.spec.volumeName}')" && [[ -n "$pv" ]] || return 1
+  dir="$(kube get pv "$pv" -o 'jsonpath={.spec.local.path}{.spec.hostPath.path}')" && [[ -n "$dir" ]] || return 1
+  sudo cat "$dir/state.json" | jq -r '.accounts // {} | .[] | "\(.name) \(.state)"'
+}
+
+age() { # <timestamp>
+  local s=$(($(date +%s) - $(date -d "$1" +%s)))
+  if ((s >= 86400)); then echo "$((s / 86400))d $((s % 86400 / 3600))h"
+  elif ((s >= 3600)); then echo "$((s / 3600))h $((s % 3600 / 60))m"
+  else echo "$((s / 60))m"; fi
+}
+
+list_users() {
+  local live pods objects known couch databases n t what
+  live="$(ops get whisksusers -o json | jq -r '.items[].metadata | "\(.name) \(.creationTimestamp)"')" || fail "cannot list the users"
+  objects="$(users get deployments,pvc,services,secrets -l app=trustant-user -o json)" || fail "cannot list the containers"
+  pods="$(jq -r '.items[] | select(.kind == "Deployment") | "\(.metadata.labels["trustant.ai/user"]) \(if .spec.replicas == 0 then "asleep" else "running" end)"' <<<"$objects")"
+  known="$(accounts)" || fail "cannot read the accounts of the gateway"
+  couch="$(couchdb_names)" || fail "cannot read CouchDB"
+  databases="$(postgres "select regexp_replace(datname, '_ferretdb\$', '') || ' database' from pg_database where not datistemplate")" \
+    || fail "cannot list the databases"
+
+  printf '%-20s  %-20s  %-9s  %s\n' USER CREATED AGE CONTAINER
+  while read -r n t; do
+    [[ -n "$n" ]] || continue
+    what="$(awk -v n="$n" '$1 == n {print $2}' <<<"$pods")"
+    printf '%-20s  %-20s  %-9s  %s\n' "$n" "$t" "$(age "$t")" "${what:-none}"
+  done < <(sort -k2 <<<"$live")
+
+  # An account in the removing state is a name resting, not a leftover.
+  what="$(
+    {
+      jq -r '.items[] | "\(.metadata.labels["trustant.ai/user"]) \({Deployment: "container", PersistentVolumeClaim: "volume"}[.kind] // (.kind | ascii_downcase))"' <<<"$objects"
+      awk '$2 == "active" {print $1, "account"}' <<<"$known"
+      echo "$couch"
+      echo "$databases"
+    } | awk -v live="$(awk '{print $1}' <<<"$live" | xargs)" '
+      BEGIN { split(live, l, " "); for (i in l) skip[l[i]] = 1
+              split("trustant trustable truacp stream streamer openserverless nuvolaris postgres", l, " "); for (i in l) skip[l[i]] = 1 }
+      $1 ~ /^[a-z][a-z0-9]+$/ && length($1) >= 6 && length($1) <= 20 && !($1 in skip) && !seen[$0]++ { w[$1] = w[$1] (w[$1] ? ", " : "") $2 }
+      END { for (n in w) printf "%-20s  %s\n", n, w[n] }' | sort
+  )"
+  echo
+  if [[ -z "$what" ]]; then
+    echo "No removed user left anything behind."
+  else
+    echo "Removed, but with leftovers (util/delete-user.sh <name> removes them):"
+    echo "$what"
+  fi
+}
+
 if [[ -z "$name" ]]; then
-  users get deployments -l app=trustant-user -L trustant.ai/user
+  list_users
   exit
 fi
 [[ "$name" =~ ^[a-z][a-z0-9]{5,19}$ ]] || fail "'$name' is not a user name"
@@ -166,10 +250,7 @@ unchecked="$name was removed, but the final check failed"
 left="$(users get deployments,pods,services,secrets,pvc -l "trustant.ai/user=$name" -o name)" || fail "$unchecked"
 others="$(ops get whisksusers,ingresses -o name)" || fail "$unchecked"
 left+=" $(grep -E "/$name(-|\$)" <<<"$others" || true)"
-postgres="$(ops get pods -l app=openserverless-postgres,replicationRole=primary -o name)" || fail "$unchecked"
-# shellcheck disable=SC2016 # expanded in the pod
-left+=" $(ops exec "${postgres%%$'\n'*}" -- sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U postgres -Atc "$1"' sh \
-  "select 'database ' || datname from pg_database where datname in ('$name', '${name}_ferretdb')")" || fail "$unchecked"
+left+=" $(postgres "select 'database ' || datname from pg_database where datname in ('$name', '${name}_ferretdb')")" || fail "$unchecked"
 left="$(xargs <<<"$left")"
 [[ -z "$left" ]] || fail "still there: $left"
 echo "$name was removed. The email can register again now, the name $name is free in 10 minutes."

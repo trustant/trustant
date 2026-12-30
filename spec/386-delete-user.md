@@ -8,7 +8,14 @@ the app first, then removes the user and every leftover, so that the user can be
 
 ## Behaviour
 
-`util/delete-user.sh <name> [-y]`, on the gateway server. Without a name it lists the users.
+`util/delete-user.sh <name> [-y]`, on the gateway server. Without a name it only lists:
+
+- **the users**: name, creation time, age, and whether the container is running or asleep;
+- **the removed users that left something behind**, and what: container, volume, account of the gateway, functions, activations or
+  reserved name in CouchDB, PostgreSQL database. An account whose name is resting for 10 minutes is not one. If one of the
+  sources cannot be read the script fails, so that "nothing left" is never a guess. When they were removed is not recorded anywhere.
+
+The list works with an older gateway too. With a name:
 
 1. **Checks**: the name is valid, it is a user of this gateway (or what is left of one), and the running gateway has the new commands
    (otherwise it stops before touching anything and says to run `setup-gateway.sh`). It shows what will be deleted and asks to type the name (`-y` skips).
