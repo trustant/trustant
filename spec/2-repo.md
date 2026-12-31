@@ -170,7 +170,11 @@ With `source: "lovable"` ([21-lovable.md](21-lovable.md)):
 
 Check if there is the folder `<workspacedir>/workspace/<name>`
 
-Delete the user with `ops admin deleteuser <name>`
+Delete the functions and the packages of the app through the OpenServerless API,
+with the key of its own user (`whiskuser/<name>`, `.spec.auth`), then the user
+with `ops admin deleteuser <name>`. `deleteuser` alone leaves the functions, and
+a new app with the same name would get them (issue #388). Not `ops ide undeploy`:
+it needs the workbench. A failure of either is logged and the deletion goes on.
 
 Remove the folder  `<workspacedir>/workspace/<name>`
 

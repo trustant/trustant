@@ -382,6 +382,71 @@ var whiskUserExists = func(name string) bool {
 	return exec.Command("ops", "util", "kubeget", "whiskuser/"+name, ".spec.password").Run() == nil
 }
 
+// deleteUserFunctions deletes the functions and the packages of an
+// OpenServerless user through the API, with the user's own key: it does not
+// depend on the app ops is logged in to, nor on a workbench. It goes on after a
+// failure and returns the errors of what is left.
+func deleteUserFunctions(ctx context.Context, name string) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "ops", "util", "kubeget", "whiskuser/"+name, ".spec.auth").Output()
+	if err != nil {
+		return fmt.Errorf("cannot read the key of the user: %w", err)
+	}
+	user, password, ok := strings.Cut(strings.TrimSpace(string(out)), ":")
+	if !ok {
+		return errors.New("the user has no key")
+	}
+	call := func(method, path string, answer any) error {
+		req, err := http.NewRequestWithContext(ctx, method, developmentAPIHost()+"/api/v1/namespaces/_/"+path, nil)
+		if err != nil {
+			return err
+		}
+		req.SetBasicAuth(user, password)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return fmt.Errorf("%s %s: HTTP %d", method, path, resp.StatusCode)
+		}
+		if answer == nil {
+			return nil
+		}
+		return json.NewDecoder(resp.Body).Decode(answer)
+	}
+
+	// Functions first: a package that still has some is not deleted.
+	var failed []error
+	for _, kind := range []string{"actions", "packages"} {
+		for {
+			var page []struct{ Namespace, Name string }
+			if err := call(http.MethodGet, kind+"?limit=200", &page); err != nil {
+				failed = append(failed, err)
+				break
+			}
+			var errs []error
+			for _, e := range page {
+				path := kind + "/" + url.PathEscape(e.Name)
+				// The namespace of a function in a package is <user>/<package>.
+				if _, pkg, ok := strings.Cut(e.Namespace, "/"); ok {
+					path = kind + "/" + url.PathEscape(pkg) + "/" + url.PathEscape(e.Name)
+				}
+				if err := call(http.MethodDelete, path, nil); err != nil {
+					errs = append(errs, err)
+				}
+			}
+			// Nothing left, or nothing more that can be deleted.
+			if len(errs) == len(page) {
+				failed = append(failed, errs...)
+				break
+			}
+		}
+	}
+	return errors.Join(failed...)
+}
+
 func handlePostRepo(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name string `json:"name"`
@@ -687,10 +752,10 @@ func handleDeleteRepo(w http.ResponseWriter, r *http.Request) {
 	// Terminate any running processes (opencode/opsdevel) to avoid locked files
 	terminateLeftoverProcesses("the app was deleted")
 
-	// Delete user with ops admin deleteuser
-	deleteUserCmd := exec.Command("ops", "admin", "deleteuser", req.Name)
-	if output, err := deleteUserCmd.CombinedOutput(); err != nil {
-		log.Printf("Warning: failed to delete user: %s, output: %s", err, string(output))
+	// Delete the functions, then the user with ops admin deleteuser. Not bound to
+	// the request: a closed page must not leave the app half deleted.
+	if err := deleteWhiskUser(context.Background(), req.Name); err != nil {
+		log.Printf("Warning: failed to delete user: %s", err)
 		// Continue anyway to clean up the workspace
 	}
 

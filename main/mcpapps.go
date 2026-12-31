@@ -130,8 +130,15 @@ func setMCPCurrentApp(name string) (string, error) {
 	return prev, nil
 }
 
-// deleteWhiskUser removes an OpenServerless user; a var so tests need no ops.
+// deleteWhiskUser removes an OpenServerless user and its functions; a var so
+// tests need no ops.
 var deleteWhiskUser = func(ctx context.Context, name string) error {
+	// deleteuser leaves the functions behind, and a later user with the same
+	// name would get them (issue #388). They need the user's own key, so they go
+	// first; what is left of them does not stop the deletion.
+	if err := deleteUserFunctions(ctx, name); err != nil {
+		log.Printf("Warning: failed to delete the functions of %s: %s", name, err)
+	}
 	if out, err := exec.CommandContext(ctx, "ops", "admin", "deleteuser", name).CombinedOutput(); err != nil {
 		return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
 	}
