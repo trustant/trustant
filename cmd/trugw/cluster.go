@@ -329,7 +329,8 @@ func (k *kubeCluster) manifests(a Account, opsPassword, traefikIP string) []stru
 		{"secrets", obj{"apiVersion": "v1", "kind": "Secret", "metadata": meta, "stringData": obj{
 			"TRUSTANT_HOSTED": "1", "TRUSTANT_HOSTED_APP": a.Name, "TRUSTANT_HOSTED_PASSWORD": opsPassword,
 			"TRUSTANT_HOSTED_TOKEN": a.PodToken, "TRUSTANT_PUBLIC_URL": k.cfg.appURL(a.Name),
-			"OPS_APIHOST": "http://" + d}}},
+			"TRUSTANT_HOSTED_STARTER": starterOrg + "/" + a.starter(),
+			"OPS_APIHOST":             "http://" + d}}},
 		{"persistentvolumeclaims", obj{"apiVersion": "v1", "kind": "PersistentVolumeClaim", "metadata": meta, "spec": obj{
 			"accessModes": []string{"ReadWriteOnce"}, "resources": obj{"requests": obj{"storage": "2Gi"}}}}},
 		{"services", obj{"apiVersion": "v1", "kind": "Service", "metadata": meta, "spec": obj{

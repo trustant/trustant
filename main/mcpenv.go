@@ -55,6 +55,8 @@ type envSaveVar struct {
 	Name      string `json:"name"`
 	DevValue  string `json:"dev_value,omitempty"`
 	ProdValue string `json:"prod_value,omitempty"`
+	// nil leaves the default as it is, "" removes it (issue #384).
+	DefaultValue *string `json:"default_value,omitempty"`
 }
 
 type mcpEnvSaveArgs struct {
@@ -90,6 +92,9 @@ func envViewGet(app string) (map[string]any, error) {
 		if v.Name == envHiddenName {
 			row["dev_value"], row["prod_value"], row["hidden"] = "", "", true
 		}
+		if v.DefaultValue != nil {
+			row["default_value"] = *v.DefaultValue
+		}
 		if envLocked(v) {
 			row["locked"] = true
 		}
@@ -99,7 +104,7 @@ func envViewGet(app string) (map[string]any, error) {
 		}
 		rows = append(rows, row)
 	}
-	return map[string]any{"app": app, "vars": rows, "prod_host": cfg.ProdHost}, nil
+	return map[string]any{"app": app, "vars": rows, "prod_host": cfg.ProdHost, "defaults_editable": cfg.DefaultsEditable}, nil
 }
 
 // envViewSave is env_save without the redeploy: the editable rows replace the
@@ -137,7 +142,7 @@ func envViewSave(app string, vars []envSaveVar) error {
 			return fmt.Errorf("%s is there already (fixed, imported or twice in the table)", name)
 		}
 		taken[name] = true
-		all = append(all, EnvVar{Name: name, DevValue: v.DevValue, ProdValue: v.ProdValue})
+		all = append(all, EnvVar{Name: name, DevValue: v.DevValue, ProdValue: v.ProdValue, DefaultValue: v.DefaultValue})
 	}
 	if _, err := saveAppEnvVars(app, all); err != nil {
 		return err

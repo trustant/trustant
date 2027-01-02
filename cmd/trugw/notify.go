@@ -54,5 +54,5 @@ func notify(ctx context.Context, url, text string) error {
 }
 
 func registrationMessage(cfg Config, a Account) string {
-	return fmt.Sprintf("Trustant registration activated\nEmail: %s\nUser name: %s\nHost: %s\nApplication: %s", a.Email, a.Name, cfg.Domain, cfg.appURL(a.Name))
+	return fmt.Sprintf("Trustant registration activated\nEmail: %s\nUser name: %s\nHost: %s\nStarter: %s\nApplication: %s", a.Email, a.Name, cfg.Domain, a.starter(), cfg.appURL(a.Name))
 }

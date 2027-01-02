@@ -24,6 +24,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"math/big"
 	"net"
@@ -37,9 +38,6 @@ import (
 
 const (
 	provisionTimeout = 5 * time.Minute
-	// OpenWhisk caches functions for minutes: a name is given again only when
-	// what the controller remembers of the old user has expired.
-	nameRest = 10 * time.Minute
 	// Names OpenServerless may refuse in a row before we give up.
 	nameTries = 20
 )
@@ -218,6 +216,7 @@ const (
 // after a restart the page says to start again.
 type login struct {
 	email   string
+	starter string // for a new app
 	code    string // hash; empty once proven
 	tries   int
 	step    string
@@ -235,7 +234,7 @@ const createFailed = "Your app could not be created. Try again in a few minutes.
 // startLogin mails a code to the address as typed; the login is of its normal
 // form. No code is sent when the email has no account here but an
 // OpenServerless user already has it: one app per email.
-func (g *Gateway) startLogin(ctx context.Context, to, addr string) (string, error) {
+func (g *Gateway) startLogin(ctx context.Context, to, starter, addr string) (string, error) {
 	to = strings.ToLower(strings.TrimSpace(to))
 	email := normalEmail(to)
 	if !validEmail(to) || !validEmail(email) {
@@ -273,7 +272,7 @@ func (g *Gateway) startLogin(ctx context.Context, to, addr string) (string, erro
 		}
 	}
 	id := randomToken()
-	g.logins[id] = &login{email: email, code: hashToken(id + code), step: stepCode, at: now}
+	g.logins[id] = &login{email: email, starter: starter, code: hashToken(id + code), step: stepCode, at: now}
 	return id, nil
 }
 
@@ -315,10 +314,10 @@ func (g *Gateway) proveLogin(id, code, addr string) error {
 		g.mu.Unlock()
 		return nil // already going on
 	}
-	email := l.email
+	email, starter := l.email, l.starter
 	l.step, l.message = stepAccount, ""
 	g.mu.Unlock()
-	if err := g.register(email, addr); err != nil {
+	if err := g.register(email, starter, addr); err != nil {
 		g.setStep(id, stepCode) // proven: the next try needs no code
 		return err
 	}
@@ -346,11 +345,20 @@ func (g *Gateway) progress(email, step, message string) {
 
 func (g *Gateway) loginStatus(id string) (step, message string) {
 	g.mu.Lock()
-	defer g.mu.Unlock()
-	if l := g.logins[id]; l != nil {
-		return l.step, l.message
+	l := g.logins[id]
+	if l == nil {
+		g.mu.Unlock()
+		return stepFailed, sentence(errExpired)
 	}
-	return stepFailed, sentence(errExpired)
+	step, message = l.step, l.message
+	email, starter := l.email, l.starter
+	g.mu.Unlock()
+	if step == stepDone {
+		if a, ok := g.store.byEmail(email); ok && a.starter() != starter {
+			message = "You already have an app, made from " + a.starter() + ": it is the one that opens."
+		}
+	}
+	return step, message
 }
 
 // endLogin gives the account of a finished login, once.
@@ -368,8 +376,8 @@ func (g *Gateway) endLogin(id string) (Account, bool) {
 }
 
 // register makes sure that the owner of the email has an app; the login pages
-// follow it with progress.
-func (g *Gateway) register(email, addr string) error {
+// follow it with progress. An app that is there already keeps its starter.
+func (g *Gateway) register(email, starter, addr string) error {
 	email = normalEmail(email)
 	if a, ok := g.store.byEmail(email); ok {
 		g.follow(a)
@@ -401,7 +409,7 @@ func (g *Gateway) register(email, addr string) error {
 	if !g.signups.take("all", g.cfg.SignupsPerHour, now) {
 		return errors.New("too many people are registering now: try again in an hour")
 	}
-	a := &Account{Email: email, PodToken: randomToken(), State: stateCreating, Created: now, Terms: now}
+	a := &Account{Email: email, Starter: starter, PodToken: randomToken(), State: stateCreating, Created: now, Terms: now}
 	for {
 		if a.Name, err = g.freeName(email, taken); err != nil {
 			return errUnavailable
@@ -534,9 +542,12 @@ func (g *Gateway) create(a Account, taken map[string]bool) {
 // Removal
 // ---------------------------------------------------------------------------
 
-// remove deletes what is left of an account in the removing state. The cleanup
-// job calls it again until everything worked and the name has rested.
+// remove deletes what is left of an account in the removing state, then frees
+// its name. The cleanup job calls it again until everything worked. One at a
+// time: a second one, late, would delete a new user that took the name.
 func (g *Gateway) remove(name string) {
+	g.removal.Lock()
+	defer g.removal.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), provisionTimeout)
 	defer cancel()
 	a, ok := g.store.account(name)
@@ -553,9 +564,6 @@ func (g *Gateway) remove(name string) {
 	}
 	if err != nil {
 		log.Printf("removing %s failed, trying again later: %v", name, err)
-		return
-	}
-	if g.now().Sub(a.Removing) < nameRest {
 		return
 	}
 	if err := g.store.drop(name); err != nil {
@@ -585,30 +593,64 @@ func (g *Gateway) cleanup(starting bool) {
 	}
 }
 
-// watch finds the active accounts whose OpenServerless user is gone: the
-// operator deletes it to remove an account. Missing in two lists in a row, so
-// that one odd answer deletes nothing. Called by one goroutine only.
-func (g *Gateway) watch(ctx context.Context) {
-	accounts := g.store.accounts() // before the list: every active one must be in it
+// forget is the last step of util/delete-user.sh, when everything else of the
+// user is gone: nobody gets in any more, and the email and the name are free at
+// once. Fine when already done; if something fails cleanup goes on with it.
+func (g *Gateway) forget(ctx context.Context, name string) error {
 	users, err := g.cluster.Users(ctx)
 	if err != nil {
-		log.Printf("listing the users: %v", err)
-		return
+		return err
 	}
-	missing := map[string]bool{}
-	for _, a := range accounts {
-		if a.State != stateActive || slices.ContainsFunc(users, func(u User) bool { return u.Name == a.Name }) {
-			continue
-		}
-		if !g.missing[a.Name] {
-			missing[a.Name] = true
-			continue
-		}
-		log.Printf("%s: its user was deleted, removing the rest", a.Name)
-		if err := g.store.setState(a.Name, stateRemoving, stateActive); err != nil {
-			log.Printf("%s: %v", a.Name, err)
-			missing[a.Name] = true
-		}
+	if slices.ContainsFunc(users, func(u User) bool { return u.Name == name }) {
+		return errUserExists
 	}
-	g.missing = missing
+	a, ok := g.store.account(name)
+	if !ok {
+		return nil
+	}
+	if a.State != stateRemoving {
+		if err := g.store.setState(name, stateRemoving, stateActive); err != nil {
+			return err
+		}
+		log.Printf("%s: removed by the operator", name)
+	}
+	g.remove(name)
+	if a, ok := g.store.account(name); ok && a.State == stateRemoving {
+		return errors.New("something of the user could not be removed: see the log of the gateway")
+	}
+	return nil
+}
+
+var errUserExists = errors.New("the user still exists")
+
+// localHandler is served on the pod's loopback only, for "trugw forget".
+func (g *Gateway) localHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /forget/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if err := g.forget(r.Context(), r.PathValue("name")); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	return mux
+}
+
+// askForget asks the gateway running at base to forget a user: it holds the
+// accounts in memory, so another process must not write them.
+func askForget(ctx context.Context, base, name string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/forget/"+name, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
+		return fmt.Errorf("forgetting %s: %s", name, strings.TrimSpace(string(b)))
+	}
+	return nil
 }

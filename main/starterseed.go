@@ -15,9 +15,9 @@
 
 package main
 
-// The default starter, already cloned and installed in the image (image/Dockerfile,
-// spec/build.md): a new app made from it needs no download and no npm install.
-// Outside the image the directory does not exist and nothing changes.
+// The starters of util/starters.txt, already cloned and installed in the image
+// (image/Dockerfile, spec/build.md): a new app made from one needs no download and
+// no npm install. Outside the image the directory does not exist and nothing changes.
 
 import (
 	"bytes"
@@ -30,27 +30,37 @@ import (
 	"time"
 )
 
-// starterSeedDir holds repo.git (the starter, bare), its package.json and
-// package-lock.json, and node_modules.tgz installed from them.
-var starterSeedDir = "/opt/trustant/starter"
+// starterSeedsDir has a directory for each starter, with repo.git (the starter,
+// bare), its package.json and package-lock.json, and node_modules.tgz installed
+// from them.
+var starterSeedsDir = "/opt/trustant/starters"
 
 var errNoStarterModules = errors.New("no installed dependencies for this app")
 
-// unpackStarterModules gives a checkout the dependencies in the image, only
-// when it asks for exactly those: same package.json and same lock file.
-func unpackStarterModules(workbenchPath string) error {
-	archive := filepath.Join(starterSeedDir, "node_modules.tgz")
-	if _, err := os.Stat(archive); err != nil {
-		return errNoStarterModules
+// starterModules is the archive in the image with exactly the dependencies a
+// checkout asks for (same package.json and same lock file), or "".
+func starterModules(workbenchPath string) string {
+	archives, _ := filepath.Glob(filepath.Join(starterSeedsDir, "*", "node_modules.tgz"))
+	for _, archive := range archives {
+		same := true
+		for _, name := range []string{"package.json", "package-lock.json"} {
+			want, err := os.ReadFile(filepath.Join(filepath.Dir(archive), name))
+			got, err2 := os.ReadFile(filepath.Join(workbenchPath, name))
+			same = same && err == nil && err2 == nil && bytes.Equal(got, want)
+		}
+		if same {
+			return archive
+		}
 	}
-	for _, name := range []string{"package.json", "package-lock.json"} {
-		want, err := os.ReadFile(filepath.Join(starterSeedDir, name))
-		if err != nil {
-			return errNoStarterModules
-		}
-		if got, err := os.ReadFile(filepath.Join(workbenchPath, name)); err != nil || !bytes.Equal(got, want) {
-			return errNoStarterModules
-		}
+	return ""
+}
+
+// unpackStarterModules gives a checkout the dependencies in the image, if they
+// are there.
+func unpackStarterModules(workbenchPath string) error {
+	archive := starterModules(workbenchPath)
+	if archive == "" {
+		return errNoStarterModules
 	}
 	// Unpacked aside: an interrupted one must not look installed.
 	tmp, err := os.MkdirTemp(workbenchPath, ".seed-")
