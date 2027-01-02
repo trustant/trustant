@@ -328,10 +328,13 @@ func customCodeMail(cfg Config, email, code string) Mail {
 		HTML: mailHTML("Your Trustant activation code", "Enter the code to have your app customized.", "Your activation code", intro, codeBoxHTML(code), cfg.BaseURL+"/terms", noRequest)}
 }
 
-// customDoneMail is the only place where the password is.
+// customDoneMail is the only place where the password is. CUSTOM_COPY gets the
+// same mail.
 func customDoneMail(cfg Config, r Request, made customApp) Mail {
 	link := cfg.appURL(made.account.Name)
 	const intro = "We customized the app as you asked, and published it."
+	asked := "What you asked for:\n" + r.Description + "\n\n"
+	askedHTML := mailBox(`<strong>What you asked for</strong><br><span style="white-space:pre-wrap;">` + html.EscapeString(r.Description) + `</span>`)
 	const next = "To change it again, connect Trustant to Claude with this same email: "
 	e := html.EscapeString
 	summary, summaryHTML := "", ""
@@ -340,12 +343,12 @@ func customDoneMail(cfg Config, r Request, made customApp) Mail {
 		summaryHTML = mailBox(`<strong>What was done</strong><br>` + e(made.summary))
 	}
 	return Mail{To: r.To, Subject: "Your customized app is ready",
-		Text: mailText(cfg, intro+"\n\nAddress: "+link+"\nUser name: "+made.username+"\nPassword: "+made.password+"\n\n"+summary+
+		Text: mailText(cfg, intro+"\n\nAddress: "+link+"\nUser name: "+made.username+"\nPassword: "+made.password+"\n\n"+asked+summary+
 			next+cfg.BaseURL+"\n\n"+freeDays+". "+buyKit+" (€99/year): "+devKitURL+"\n"+keepApp, customFooter),
 		HTML: mailHTML("Your customized app is ready", "The address and the credentials of your app.", "Your app is ready", intro,
 			mailBox(`<p style="margin:0 0 12px;font-size:18px;"><a href="`+e(link)+`" style="color:`+mailOrange+`;font-weight:700;">`+e(link)+`</a></p>`+
 				`<span style="font-size:16px;">User name: <strong>`+e(made.username)+`</strong><br>Password: <strong>`+e(made.password)+`</strong></span>`)+
-				summaryHTML+mailBox(e(next)+`<a href="`+e(cfg.BaseURL)+`" style="color:`+mailOrange+`;">`+e(cfg.Domain)+`</a>`)+mailBox(keepBoxHTML),
+				askedHTML+summaryHTML+mailBox(e(next)+`<a href="`+e(cfg.BaseURL)+`" style="color:`+mailOrange+`;">`+e(cfg.Domain)+`</a>`)+mailBox(keepBoxHTML),
 			cfg.BaseURL+"/terms", customFooter)}
 }
 
@@ -363,15 +366,16 @@ func customFailedMail(cfg Config, r Request) Mail {
 		HTML: mailHTML("Your app was not customized", intro, "Your app could not be made", intro, mailBox(sendAgain), cfg.BaseURL+"/terms", customFooter)}
 }
 
-// customArrived tells the operators about a request as soon as its email is proven.
+// customArrived tells the operators about a request as soon as it is sent,
+// before its email is proven.
 func customArrived(cfg Config, r Request) Mail {
 	return operatorMail(cfg, "Trustant customization requested: "+r.To, fmt.Sprintf(
-		"A new request on %s. Another mail will say how it ends.\n\nEmail: %s\nRequested: %s\n\nDescription:\n%s\n",
-		cfg.Domain, r.To, r.Activated.UTC().Format(whenFormat), r.Description))
+		"A new request on %s. The code was mailed: if it is entered, another mail will say how it ends.\n\nEmail: %s\nRequested: %s\n\nDescription:\n%s\n",
+		cfg.Domain, r.To, r.Created.UTC().Format(whenFormat), r.Description))
 }
 
 // customNotice tells the operators how a request ended, with its description:
-// abuse shows there. Never the password.
+// abuse shows there.
 func customNotice(cfg Config, r Request, a Account, bill string, err error) Mail {
 	outcome, app := "done", ""
 	if err != nil {

@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -130,6 +131,7 @@ func newCustomEnv(t *testing.T) *customEnv {
 		pod: obj{"state": "done", "username": "", "password": password}}
 	e.g.cfg.Starters = append(e.g.cfg.Starters, customStarter)
 	e.g.cfg.ClaudeKey, e.g.cfg.ClaudeURL, e.g.cfg.CustomModel = realKey, aiServer.URL, "claude-opus-5-6"
+	e.g.cfg.CustomCopy = "copy@example.com"
 	e.g.cfg.CustomJobs, e.g.cfg.CustomPerHour, e.g.cfg.CustomMaxCost, e.g.cfg.CustomTimeout = 2, 5, 5, time.Minute
 	e.g.custom = newCustomizer(e.g)
 	e.g.custom.poll = time.Millisecond
@@ -254,6 +256,12 @@ func TestCustomFlow(t *testing.T) {
 	if !strings.Contains(m.HTML, password) || !strings.Contains(m.HTML, `href="https://mariar.try.example.com"`) {
 		t.Error("the HTML mail has no password or no link")
 	}
+	if !strings.Contains(m.Text, okAsk) || !strings.Contains(m.HTML, html.EscapeString(okAsk)) {
+		t.Error("the mail does not say what was asked")
+	}
+	if c := e.lastMail("copy@example.com"); c.Text != m.Text || c.HTML != m.HTML || !strings.Contains(c.Subject, "maria.r+x@example.com") {
+		t.Errorf("the copy: %+v", c)
+	}
 	notice := e.lastMail("info@example.com")
 	if !strings.Contains(notice.Text, okAsk) || strings.Contains(notice.Text, password) {
 		t.Errorf("notice: %s", notice.Text)
@@ -300,7 +308,7 @@ func TestCustomFlow(t *testing.T) {
 	}
 }
 
-// The operators hear of each request when it is activated and when it ends.
+// The operators hear of each request when it is sent and when it ends.
 func TestCustomOperatorsAreTold(t *testing.T) {
 	var mu sync.Mutex
 	var chat []string
@@ -315,8 +323,9 @@ func TestCustomOperatorsAreTold(t *testing.T) {
 	e := newCustomEnv(t)
 	e.g.cfg.NotifyURL = room.URL
 	id := e.ask("maria@example.com")
-	if n := len(e.mail.to("info@example.com")); n != 0 || len(chat) != 0 {
-		t.Errorf("told before the email is proven: %d mails, %v", n, chat)
+	e.g.work.Wait()
+	if n := len(e.mail.to("info@example.com")); n != 1 || len(chat) != 1 {
+		t.Errorf("not told once when the request is sent: %d mails, %v", n, chat)
 	}
 	e.activate("maria@example.com", id)
 	e.activate("maria@example.com", id) // again: nothing more is told
@@ -325,7 +334,7 @@ func TestCustomOperatorsAreTold(t *testing.T) {
 	e.ai.status, e.ai.errBody = 400, `{"type":"error","error":{"type":"invalid_request_error","message":"no"}}`
 	e.made("luigi@example.com")
 	all := strings.Join(chat, "\n\n")
-	for _, want := range []string{"to be worked on\nEmail: maria@example.com", "registration activated\nEmail: maria@example.com", "to be worked on\nEmail: luigi@example.com", "failed\nEmail: luigi@example.com"} {
+	for _, want := range []string{"requested\nEmail: maria@example.com", "registration activated\nEmail: maria@example.com", "requested\nEmail: luigi@example.com", "failed\nEmail: luigi@example.com"} {
 		if strings.Count(all, want) != 1 {
 			t.Errorf("%q is not once in the chat:\n%s", want, all)
 		}

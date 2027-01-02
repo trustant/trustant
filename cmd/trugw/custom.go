@@ -313,6 +313,11 @@ func (g *Gateway) handleCustom(w http.ResponseWriter, r *http.Request) {
 		customError(w, errUnavailable)
 		return
 	}
+	told := *req
+	g.work.Go(func() {
+		g.custom.chat(told, "requested")
+		g.custom.mail(customArrived(g.cfg, told), hashToken(id))
+	})
 	writeJSON(w, http.StatusAccepted, map[string]string{"id": id, "state": reqCode})
 }
 
@@ -377,11 +382,7 @@ func (g *Gateway) handleActivate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		g.custom.start()
-		req.State, req.Activated = reqQueued, g.now()
-		g.work.Go(func() {
-			g.custom.mail(customArrived(g.cfg, req), key)
-			g.custom.chat(req, "to be worked on")
-		})
+		req.State = reqQueued
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"id": id, "state": req.State})
 }
@@ -540,7 +541,12 @@ func (c *customizer) run(ctx context.Context, stop context.CancelCauseFunc, key 
 	end := func(r *Request) { r.State = reqFailed }
 	switch {
 	case err == nil:
-		mails = append(mails, customDoneMail(c.g.cfg, r, made))
+		m := customDoneMail(c.g.cfg, r, made)
+		mails = append(mails, m)
+		if to := c.g.cfg.CustomCopy; to != "" {
+			m.To, m.Subject = to, m.Subject+" ("+r.To+")"
+			mails = append(mails, m)
+		}
 		end = func(r *Request) { r.State, r.URL = reqDone, c.g.cfg.appURL(made.account.Name) }
 	case errors.As(err, &refused):
 		mails = append(mails, customRefusedMail(c.g.cfg, r, refused.reason))

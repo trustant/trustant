@@ -72,6 +72,7 @@ type Config struct {
 	ClaudeURL              string
 	GatewayHost            string // of this server, for the throwaway pods
 	CustomJobs             int
+	CustomCopy             string // gets a copy of the mail with the finished app; empty: nobody
 	CustomPerHour          int
 	CustomMaxCost          float64 // dollars, for one request
 	CustomTimeout          time.Duration
@@ -135,7 +136,7 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		Idle:      dur("IDLE", 30*time.Minute),
 		ClaudeKey: strings.TrimSpace(getenv("CLAUDE_API_KEY")), CustomModel: str("CUSTOM_MODEL", "claude-opus-5-6"), ClaudeURL: str("CLAUDE_URL", anthropicURL),
 		GatewayHost: str("GATEWAY_HOST", "trugw.trustant-gateway.svc.cluster.local"),
-		CustomJobs:  num("CUSTOM_JOBS", 2), CustomPerHour: num("CUSTOM_PER_HOUR", 5), CustomMaxCost: float64(num("CUSTOM_MAX_COST", 1)),
+		CustomJobs:  num("CUSTOM_JOBS", 2), CustomPerHour: num("CUSTOM_PER_HOUR", 5), CustomCopy: str("CUSTOM_COPY", "info@nuvolaris.io"), CustomMaxCost: float64(num("CUSTOM_MAX_COST", 1)),
 		CustomTimeout: dur("CUSTOM_TIMEOUT", 30*time.Minute),
 	}
 	c.CleanerURL = str("CLEANER_URL", "http://trugw-cleaner."+c.OpsNamespace+".svc.cluster.local:8080")

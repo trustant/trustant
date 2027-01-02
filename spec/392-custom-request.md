@@ -54,8 +54,10 @@ JSON over HTTPS, without cookies and open to any origin, since mobifatt calls it
 8. **Mail.** Success: **the link of the customized app, the user name and the password**, a short summary of what was done, and how to go on (Claude, with the same email).
    Refused: the reason. Failure: it says so. Both say that a new request can be made. The operators get the details.
 
-**The operators are told of each request**, at activation and at its end: a mail to `MAIL_NOTIFY` with email and description, then with the outcome, the cost and, for a made app, how to remove it;
-and a message in their chat, without description or reason. A request whose code is never given back is not told: its email is not proven.
+The success mail also repeats the description, and **a copy of it, password included, goes to `CUSTOM_COPY`**.
+
+**The operators are told of each request** when it is sent, before the code is entered, and when it ends: a mail to `MAIL_NOTIFY` with email and description, then with the outcome, the cost and, for a made app, how to
+remove it; and a message in their chat, without description or reason. How many can be sent is limited by the codes: 5 an hour for an email, 10 for an address, 200 in all.
 
 ## Only customizations, and no secret goes out
 
@@ -97,6 +99,7 @@ Secret; after a change, run it again. The other settings are optional, in `/etc/
 |---|---|
 | `CLAUDE_API_KEY` (`main/.env`) | the key, best of a workspace of its own with a spend limit. Without it the API answers 503 |
 | `CUSTOM_MODEL` (`claude-opus-5-6`) | the model of Pi, the analysis and the review |
+| `CUSTOM_COPY` (`info@nuvolaris.io`) | gets a copy of the mail with the finished app |
 | `CUSTOM_JOBS` (2) | requests worked on together; the others wait in the queue |
 | `CUSTOM_TIMEOUT` (30m) | longest run of Pi |
 | `CUSTOM_MAX_COST` (1) | most dollars for one request, analysis, review and runs after a restart or a wait included; over it the request fails. Pi can spend 85% of it, the rest is for the review. Counted from the tokens of each answer and the prices of the model, cached ones included; with a model whose price is not known the API is off |
@@ -154,7 +157,7 @@ What remains possible: while Pi works it can be led to use the token for other q
 - The same file, for the **app's container** of a request (`TRUSTANT_HOSTED_CUSTOM=1`): it waits for the reviewed files (`POST /custom`, from the gateway), commits them on the starter in the image, which must be at the same commit, and, before the first deploy, makes the password (`crypto/rand`, first digit not 0: a
   deploy may read the value as a number) and stores both variables in the app's configuration, since `.env` is generated again from it at every start. Then it publishes with `hostedPublish` and tries the login, with the new credentials and with `demo`. `GET /custom` tells the gateway how it goes. Later starts
   do not repeat this, and keep the password.
-- User name and password go to the gateway with the result, for the mail. The gateway does not store or log the password, nor put it in the operators' notice.
+- User name and password go to the gateway with the result, for the mail. The gateway does not store or log the password: it is only in that mail and its copy.
 - **Pi's managed extension (`trustant-runtime.ts`) is not loaded**: it needs `ops ide devel`, its log and `/api/redeploy`. Its rules that matter here go in a system prompt, `custom-instructions.md`: change only this app, no
   questions (nobody answers), data goes in PostgreSQL through functions, no deploy, build the frontend before ending, finish with a summary for the user.
 - Pi has no database and cannot try the functions: it copies the structure of an existing one and checks the syntax. The `openserverless` MCP server is not used: it was not needed to write functions.
