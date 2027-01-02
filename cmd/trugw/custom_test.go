@@ -299,6 +299,50 @@ func TestCustomFlow(t *testing.T) {
 	}
 }
 
+// The operators hear of each request when it is activated and when it ends.
+func TestCustomOperatorsAreTold(t *testing.T) {
+	var mu sync.Mutex
+	var chat []string
+	room := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Input string }
+		json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		defer mu.Unlock()
+		chat = append(chat, body.Input)
+	}))
+	defer room.Close()
+	e := newCustomEnv(t)
+	e.g.cfg.NotifyURL = room.URL
+	id := e.ask("maria@example.com")
+	if n := len(e.mail.to("info@example.com")); n != 0 || len(chat) != 0 {
+		t.Errorf("told before the email is proven: %d mails, %v", n, chat)
+	}
+	e.activate("maria@example.com", id)
+	e.activate("maria@example.com", id) // again: nothing more is told
+	e.g.work.Wait()
+	e.cluster.agent = func(name, token string) {}
+	e.ai.status, e.ai.errBody = 400, `{"type":"error","error":{"type":"invalid_request_error","message":"no"}}`
+	e.made("luigi@example.com")
+	all := strings.Join(chat, "\n\n")
+	for _, want := range []string{"to be worked on\nEmail: maria@example.com", "registration activated\nEmail: maria@example.com", "to be worked on\nEmail: luigi@example.com", "failed\nEmail: luigi@example.com"} {
+		if strings.Count(all, want) != 1 {
+			t.Errorf("%q is not once in the chat:\n%s", want, all)
+		}
+	}
+	if len(chat) != 4 || strings.Contains(all, okAsk) {
+		t.Errorf("chat: %q", chat)
+	}
+	arrived := 0
+	for _, m := range e.mail.to("info@example.com") {
+		if strings.HasPrefix(m.Subject, "Trustant customization requested: ") && strings.Contains(m.Text, okAsk) {
+			arrived++
+		}
+	}
+	if arrived != 2 {
+		t.Errorf("%d mails of arrival, want 2", arrived)
+	}
+}
+
 func TestCustomBadRequests(t *testing.T) {
 	e := newCustomEnv(t)
 	long := strings.Repeat("a", maxDescription+1)
@@ -489,8 +533,8 @@ func TestCustomNoCredit(t *testing.T) {
 	e.clock.add(creditRetry + time.Second)
 	e.g.custom.start()
 	e.g.work.Wait()
-	if n := len(e.mail.to("info@example.com")); n != 1 {
-		t.Errorf("%d notices, want 1", n)
+	if n := len(e.mail.to("info@example.com")); n != 3 { // two arrived, and the credit
+		t.Errorf("%d notices, want 3", n)
 	}
 	// Credit again, but it ends while the agent works.
 	e.ai.set(func() { e.ai.status = 0 })

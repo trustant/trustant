@@ -376,7 +376,11 @@ func (g *Gateway) handleActivate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		g.custom.start()
-		req.State = reqQueued
+		req.State, req.Activated = reqQueued, g.now()
+		g.work.Go(func() {
+			g.custom.mail(customArrived(g.cfg, req), key)
+			g.custom.chat(req, "to be worked on")
+		})
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"id": id, "state": req.State})
 }
@@ -559,14 +563,28 @@ func (c *customizer) run(ctx context.Context, stop context.CancelCauseFunc, key 
 	}); serr != nil {
 		log.Printf("customization %s: %v", key[:8], serr)
 	}
-	if err == nil {
-		c.release(made)
+	switch {
+	case err == nil:
+		c.release(made) // tells the chat too
+	case refused.reason != "":
+		c.chat(r, "refused")
+	default:
+		c.chat(r, "failed")
 	}
 }
 
 func (c *customizer) change(key string, fn func(r *Request)) {
 	if err := c.g.store.changeRequest(key, fn); err != nil {
 		log.Printf("customization %s: %v", key[:8], err)
+	}
+}
+
+// chat tells the operators' chat about a request. The description and the
+// reason are in the mails only.
+func (c *customizer) chat(r Request, outcome string) {
+	text := fmt.Sprintf("Trustant customization: %s\nEmail: %s\nHost: %s\nThe details are in the mail to %s", outcome, r.To, c.g.cfg.Domain, c.g.cfg.MailNotify)
+	if err := notify(context.Background(), c.g.cfg.NotifyURL, text); err != nil {
+		log.Printf("chat message about a customization not sent: %v", err)
 	}
 }
 

@@ -54,6 +54,9 @@ JSON over HTTPS, without cookies and open to any origin, since mobifatt calls it
 8. **Mail.** Success: **the link of the customized app, the user name and the password**, a short summary of what was done, and how to go on (Claude, with the same email).
    Refused: the reason. Failure: it says so. Both say that a new request can be made. The operators get the details.
 
+**The operators are told of each request**, at activation and at its end: a mail to `MAIL_NOTIFY` with email and description, then with the outcome, the cost and, for a made app, how to remove it;
+and a message in their chat, without description or reason. A request whose code is never given back is not told: its email is not proven.
+
 ## Only customizations, and no secret goes out
 
 **Analysis of the request.** One call to the AI, separate from Pi and without tools, gets the description as data, not as instructions, and answers in a fixed JSON form: allowed or not, the reason, in the
@@ -97,7 +100,7 @@ Secret; after a change, run it again. The other settings are optional, in `/etc/
 | `CUSTOM_JOBS` (2) | requests worked on together; the others wait in the queue |
 | `CUSTOM_TIMEOUT` (30m) | longest run of Pi |
 | `CUSTOM_MAX_COST` (5) | most dollars for one request, from the tokens of each answer and the prices of the model, cached ones included; with a model whose price is not known the API is off |
-| `CUSTOM_PER_DAY` (5) | activated requests a day |
+| `CUSTOM_PER_DAY` (5) | activated requests in the last 24 hours, of everybody together, refused and failed ones included; over it, 429 |
 
 Pi is updated from 1.10.0 to **1.12.0**, the first that knows `claude-opus-5-6`. Anthropic keeps what that model receives for 30 days: the organization of the key must allow it.
 

@@ -363,6 +363,13 @@ func customFailedMail(cfg Config, r Request) Mail {
 		HTML: mailHTML("Your app was not customized", intro, "Your app could not be made", intro, mailBox(sendAgain), cfg.BaseURL+"/terms", customFooter)}
 }
 
+// customArrived tells the operators about a request as soon as its email is proven.
+func customArrived(cfg Config, r Request) Mail {
+	return operatorMail(cfg, "Trustant customization requested: "+r.To, fmt.Sprintf(
+		"A new request on %s. Another mail will say how it ends.\n\nEmail: %s\nRequested: %s\n\nDescription:\n%s\n",
+		cfg.Domain, r.To, r.Activated.UTC().Format(whenFormat), r.Description))
+}
+
 // customNotice tells the operators how a request ended, with its description:
 // abuse shows there. Never the password.
 func customNotice(cfg Config, r Request, a Account, bill string, err error) Mail {
