@@ -103,7 +103,7 @@ Secret; after a change, run it again. The other settings are optional, in `/etc/
 | `CUSTOM_JOBS` (2) | requests worked on together; the others wait in the queue |
 | `CUSTOM_TIMEOUT` (30m) | longest run of Pi |
 | `CUSTOM_MAX_COST` (2) | most dollars for one request, analysis, review and runs after a restart or a wait included; over it the request fails. Pi can spend 85% of it, the rest is for the review. Counted from the tokens of each answer and the prices of the model, cached ones included; with a model whose price is not known the API is off |
-| `CUSTOM_PER_HOUR` (5) | activated requests in the last hour, of everybody together, refused and failed ones included; over it, 429 |
+| `CUSTOM_PER_HOUR` (3) | activated requests in the last hour, of everybody together, refused and failed ones included; over it, 429 with "Ci sono state troppe richieste, per favore riprova tra un'ora.", which mobifatt's page shows for every 429 |
 
 Pi is updated from 1.10.0 to **1.12.0**, the first that knows `claude-opus-5-6`. Anthropic keeps what that model receives for 30 days: the organization of the key must allow it.
 
@@ -164,7 +164,7 @@ What remains possible: while Pi works it can be led to use the token for other q
 
 ### mobifatt (`trustable-ai/mobifatt`, its own repository)
 
-- Nothing to write: the form, its texts and the error codes (400, 403, 404, 409, 429) match this API. It must be **committed and pushed**, because the apps are made from GitHub's copy.
+- The form and the error codes (400, 403, 404, 409, 429) match this API; only the text for 429 changes, in `src/lib/custom.ts`. It must be **committed and pushed**, because the apps are made from GitHub's copy.
 - `util/starters.txt` must list `mobifatt`, so that it is in the image; if it is missing the API answers 503.
 
 ### Cluster and setup

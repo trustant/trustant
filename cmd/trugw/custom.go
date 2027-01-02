@@ -246,7 +246,7 @@ func (g *Gateway) customRoom() error {
 	}
 	g.store.mu.Unlock()
 	if recent >= g.cfg.CustomPerHour {
-		return tooMany("there were too many customizations in the last hour: try again later")
+		return tooMany("ci sono state troppe richieste, per favore riprova tra un'ora") // the page is in Italian
 	}
 	live := 0
 	for _, a := range g.store.accounts() {

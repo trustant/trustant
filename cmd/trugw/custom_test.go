@@ -435,10 +435,10 @@ func TestCustomLimits(t *testing.T) {
 	e := newCustomEnv(t)
 	e.g.cfg.CustomPerHour = 1
 	e.made("first@example.com")
-	if status, _ := e.call("POST", "/custom", obj{"email": "second@example.com", "description": okAsk, "accept_terms": true}); status != 429 {
-		t.Errorf("limit of a day: %d", status)
+	if status, out := e.call("POST", "/custom", obj{"email": "second@example.com", "description": okAsk, "accept_terms": true}); status != 429 || out["error"] != "Ci sono state troppe richieste, per favore riprova tra un'ora." {
+		t.Errorf("limit of an hour: %d %v", status, out)
 	}
-	e.clock.add(25 * time.Hour)
+	e.clock.add(61 * time.Minute)
 	e.g.cfg.MaxAccounts = 1
 	if status, _ := e.call("POST", "/custom", obj{"email": "second@example.com", "description": okAsk, "accept_terms": true}); status != 503 {
 		t.Errorf("full server: %d", status)
