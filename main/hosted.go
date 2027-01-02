@@ -175,7 +175,7 @@ func publicAppHost(app string) (string, error) {
 	return opsHostFor(app)
 }
 
-const hostedRemovalText = "This is a server for testing only: the app, its data and its published page are kept free of charge for 7 days, then removed. " +
+const hostedRemovalText = "This is a server for testing only: the app, its data and its published page are kept free of charge for 30 days, then removed. " +
 	"If the user buys the Developer Kit subscription (€99/year, https://trustant.ai/?buy=developer) with the same email they connected Trustant with, the app is kept, and stays published, as long as the subscription is active; they can also build multiple apps on their machine, use local AI to build them, and package them to publish on their own servers. " +
 	"For unlimited apps, the user can get their own local Trustant at https://trustant.ai."
 

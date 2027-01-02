@@ -198,7 +198,7 @@ const whenFormat = "2 January 2006 at 15:04 UTC"
 // keepApp is also in pages/terms.html and in the Deploy bar (main/mcpview-workbench.html).
 const (
 	testWarning = "This account is for testing only, and must not be used for illegal purposes."
-	freeDays    = "Your app is kept free of charge for 7 days"
+	freeDays    = "Your app is kept free of charge for 30 days"
 	buyKit      = "Buy the Developer Kit subscription"
 	keepApp     = "Buy it with this same email: your app is kept, and stays published, as long as your subscription is active."
 )

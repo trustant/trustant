@@ -664,7 +664,7 @@ func TestMails(t *testing.T) {
 	}
 	code := e.code("maria1@example.com")
 	for _, want := range []string{code, "Show Trustant app", "build what you want", "for testing only", "never give the code to anybody",
-		"free of charge for 7 days", "Build multiple apps on your machine", "Package your apps", "€99/year", "with this same email", "as long as your subscription is active", "illegal purposes", "Buy the Developer Kit subscription", "Use local AI to build apps", devKitURL, e.srv.URL + "/terms"} {
+		"free of charge for 30 days", "Build multiple apps on your machine", "Package your apps", "€99/year", "with this same email", "as long as your subscription is active", "illegal purposes", "Buy the Developer Kit subscription", "Use local AI to build apps", devKitURL, e.srv.URL + "/terms"} {
 		if !strings.Contains(strings.ToLower(user[0].Text), strings.ToLower(want)) || !strings.Contains(strings.ToLower(user[0].HTML), strings.ToLower(want)) {
 			t.Errorf("the mail lacks %q", want)
 		}
@@ -1085,7 +1085,7 @@ func TestPages(t *testing.T) {
 		t.Errorf("home: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	resp, body := e.get(e.srv.Client(), e.srv.URL+"/oauth/authorize?"+with(e.authForm(), "state", `"><script>x`).Encode())
-	for _, want := range []string{"<title>Build for FREE a Full Stack App in Claude", "<h1>Build for FREE a Full Stack App in Claude</h1>", "Free hosting for 7 days", "to keep the app, and more:", "Your app is hosted while the subscription is active", `<a id="pricing-tab" href="https://trustant.ai/pricing/" target="_blank"`, `src="/static/logo-trustant-ai-white.png"`, `type="email"`, `href="/terms" target="_blank"`,
+	for _, want := range []string{"<title>Build for FREE a Full Stack App in Claude", "<h1>Build for FREE a Full Stack App in Claude</h1>", "Free hosting for 30 days", "to keep the app, and more:", "Your app is hosted while the subscription is active", `<a id="pricing-tab" href="https://trustant.ai/pricing/" target="_blank"`, `src="/static/logo-trustant-ai-white.png"`, `type="email"`, `href="/terms" target="_blank"`,
 		`href="/privacy" target="_blank"`, `autocomplete="one-time-code"`, `role="progressbar"`, "Confirm and return to your agent",
 		`href="https://trustant.ai/?buy=developer" target="_blank"`, `src="/static/tour.js"`, `value="&#34;&gt;&lt;script&gt;x"`} {
 		if !strings.Contains(body, want) {
@@ -1130,7 +1130,7 @@ func TestPages(t *testing.T) {
 		}
 	}
 	resp, body = e.get(e.srv.Client(), e.srv.URL+"/terms")
-	for _, want := range []string{"development, testing and demonstration only", "at most 1 GB", "data in excess removed without notice", "includes no backups", "compliance with the GDPR", "hacking", "illegal purpose", "without notice", "free of charge for 7 days", "Build multiple apps on your machine", "Use local AI to build apps", "Package your apps", "€99/year", "connected to that email", "as long as your subscription is active", devKitURL, "contact you"} {
+	for _, want := range []string{"development, testing and demonstration only", "at most 1 GB", "data in excess removed without notice", "includes no backups", "compliance with the GDPR", "hacking", "illegal purpose", "without notice", "free of charge for 30 days", "Build multiple apps on your machine", "Use local AI to build apps", "Package your apps", "€99/year", "connected to that email", "as long as your subscription is active", devKitURL, "contact you"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the terms lack %q", want)
 		}
