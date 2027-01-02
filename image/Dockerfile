@@ -208,25 +208,28 @@ RUN \
     test -x "$HOME/.local/bin/trustant-acp" ;\
     rm -rf /tmp/truacp
 
-# The default starter, cloned and installed: a new app made from it is ready in
-# seconds instead of a two-minute npm install (main/starterseed.go). image.sh
-# passes the commit, so a new version of the starter rebuilds this layer. The
-# package files are the committed ones: npm install may rewrite the lock.
-ARG TRUREACT_REF=main
+# The starters of util/starters.txt, cloned and installed: a new app made from one
+# is ready in seconds instead of a two-minute npm install (main/starterseed.go).
+# image.sh passes "<name>=<commit> ...", so a new version of a starter rebuilds this
+# layer. The package files are the committed ones: npm install may rewrite the lock.
+ARG STARTERS="trureact=main"
 RUN set -eu ;\
-    SEED=/opt/trustant/starter ;\
-    sudo install -d -o trustant -g trustant "$SEED" ;\
-    git clone --bare https://github.com/trustable-ai/trureact "$SEED/repo.git" ;\
-    git clone "$SEED/repo.git" /tmp/starter ;\
-    cd /tmp/starter ;\
-    echo "trureact $(git rev-parse HEAD), asked for ${TRUREACT_REF}" ;\
-    cp package.json package-lock.json "$SEED/" ;\
-    npm install --no-audit --no-fund ;\
-    test -x node_modules/.bin/vite ;\
-    tar -czf "$SEED/node_modules.tgz" node_modules ;\
-    cd / ;\
-    npm cache clean --force ;\
-    rm -rf /tmp/starter
+    for starter in $STARTERS ; do \
+        name="${starter%%=*}" ;\
+        SEED="/opt/trustant/starters/$name" ;\
+        sudo install -d -o trustant -g trustant "$SEED" ;\
+        git clone --bare "https://github.com/trustable-ai/$name" "$SEED/repo.git" ;\
+        git clone "$SEED/repo.git" /tmp/starter ;\
+        cd /tmp/starter ;\
+        echo "$name $(git rev-parse HEAD), asked for ${starter#*=}" ;\
+        cp package.json package-lock.json "$SEED/" ;\
+        npm install --no-audit --no-fund ;\
+        test -x node_modules/.bin/vite ;\
+        tar -czf "$SEED/node_modules.tgz" node_modules ;\
+        cd / ;\
+        rm -rf /tmp/starter ;\
+    done ;\
+    npm cache clean --force
 
 # workspace
 #

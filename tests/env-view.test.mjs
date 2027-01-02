@@ -51,7 +51,7 @@ const VARS = [
   { name: 'API_KEY', dev_value: 'dev', prod_value: 'prod' },
 ];
 
-async function load(saveReply = { saved: true, redeploy: true }) {
+async function load(saveReply = { saved: true, redeploy: true }, env = { vars: VARS }) {
   const ids = {};
   const document = { getElementById: (id) => (ids[id] ||= new El(id)), createElement: (t) => new El(t), addEventListener() {} };
   const calls = [];
@@ -61,7 +61,7 @@ async function load(saveReply = { saved: true, redeploy: true }) {
     notice() {},
     call: async (name, args) => {
       calls.push([name, JSON.parse(JSON.stringify(args))]);
-      if (name === 'env_get') return { structuredContent: { app: 'shop', vars: VARS, prod_host: '' } };
+      if (name === 'env_get') return { structuredContent: { app: 'shop', prod_host: '', ...env } };
       return saveReply.isError ? saveReply : { structuredContent: saveReply };
     },
   };
@@ -120,6 +120,52 @@ test('a bad row is refused before the call, a failed redeploy is shown', async (
   assert.match(v.$('note').textContent, /Saved, but the redeploy failed:\nops failed/);
 });
 
+test('the Default column sends the defaults, and fills an empty development value', async () => {
+  const v = await load(undefined, { defaults_editable: true, vars: [
+    { name: 'API_KEY', dev_value: 'dev', prod_value: '' },
+    { name: 'GREETING', default_value: 'hello', dev_value: 'ciao', prod_value: '' },
+    { name: 'OPTIONAL', default_value: '', dev_value: '', prod_value: '' },
+  ] });
+  assert.match(v.$('defaultHint').textContent, /saved in the repository.*no passwords/);
+  assert.deepEqual(v.inputs().map((i) => i.value), ['', 'dev', '', 'hello', 'ciao', '', '', '', '']);
+  v.$('addBtn').onclick();
+  const [name, def] = v.inputs().slice(-4);
+  assert.ok(name.focused);
+  name.value = 'COLOR'; name.oninput();
+  v.$('saveBtn').onclick();
+  assert.match(v.$('note').textContent, /COLOR has no value/);
+  def.value = 'red'; def.oninput();
+  v.$('saveBtn').onclick();
+  await v.tick();
+  assert.deepEqual(v.calls[1], ['env_save', { vars: [
+    { name: 'API_KEY', dev_value: 'dev', prod_value: '' },
+    { name: 'GREETING', default_value: 'hello', dev_value: 'ciao', prod_value: '' },
+    { name: 'OPTIONAL', default_value: '', dev_value: '', prod_value: '' },
+    { name: 'COLOR', default_value: 'red', dev_value: '', prod_value: '' },
+  ] }]);
+  assert.deepEqual(v.inputs().slice(-3).map((i) => i.value), ['red', 'red', '']);
+  assert.equal(v.$('saveBtn').disabled, true);
+});
+
+test('the publish popup starts with the default, ready to confirm', async () => {
+  const code = readFileSync(new URL('../main/web/js/bind.js', import.meta.url), 'utf8');
+  const els = {}, posts = [];
+  const window = {};
+  vm.runInNewContext(code, {
+    window,
+    document: { getElementById: (id) => (els[id] ||= new El('div')), createElement: () => ({ firstElementChild: {} }), body: { appendChild() {} } },
+    fetch: async (url, o) => { posts.push([url, JSON.parse(o.body)]); return { ok: true, json: async () => ({}) }; },
+    encodeURIComponent, JSON,
+  });
+  const list = { add() {}, remove() {} };
+  for (const id of ['Modal', 'Error']) Object.defineProperty((els['importResolver' + id] = new El('div')), 'classList', { value: list });
+  const r = window.ImportResolver.mount('importResolver', {});
+  await r.open('shop', [{ name: 'GREETING', pattern: '', matches: null, value: '', default: 'he"llo', pending: true }], { mode: 'production', host: 'https://h.io' });
+  assert.match(els.importResolverBody.text, /value="he&quot;llo"/);
+  assert.equal(await r.confirm(), true);
+  assert.deepEqual(posts, [['/api/imports/shop?mode=production&host=https%3A%2F%2Fh.io', { choices: {}, values: { GREETING: 'he"llo' } }]]);
+});
+
 test('viewhost reports a tool result to the page', async () => {
   const host = readFileSync(new URL('../main/web/js/viewhost.js', import.meta.url), 'utf8');
   const listeners = [];
@@ -136,4 +182,33 @@ test('viewhost reports a tool result to the page', async () => {
   listeners[0]({ source: frame.contentWindow, data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'env_save', arguments: { vars: [] } } } });
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(seen, [['env_save', true]]);
+});
+
+test('the Env page has the Default column, the missing variables dialog does not', async () => {
+  const code = readFileSync(new URL('../main/web/js/envtable.js', import.meta.url), 'utf8');
+  const tbody = { innerHTML: '', querySelectorAll: () => [] };
+  const window = {}, posts = [];
+  const div = () => ({ set textContent(t) { this.innerHTML = String(t); }, innerHTML: '' });
+  const vars = [
+    { name: 'OPS_USER', dev_value: 'shop', prod_value: '', readonly: true },
+    { name: 'DB', dev_value: '', prod_value: '', imported: true },
+    { name: 'GREETING', default_value: 'hello', dev_value: '', prod_value: '' },
+  ];
+  vm.runInNewContext(code, {
+    window, document: { getElementById: () => tbody, createElement: div }, encodeURIComponent, JSON, Set,
+    fetch: async (url, o) => { if (o) posts.push(JSON.parse(o.body)); return { ok: true, json: async () => ({ vars: JSON.parse(JSON.stringify(vars)), defaults_editable: true }) }; },
+  });
+  const dialog = new window.EnvTable({ appName: 'shop', tbodyId: 'x' });
+  await dialog.load();
+  assert.doesNotMatch(tbody.innerHTML, /default_value/);
+  assert.deepEqual([...dialog.missingNames()], ['DB'], 'a variable with a default is not missing');
+  const page = window.EnvTable.register('envTable', new window.EnvTable({ appName: 'shop', tbodyId: 'x', columns: 5, showDefault: true }));
+  await page.load();
+  assert.equal(tbody.innerHTML.match(/'default_value'/g).length, 1, 'only the app\'s own variables have an editable default');
+  assert.match(tbody.innerHTML, /value="hello" onchange="envTable\.update\(2, 'default_value'/);
+  page.update(2, 'default_value', 'ciao');
+  await page.save();
+  assert.equal(posts[0].vars[2].default_value, 'ciao');
+  assert.equal(page.vars[2].dev_value, 'ciao');
+  assert.equal(page.hasUnsavedChanges(), false);
 });

@@ -231,10 +231,14 @@ couchdb_secret="$(kube -n openserverless get statefulset couchdb -o json | jq -r
   '[.spec.template.spec.containers[].env[]? | select(.name == "COUCHDB_USER") | .valueFrom.secretKeyRef.name][0] // empty')"
 [[ -n "$couchdb_secret" ]] || fail "cannot find the CouchDB credentials of OpenServerless"
 
+# What a new app can be made from (https://<domain>/?<name>); the first is the default.
+starters="$(awk '{sub(/#.*/, "")} NF {print $1}' util/starters.txt | paste -sd, -)"
+[[ -n "$starters" ]] || fail "util/starters.txt has no starter"
+
 sum() { sha256sum | cut -c1-16; }
 render() {
   sed -e '/^#/d' -e "s|__DOMAIN__|$DOMAIN|g" -e "s|__DOMAIN_RE__|${DOMAIN//./\\\\.}|g" \
-    -e "s|__NODE_CIDRS__|$node_cidrs|g" -e "s|__USER_IMAGE__|$USER_IMAGE|g" \
+    -e "s|__NODE_CIDRS__|$node_cidrs|g" -e "s|__USER_IMAGE__|$USER_IMAGE|g" -e "s|__STARTERS__|$starters|g" \
     -e "s|__GATEWAY_IMAGE__|$GATEWAY_IMAGE|g" -e "s|__SETTINGS_SUM__|$(sum <<<"$secret")|g" \
     -e "s|__COUCHDB_SECRET__|$couchdb_secret|g" \
     -e "s|__PROXY_SUM__|$(sed -n '/^data:/,/^---/p' cmd/trugw/k8s/proxy.yaml | sum)|g" "$1"

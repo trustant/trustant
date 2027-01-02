@@ -37,7 +37,7 @@ import (
 const (
 	stateCreating = "creating" // the OpenServerless user and the pod are being made
 	stateActive   = "active"
-	stateRemoving = "removing" // nobody gets in; the name is not free yet
+	stateRemoving = "removing" // nobody gets in; the name is free when all is deleted
 )
 
 type Account struct {
@@ -46,8 +46,15 @@ type Account struct {
 	PodToken string    `json:"pod_token"`
 	State    string    `json:"state"`
 	Created  time.Time `json:"created"`
+	Starter  string    `json:"starter,omitempty"` // what the app was made from; empty in old accounts
 	Terms    time.Time `json:"terms,omitzero"`    // when terms and privacy policy were accepted
-	Removing time.Time `json:"removing,omitzero"` // since when
+}
+
+func (a Account) starter() string {
+	if a.Starter == "" {
+		return firstStarter
+	}
+	return a.Starter
 }
 
 // Token is an OAuth access or refresh token, stored under its hash.
@@ -177,7 +184,6 @@ func (st *Store) setState(name, to string, from ...string) error {
 			if a.State == f {
 				a.State = to
 				if to == stateRemoving {
-					a.Removing = st.now()
 					s.disconnect(name)
 				}
 				return nil

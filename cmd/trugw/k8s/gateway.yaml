@@ -150,6 +150,7 @@ kind: Deployment
 metadata:
   name: trugw
   namespace: trustant-gateway
+  annotations: {trustant.ai/delete-user: "1"} # util/delete-user.sh: this version has its commands
 spec:
   replicas: 1
   strategy: {type: Recreate}
@@ -175,6 +176,7 @@ spec:
           env:
             - {name: DOMAIN, value: "__DOMAIN__"}
             - {name: USER_IMAGE, value: "__USER_IMAGE__"}
+            - {name: STARTERS, value: "__STARTERS__"}
           ports: [{containerPort: 8080}]
           readinessProbe: {httpGet: {path: /healthz, port: 8080}, periodSeconds: 2}
           livenessProbe: {httpGet: {path: /healthz, port: 8080}, periodSeconds: 20, failureThreshold: 5}
@@ -243,6 +245,7 @@ kind: Deployment
 metadata:
   name: trugw-cleaner
   namespace: openserverless
+  annotations: {trustant.ai/delete-user: "1"} # util/delete-user.sh: this version has its commands
 spec:
   replicas: 1
   revisionHistoryLimit: 2
