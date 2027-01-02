@@ -215,7 +215,7 @@
     if (r.needs_config) {
       res.className = "msg err";
       res.textContent = r.pending_imports
-        ? "The app imports values that are not set for " + (r.host || "this host") + ": publish it once from the Trustant UI to resolve them."
+        ? "Some variables have no production value for " + (r.host || "this host") + ": set them in the ENV tab. For the imported ones, publish once from the Trustant UI."
         : "The production API host, user and password are needed.";
       if (!r.pending_imports) { manual = true; render(); }
       return;

@@ -151,7 +151,7 @@ func ensureMCPCurrentApp(ctx context.Context, progress func(state, msg string), 
 	def := defaultMCPApp()
 	if hosted.Enabled {
 		if !mcpAppExists(def) {
-			progress("creating", "creating "+def+" from "+mcpDefaultStarter)
+			progress("creating", "creating "+def+" from "+hosted.Starter)
 			if err := createHostedApp(ctx); err != nil {
 				return "", fmt.Errorf("cannot create %s: %w", def, err)
 			}

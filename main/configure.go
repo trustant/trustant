@@ -2863,8 +2863,11 @@ type EnvVar struct {
 	Name      string `json:"name"`
 	DevValue  string `json:"dev_value"`
 	ProdValue string `json:"prod_value"`
-	Readonly  bool   `json:"readonly,omitempty"`
-	Fixed     bool   `json:"fixed,omitempty"`
+	// DefaultValue is the default declared in .env.dist (NAME=?value). nil is no
+	// default; on POST nil leaves it as it is and "" removes it.
+	DefaultValue *string `json:"default_value,omitempty"`
+	Readonly     bool    `json:"readonly,omitempty"`
+	Fixed        bool    `json:"fixed,omitempty"`
 	// Imported marks a variable whose value comes from the shared pool via a
 	// .env.dist binding. The editor renders it with the pull-down below rather
 	// than a plain text field, so it can be re-pointed at another producer.
@@ -2888,6 +2891,9 @@ type AppEnvConfig struct {
 	// ProdHost is the production apihost the prod_* fields were resolved
 	// against; the editor posts production choices for that host.
 	ProdHost string `json:"prod_host,omitempty"`
+	// DefaultsEditable is false for an app that was never launched: it has no
+	// checkout whose .env.dist could be written.
+	DefaultsEditable bool `json:"defaults_editable"`
 }
 
 // parseEnvFile parses a .env file into a map
@@ -3026,7 +3032,7 @@ func generateAppEnvFiles(appName string) error {
 			continue
 		}
 		res := resolveOneImport(b, appCfg.Development, cfg.PredefinedEnv)
-		if res.fillable() {
+		if res.fillable() || (b.HasDefault && !res.Pending) {
 			devVars[b.Name] = res.Value
 		}
 	}
@@ -3219,10 +3225,15 @@ func appEnvConfig(name string) (AppEnvConfig, error) {
 			continue
 		}
 		res := resolveOneImport(b, appCfg.Development, cfg.PredefinedEnv)
+		var defaultValue *string
+		if b.HasDefault { // the app's own variable, not an import
+			defaultValue = &b.Default
+		}
 		if seen[b.Name] {
 			for i := range vars {
 				if vars[i].Name == b.Name {
-					vars[i].Imported = true
+					vars[i].Imported = !b.HasDefault
+					vars[i].DefaultValue = defaultValue
 					vars[i].Source = res.Source
 					vars[i].Matches = res.Matches
 					// The stored value may be a ${{NAME}} reference, which is
@@ -3237,12 +3248,13 @@ func appEnvConfig(name string) (AppEnvConfig, error) {
 			continue
 		}
 		vars = append(vars, EnvVar{
-			Name:      b.Name,
-			DevValue:  res.Value,
-			ProdValue: appCfg.Production[b.Name],
-			Imported:  true,
-			Source:    res.Source,
-			Matches:   res.Matches,
+			Name:         b.Name,
+			DevValue:     res.Value,
+			ProdValue:    appCfg.Production[b.Name],
+			DefaultValue: defaultValue,
+			Imported:     !b.HasDefault,
+			Source:       res.Source,
+			Matches:      res.Matches,
 		})
 		seen[b.Name] = true
 	}
@@ -3274,6 +3286,8 @@ func appEnvConfig(name string) (AppEnvConfig, error) {
 		Vars:     vars,
 		LocalEnv: nil,
 		ProdHost: prodHost,
+
+		DefaultsEditable: envDefaultsEditable(name),
 	}, nil
 }
 
@@ -3318,7 +3332,12 @@ func saveAppEnvVars(name string, vars []EnvVar) (int, error) {
 	// value the pool gave it, and an unresolved one legitimately has none.
 	importNames := make(map[string]bool)
 	for _, b := range readAppEnvDistBindings(name) {
-		importNames[b.Name] = true
+		importNames[b.Name] = !b.HasDefault
+	}
+	oldDefaults := envDefaults(name)
+	defaultChanges, err := envDefaultChanges(vars, oldDefaults, importNames)
+	if err != nil {
+		return http.StatusBadRequest, err
 	}
 
 	// An imported row arrives carrying the value its pool entry resolved to, not
@@ -3366,6 +3385,18 @@ func saveAppEnvVars(name string, vars []EnvVar) (int, error) {
 		if isServiceRuntimeEnvKey(v.Name) {
 			continue
 		}
+		// A variable with a default is never without a development value.
+		value, hasDefault := oldDefaults[v.Name]
+		if change, ok := defaultChanges[v.Name]; ok {
+			if hasDefault = change != nil; hasDefault {
+				value = *change
+			}
+		}
+		if hasDefault && strings.TrimSpace(v.DevValue) == "" {
+			if v.DevValue = value; value == "" && v.ProdValue == "" {
+				continue // optional, and left empty
+			}
+		}
 		// The env editor holds only variables that have a value. A blank one is
 		// not an under-specified variable to be carried along: it belongs in
 		// .env.dist, edited in the Import tab, where the pool can fill it. The two
@@ -3386,6 +3417,10 @@ func saveAppEnvVars(name string, vars []EnvVar) (int, error) {
 		}
 	}
 
+	// All the rows are good: only now something is written.
+	if err := setEnvDistDefaults(name, defaultChanges); err != nil {
+		return http.StatusBadRequest, err
+	}
 	wsCfg.Apps[name].Development = devVars
 	wsCfg.Apps[name].Production = prodVars
 
@@ -3399,6 +3434,50 @@ func saveAppEnvVars(name string, vars []EnvVar) (int, error) {
 	}
 
 	return http.StatusOK, nil
+}
+
+// envDefaultChanges is what the rows of the env editor change in the defaults of
+// .env.dist: a new value, or nil for a default to remove. A row that is gone
+// takes its default with it.
+func envDefaultChanges(vars []EnvVar, old map[string]string, imports map[string]bool) (map[string]*string, error) {
+	changes := map[string]*string{}
+	there := map[string]bool{}
+	for _, v := range vars {
+		there[v.Name] = true
+		if v.DefaultValue == nil || v.Name == "" || isEnvDistFixedKey(v.Name) || isServiceRuntimeEnvKey(v.Name) {
+			continue
+		}
+		value := strings.TrimSpace(*v.DefaultValue)
+		was, had := old[v.Name]
+		if had && was == value {
+			continue
+		}
+		if value == "" {
+			if had {
+				changes[v.Name] = nil
+			}
+			continue
+		}
+		if !predefinedEnvNamePattern.MatchString(v.Name) {
+			return nil, fmt.Errorf("invalid variable name %q", v.Name)
+		}
+		if imports[v.Name] {
+			return nil, fmt.Errorf("%q is imported from a shared variable: it cannot have a default", v.Name)
+		}
+		if strings.ContainsAny(value, "\r\n") {
+			return nil, fmt.Errorf("the default of %q must be on one line", v.Name)
+		}
+		if _, isRef := importRefTarget(value); isRef {
+			return nil, fmt.Errorf("the default of %q cannot refer to a shared variable: import it instead", v.Name)
+		}
+		changes[v.Name] = &value
+	}
+	for name := range old {
+		if !there[name] {
+			changes[name] = nil
+		}
+	}
+	return changes, nil
 }
 
 // Predefined environment variables. These live on their own endpoint rather

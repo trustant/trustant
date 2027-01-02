@@ -33,6 +33,8 @@ their own code on the server (`npm install`, `vite build`).
 
 1. `https://try.trustant.ai` opens Claude with the connector filled in. **Connect** opens our page: email, activation code,
    creation of the app, return to Claude: [373-gateway-registration.md](373-gateway-registration.md).
+   `https://try.trustant.ai/?<starter>` does the same with another starter for the new app
+   ([382-gateway-starters.md](382-gateway-starters.md)).
 2. `app_show`, file editing and function deploys work on that user's one app; there is
    no app list.
 3. `app_publish` puts the frontend, until then visible only through `app_show`, online at
@@ -55,7 +57,8 @@ Claude --HTTPS :443--> Traefik: Ingress for <domain> and *.<domain>, with the ce
                                 |- try.trustant.ai          --> trugw
                                 |    |- /                        opens Claude's connector dialog (/terms: terms of use, /privacy: privacy policy)
                                 |    |- /oauth/*, /connect/*     sign-in: email, code, creation
-                                |    |- /mcp                      token -> user -> that user's pod /mcp
+                                |    |- /mcp, /mcp/<starter>      token -> user -> that user's pod /mcp
+                                |    |- /custom                   a customized mobifatt from an email and a description (#392)
                                 |    '- creates users, pods, volumes; sends mail
                                 |- s3.try.trustant.ai       --> SeaweedFS, Host unchanged (S3 signs it)
                                 |- trustant. truacp. vite.  --> 404, never forwarded
@@ -101,10 +104,17 @@ The gateway adds the tool `disable` to those of the user's pod: it turns the clo
 the user has Trustant Desktop too. `util/log-gateway.sh` follows the log and shows when it happens. See
 [379-cloud-disable.md](379-cloud-disable.md).
 
+### 1c. Customizations: `/custom`
+
+An app changed by Pi from a description, without Claude, and mailed to the person: [392-custom-request.md](392-custom-request.md).
+It adds to the gateway a second, internal port, 8082 (Service `trugw`, never behind the proxy), and short-lived pods, `app=trustant-custom`, in
+`trustant-users`.
+
 ### 2. Hosted mode in the Trustant server (`main/`, `TRUSTANT_HOSTED=1`)
 
 - Only `/mcp` and `/api/v1/init` are served: no UI, no terminal, no other `/api`.
-- The app and its OpenServerless password come from the pod's Secret. The pod has
+- The app, its starter (`TRUSTANT_HOSTED_STARTER`, `trustable-ai/trureact` when missing) and its
+  OpenServerless password come from the pod's Secret. The pod has
   **no kubeconfig**, so `handleRepo` (`repo.go`) and `ensureAppAccount` (`launch.go`)
   skip `kubeget`/`adduser`. The clone step is factored out of `handleRepo` and reused.
 - Both workspace **and workbench** are on the volume: in the normal image the
@@ -198,6 +208,8 @@ stayed on "App initializing…". Reproduced in Chromium with the app's bundle.
 - NetworkPolicy: in, only from the gateway; out, only DNS, the apihost, the
   OpenServerless data services (5432, 6379, 19530, 9000) and the internet. Not the Kubernetes
   API, other user pods, private addresses or the node's own public address.
+- The **throwaway pods** of the customizations (#392) have a policy of their own, `custom-pods`: in, nothing; out, only port 8082 of the gateway, where they find the
+  AI and the npm registry. No internet, no DNS, no service of the cluster, no volume and no Secret.
 - The gateway never runs user code and has no admin credentials: the provisioning token,
   plus a narrow role to manage the objects in `trustant-users` and to list and delete
   OpenServerless users (the provisioning API cannot delete). The CouchDB credentials are only in `trugw cleaner`.
@@ -257,8 +269,10 @@ so do its errors when k3s or OpenServerless is missing.
      applies the global limits only). A `HelmChartConfig` of somebody else is left alone, with
      a warning.
    - Other settings (`MAIL_NOTIFY`, `IDLE`, `MAX_ACCOUNTS`, `MAX_PODS`,
-     `SIGNUPS_PER_ADDRESS`, `SIGNUPS_PER_HOUR`, `POD_CPU`, `POD_MEMORY`) can be added by hand to
+     `SIGNUPS_PER_ADDRESS`, `SIGNUPS_PER_HOUR`, `POD_CPU`, `POD_MEMORY`, and the `CUSTOM_*` of #392) can be added by hand to
      `/etc/trustant/gateway.env`; a new run applies them.
+   - The AI of the customizations is in `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL` and `ANTHROPIC_API_KEY` of `main/.env`: checked with one small call, then stored in the gateway's Secret.
+     Without it the installation goes on and `/custom` answers 503.
 5. **Proxy**: applies `cmd/trugw/k8s/proxy.yaml`, modelled on `trulicense/proxy.go`: the
    same nginx settings (websockets, 1 GB bodies, no buffering, 600 s timeouts), Service and
    Traefik Ingress for `<domain>` and `*.<domain>`. The differences are the `tls` section

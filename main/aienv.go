@@ -41,6 +41,10 @@ func captureAIEnv() {
 		os.Unsetenv(name)
 		return value
 	}
+	// Of the gateway's customizations (spec/392-custom-request.md): not for this server.
+	for _, name := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL"} {
+		take(name)
+	}
 	aiEnv = aiEnvSettings{
 		BaseURL: strings.TrimRight(take("AI_BASE_URL"), "/"),
 		APIKey:  take("AI_API_KEY"),

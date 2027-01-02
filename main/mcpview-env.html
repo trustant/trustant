@@ -6,7 +6,8 @@
 <title>Env</title>
 <!-- Trustant Env view (spec/353-env-tab.md): the ENV tab of the workbench view
      and of the workbench Chat panel (web/js/viewhost.js). The app's environment
-     variables for development and production (env_get), editable; Save
+     variables, with their default (.env.dist, NAME=?value), development and
+     production values (env_get), editable; Save
      (env_save) stores them and redeploys. Fixed rows (OPS_*) and imported rows
      are shown, not edited; the value of OPS_PASSWORD never reaches this page. -->
 <style>
@@ -32,7 +33,7 @@
   table { border-collapse:collapse; width:100%; min-width:560px; }
   th { text-align:left; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); font-weight:600; padding:10px 6px 6px; position:sticky; top:0; background:var(--bg); }
   td { padding:3px 6px; vertical-align:middle; }
-  td.n { width:28%; }
+  td.n { width:24%; }
   td.a { width:36px; text-align:right; }
   .ro { font:12px ui-monospace,SFMono-Regular,Menlo,monospace; padding:4px 8px; overflow-wrap:anywhere; }
   .ro.n { font-weight:600; }
@@ -57,9 +58,10 @@
   <div class="msg hidden" id="note"></div>
   <main>
     <table>
-      <thead><tr><th>Variable</th><th>Development</th><th>Production</th><th></th></tr></thead>
+      <thead><tr><th>Variable</th><th title="Every new copy of the app starts with it">Default</th><th>Development</th><th>Production</th><th></th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
+    <div class="muted" id="defaultHint" style="padding:8px 6px 0;font-size:12px"></div>
     <div class="empty hidden" id="empty">No variables of your own yet: Add one.</div>
   </main>
 <script>
@@ -67,9 +69,9 @@
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   // locked: the fixed and imported rows, as env_get gave them. rows: the
-  // editable ones, {name, dev_value, prod_value, fresh}; fresh rows have an
-  // editable name. saved is the snapshot Save compares with.
-  var locked = [], rows = [], saved = "[]", busy = false, lastName = null;
+  // editable ones, {name, default_value, dev_value, prod_value, fresh}; fresh rows have an
+  // editable name, and no default_value until one is typed. saved is the snapshot Save compares with.
+  var locked = [], rows = [], saved = "[]", busy = false, lastName = null, defaultsEditable = false;
 
   function note(t, cls) {
     var n = $("note");
@@ -85,7 +87,7 @@
     return ((r && r.content) || []).filter(function (c) { return c.type === "text"; }).map(function (c) { return c.text; }).join("\n");
   }
   function payload() {
-    return rows.map(function (r) { return { name: r.name.trim(), dev_value: r.dev_value, prod_value: r.prod_value }; });
+    return rows.map(function (r) { return { name: r.name.trim(), default_value: r.default_value, dev_value: r.dev_value, prod_value: r.prod_value }; });
   }
   function dirty() { return JSON.stringify(payload()) !== saved; }
   function refresh() {
@@ -101,8 +103,12 @@
       var d = TV.data(r), all = d.vars || [];
       locked = all.filter(function (v) { return v.locked; });
       rows = all.filter(function (v) { return !v.locked; }).map(function (v) {
-        return { name: v.name, dev_value: v.dev_value || "", prod_value: v.prod_value || "" };
+        return { name: v.name, default_value: v.default_value, dev_value: v.dev_value || "", prod_value: v.prod_value || "" };
       });
+      defaultsEditable = !!d.defaults_editable;
+      $("defaultHint").textContent = defaultsEditable
+        ? "The default is saved in the repository (.env.dist): no passwords. It is the development value until you set another one."
+        : "Launch the app once to set the defaults.";
       saved = JSON.stringify(payload());
       $("status").textContent = (d.app || "") + (d.prod_host ? " · production: " + d.prod_host : "");
       draw();
@@ -124,7 +130,7 @@
   }
   function field(td, row, key, placeholder) {
     var i = document.createElement("input");
-    i.value = row[key];
+    i.value = row[key] || "";
     i.placeholder = placeholder;
     i.autocomplete = "off";
     i.spellcheck = false;
@@ -140,6 +146,7 @@
       var tr = document.createElement("tr");
       var n = cell(tr, "n");
       if (row.fresh) lastName = field(n, row, "name", "NAME"); else ro(n, row.name, "n");
+      if (defaultsEditable) field(cell(tr), row, "default_value", "no default"); else ro(cell(tr), row.default_value || "", "muted");
       field(cell(tr), row, "dev_value", "development value");
       field(cell(tr), row, "prod_value", "production value");
       var x = document.createElement("button");
@@ -159,6 +166,7 @@
       tag.textContent = v.imported ? "imported" : "fixed";
       tag.title = v.imported ? "Declared in .env.dist: change its source in Share, Import" : "Set by Trustant at every launch";
       n.appendChild(tag);
+      cell(tr);
       var hidden = v.hidden ? "(hidden)" : null;
       var dev = ro(cell(tr), hidden || v.dev_value || "", "muted");
       if (v.imported && v.source) dev.title = "from " + v.source;
@@ -170,6 +178,11 @@
     refresh();
   }
 
+  // An empty default that .env.dist declares (NAME=?): the variable may be empty.
+  function optional(v) {
+    return JSON.parse(saved).some(function (s) { return s.name === v.name && s.default_value === ""; });
+  }
+
   function save() {
     if (busy || !dirty()) return;
     var vars = payload(), names = {};
@@ -177,7 +190,7 @@
       var v = vars[i];
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(v.name)) { note((v.name || "A row") + " is not a variable name: letters, digits and _, not starting with a digit.", "err"); return; }
       if (names[v.name]) { note(v.name + " is in the table twice.", "err"); return; }
-      if (!v.dev_value.trim() && !v.prod_value.trim()) { note(v.name + " has no value: give it one or delete the row.", "err"); return; }
+      if (!v.dev_value.trim() && !v.prod_value.trim() && !(v.default_value || "").trim() && !optional(v)) { note(v.name + " has no value: give it one, or a default, or delete the row.", "err"); return; }
       names[v.name] = true;
     }
     busy = true;
@@ -186,7 +199,14 @@
     TV.call("env_save", { vars: vars }).then(function (r) {
       if (r && r.isError) throw new Error(text(r) || "env_save failed");
       var d = TV.data(r);
-      rows.forEach(function (row) { row.name = row.name.trim(); delete row.fresh; });
+      rows.forEach(function (row) { 
+        row.name = row.name.trim();
+        delete row.fresh;
+        // As the server does.
+        if (row.default_value) row.default_value = row.default_value.trim();
+        if (!row.dev_value.trim() && row.default_value) row.dev_value = row.default_value;
+        if (!row.default_value && !optional(row)) delete row.default_value;
+      });
       saved = JSON.stringify(payload());
       if (d.redeploy_error) note("Saved, but the redeploy failed:\n" + d.redeploy_error, "err");
       else if (d.redeployed) note("Saved: " + d.redeployed + ".", "ok");

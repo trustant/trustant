@@ -31,6 +31,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -195,9 +196,20 @@ func (g *Gateway) handleClient(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (g *Gateway) validResource(res string) bool {
+// starterOf is the starter a resource asks for, the default one when it names
+// none; false means that the resource is not ours.
+func (g *Gateway) starterOf(res string) (string, bool) {
 	res = strings.TrimRight(res, "/")
-	return res == "" || res == g.cfg.BaseURL || res == g.cfg.BaseURL+"/mcp"
+	if res == "" || res == g.cfg.BaseURL || res == g.cfg.BaseURL+"/mcp" {
+		return g.cfg.Starters[0], true
+	}
+	name, ok := strings.CutPrefix(res, g.cfg.BaseURL+"/mcp/")
+	return name, ok && slices.Contains(g.cfg.Starters, name)
+}
+
+func (g *Gateway) validResource(res string) bool {
+	_, ok := g.starterOf(res)
+	return ok
 }
 
 // parseAuthRequest validates the request carried by form. redirectErr is set

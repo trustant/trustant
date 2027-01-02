@@ -25,11 +25,14 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -62,7 +65,25 @@ type Config struct {
 	SignupsPerHour    int
 	CleanerURL        string
 	Idle              time.Duration
+	Starters          []string // names of the starters in starterOrg; the first is the default
+
+	// Customizations (custom.go); off without the key.
+	AIKey, AIModel, AIURL string // Anthropic, or who has its API
+	GatewayHost           string // of this server, for the throwaway pods
+	CustomJobs            int
+	CustomCopy            string // gets a copy of the mail with the finished app; empty: nobody
+	CustomPerHour         int
+	CustomMaxCost         float64 // dollars, for one request
+	CustomTimeout         time.Duration
 }
+
+const (
+	starterOrg = "trustable-ai"
+	// firstStarter made every app before accounts recorded theirs.
+	firstStarter = "trureact"
+)
+
+var starterPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
 func (c Config) appURL(name string) string { return "https://" + name + "." + c.Domain }
 
@@ -111,12 +132,23 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		NotifyURL:   str("NOTIFY_URL", "https://trustant.ai/v1/notify"),
 		MaxAccounts: num("MAX_ACCOUNTS", 100), MaxPods: num("MAX_PODS", 20),
 		SignupsPerAddr: num("SIGNUPS_PER_ADDRESS", 3), SignupsPerHour: num("SIGNUPS_PER_HOUR", 20),
-		Idle: dur("IDLE", 30*time.Minute),
+		Idle:  dur("IDLE", 30*time.Minute),
+		AIKey: strings.TrimSpace(getenv("ANTHROPIC_API_KEY")), AIModel: str("ANTHROPIC_MODEL", "claude-opus-5-6"), AIURL: strings.TrimSuffix(strings.TrimRight(str("ANTHROPIC_BASE_URL", anthropicURL), "/"), "/v1"),
+		GatewayHost: str("GATEWAY_HOST", "trugw.trustant-gateway.svc.cluster.local"),
+		CustomJobs:  num("CUSTOM_JOBS", 2), CustomPerHour: num("CUSTOM_PER_HOUR", 3), CustomCopy: str("CUSTOM_COPY", "info@nuvolaris.io"), CustomMaxCost: float64(num("CUSTOM_MAX_COST", 2)),
+		CustomTimeout: dur("CUSTOM_TIMEOUT", 30*time.Minute),
 	}
 	c.CleanerURL = str("CLEANER_URL", "http://trugw-cleaner."+c.OpsNamespace+".svc.cluster.local:8080")
 	c.BaseURL = "https://" + c.Domain
 	if u, err := url.Parse(c.BaseURL); err != nil || u.Host != c.Domain || strings.ContainsAny(c.Domain, "/:@ ") {
 		errs = append(errs, fmt.Errorf("DOMAIN %q is not a host name", c.Domain))
+	}
+	for _, name := range strings.Split(str("STARTERS", firstStarter), ",") {
+		name = strings.TrimSpace(name)
+		if !starterPattern.MatchString(name) || slices.Contains(c.Starters, name) {
+			errs = append(errs, fmt.Errorf("STARTERS: %q is not a starter name, or is there twice", name))
+		}
+		c.Starters = append(c.Starters, name)
 	}
 	return c, errors.Join(errs...)
 }
@@ -132,20 +164,30 @@ type Gateway struct {
 	signups *limiter // per hour
 	mails   *limiter // codes sent per hour
 
+	accesses  *limiter // notified per hour
+	lookupTXT func(ctx context.Context, name string) ([]string, error)
+
+	custom *customizer // nil when it is off
+
 	disabled disabledSet // the connections that use Trustant Desktop instead
 
-	mu      sync.Mutex
-	logins  map[string]*login // sign-ins in progress, by the id their page has
-	codes   map[string]authCode
-	full    bool            // the operator was told that the server is full
-	missing map[string]bool // accounts whose user was not in the last list (watch)
-	work    sync.WaitGroup  // work in the background
+	removal sync.Mutex // held while a user is being deleted
+
+	mu     sync.Mutex
+	logins map[string]*login // sign-ins in progress, by the id their page has
+	codes  map[string]authCode
+	full   bool           // the operator was told that the server is full
+	work   sync.WaitGroup // work in the background
 }
 
 func newGateway(cfg Config, store *Store, cluster Cluster, mail Mailer, now func() time.Time) *Gateway {
-	return &Gateway{cfg: cfg, store: store, cluster: cluster, mail: mail, now: now,
+	g := &Gateway{cfg: cfg, store: store, cluster: cluster, mail: mail, now: now,
 		pods:    newPodManager(cluster, cfg.MaxPods, cfg.Idle, now),
-		signups: newLimiter(time.Hour), mails: newLimiter(time.Hour), logins: map[string]*login{}, codes: map[string]authCode{}}
+		signups: newLimiter(time.Hour), mails: newLimiter(time.Hour),
+		accesses: newLimiter(time.Hour), lookupTXT: net.DefaultResolver.LookupTXT,
+		logins: map[string]*login{}, codes: map[string]authCode{}}
+	g.custom = newCustomizer(g)
+	return g
 }
 
 func bearer(r *http.Request) string {
@@ -159,12 +201,19 @@ func (g *Gateway) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 
-	metadataURL := g.cfg.BaseURL + "/.well-known/oauth-protected-resource/mcp"
-	resource := auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
-		Resource: g.cfg.BaseURL + "/mcp", AuthorizationServers: []string{g.cfg.BaseURL},
-		BearerMethodsSupported: []string{"header"}, ResourceName: "Trustant"})
-	mux.Handle("/.well-known/oauth-protected-resource", resource)
-	mux.Handle("/.well-known/oauth-protected-resource/mcp", resource)
+	const resourcePath, serverPath = "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server"
+	// /mcp, and /mcp/<starter> for each starter: the same server, but the path
+	// tells the connect page what to make a new app from (starterOf).
+	endpoints := []string{"/mcp"}
+	for _, name := range g.cfg.Starters {
+		endpoints = append(endpoints, "/mcp/"+name)
+	}
+	resource := func(endpoint string) http.Handler {
+		return auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
+			Resource: g.cfg.BaseURL + endpoint, AuthorizationServers: []string{g.cfg.BaseURL},
+			BearerMethodsSupported: []string{"header"}, ResourceName: "Trustant"})
+	}
+	mux.Handle(resourcePath, resource("/mcp"))
 	// Public documents and endpoints without cookies: any origin may call them.
 	open := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -177,7 +226,8 @@ func (g *Gateway) handler() http.Handler {
 			h(w, r)
 		}
 	}
-	for _, p := range []string{"/.well-known/oauth-authorization-server", "/.well-known/oauth-authorization-server/mcp"} {
+	for _, endpoint := range append([]string{""}, endpoints...) {
+		p := serverPath + endpoint
 		mux.HandleFunc("GET "+p, open(g.handleServerMetadata))
 		mux.HandleFunc("OPTIONS "+p, open(nil))
 	}
@@ -185,6 +235,13 @@ func (g *Gateway) handler() http.Handler {
 		mux.HandleFunc("POST "+p, open(h))
 		mux.HandleFunc("OPTIONS "+p, open(nil))
 	}
+
+	// mobifatt calls these from its own address.
+	for p, h := range map[string]http.HandlerFunc{"POST /custom": g.handleCustom, "POST /custom/{id}/activate": g.handleActivate, "GET /custom/{id}": g.handleCustomState} {
+		mux.HandleFunc(p, open(h))
+	}
+	mux.HandleFunc("OPTIONS /custom", open(nil))
+	mux.HandleFunc("OPTIONS /custom/", open(nil))
 
 	verifier := func(_ context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
 		if expires, ok := g.goneToken(token); ok {
@@ -196,14 +253,18 @@ func (g *Gateway) handler() http.Handler {
 		}
 		return &auth.TokenInfo{UserID: a.Name, Expiration: expires}, nil
 	}
-	mux.Handle("/mcp", auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOptions{ResourceMetadataURL: metadataURL})(http.HandlerFunc(g.handleMCP)))
+	for _, endpoint := range endpoints {
+		mux.Handle(resourcePath+endpoint, resource(endpoint))
+		mux.Handle(endpoint, auth.RequireBearerToken(verifier, &auth.RequireBearerTokenOptions{
+			ResourceMetadataURL: g.cfg.BaseURL + resourcePath + endpoint})(http.HandlerFunc(g.handleMCP)))
+	}
 
 	g.registerPages(mux)
 	return mux
 }
 
-func serve(ctx context.Context, h http.Handler) {
-	server := &http.Server{Addr: ":8080", Handler: h, ReadHeaderTimeout: 10 * time.Second}
+func serve(ctx context.Context, addr string, h http.Handler) {
+	server := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -215,17 +276,48 @@ func serve(ctx context.Context, h http.Handler) {
 	}
 }
 
+const localAddr = "127.0.0.1:8081"
+
+// command runs "cleaner", the service, or one of the two steps that
+// util/delete-user.sh starts with kubectl exec: "clean <name>" in the cleaner's
+// pod, "forget <name>" in the gateway's.
+func command(ctx context.Context, args []string) error {
+	if len(args) == 2 && (!namePattern.MatchString(args[1]) || reservedNames[args[1]]) {
+		return fmt.Errorf("%q is not a user name", args[1])
+	}
+	switch {
+	case len(args) == 1 && args[0] == "cleaner":
+		c, err := newCleaner(os.Getenv)
+		if err != nil {
+			return err
+		}
+		log.Print("trugw cleaner on :8080")
+		serve(ctx, ":8080", c.handler())
+		return nil
+	case len(args) == 2 && args[0] == "clean":
+		c, err := newCleaner(os.Getenv)
+		if err != nil {
+			return err
+		}
+		n, err := c.cleanRemoved(ctx, args[1])
+		if err == nil {
+			log.Printf("cleaned %s: %d documents", args[1], n)
+		}
+		return err
+	case len(args) == 2 && args[0] == "forget":
+		return askForget(ctx, "http://"+localAddr, args[1])
+	}
+	return errors.New("usage: trugw [cleaner | clean <name> | forget <name>]")
+}
+
 func main() {
 	log.SetFlags(log.LstdFlags | log.LUTC)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	if len(os.Args) > 1 && os.Args[1] == "cleaner" {
-		c, err := newCleaner(os.Getenv)
-		if err != nil {
+	if len(os.Args) > 1 { // never start a second gateway on a command it does not know
+		if err := command(ctx, os.Args[1:]); err != nil {
 			log.Fatal(err)
 		}
-		log.Print("trugw cleaner on :8080")
-		serve(ctx, c.handler())
 		return
 	}
 	cfg, err := loadConfig(os.Getenv)
@@ -246,14 +338,15 @@ func main() {
 	}
 	go func() {
 		g.cleanup(true)
+		g.custom.resume(ctx)
 		tick := time.NewTicker(time.Minute)
 		defer tick.Stop()
 		for {
 			select {
 			case <-tick.C:
 				g.pods.stopIdle(ctx)
-				g.watch(ctx)
 				g.cleanup(false)
+				g.custom.start()
 				g.disabled.prune(g.now())
 			case <-ctx.Done():
 				return
@@ -261,5 +354,9 @@ func main() {
 		}
 	}()
 	log.Printf("trugw for %s on :8080", cfg.Domain)
-	serve(ctx, g.handler())
+	go serve(ctx, localAddr, g.localHandler())
+	if g.custom != nil {
+		go serve(ctx, internalAddr, g.custom.internalHandler())
+	}
+	serve(ctx, ":8080", g.handler())
 }

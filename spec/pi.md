@@ -330,7 +330,7 @@ specified in [trustant-pi-runtime.md](trustant-pi-runtime.md).
 ## Upstream runtime ownership (#71)
 
 This section supersedes earlier fork-source packaging language. Trustant pins
-all eight upstream Pi packages at `1.10.0` in `trustant-acp/pi.version` and pins
+all eight upstream Pi packages at `1.12.0` in `trustant-acp/pi.version` and pins
 their reviewed SHA-512 values in `trustant-acp/pi.integrity`. Setup and image
 builds must fail on any version or integrity mismatch and must not require a Pi
 source submodule or cached `pi-packages` tarballs. The Trustant `pi-acp` fork

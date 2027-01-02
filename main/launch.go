@@ -1966,6 +1966,9 @@ func prepareWorkbench(app string, progress func(stage int, msg string)) (string,
 			return "", false, launchErrorf("Failed to clone to workbench: %s", string(output))
 		}
 
+		if err := initEnvDefaults(app); err != nil {
+			log.Printf("Warning: failed to initialize the default variables of %s: %s", app, err)
+		}
 		// Generate .env and .env.production from config
 		if err := generateAppEnvFiles(app); err != nil {
 			log.Printf("Warning: failed to generate workbench .env: %s", err)
@@ -1980,6 +1983,9 @@ func prepareWorkbench(app string, progress func(stage int, msg string)) (string,
 		// the current config (spec/4-launch.md). A restored checkout may not yet
 		// have node_modules, so install dependencies when package.json exists and
 		// node_modules is absent.
+		if err := initEnvDefaults(app); err != nil {
+			log.Printf("Warning: failed to initialize the default variables of %s: %s", app, err)
+		}
 		if err := generateAppEnvFiles(app); err != nil {
 			log.Printf("Warning: failed to regenerate workbench .env: %s", err)
 		}

@@ -48,6 +48,9 @@ rules:
   - apiGroups: [""]
     resources: [persistentvolumeclaims]
     verbs: [create, get, delete]
+  - apiGroups: [""] # the throwaway ones of the customizations
+    resources: [pods]
+    verbs: [create, get, list, delete]
   - apiGroups: [apps]
     resources: [deployments]
     verbs: [create, get, list, patch, delete]
@@ -90,7 +93,8 @@ metadata:
   name: user-pods
   namespace: trustant-users
 spec:
-  podSelector: {}
+  # Not the throwaway pods: policies add up, and those have their own.
+  podSelector: {matchExpressions: [{key: app, operator: NotIn, values: [trustant-custom]}]}
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
@@ -113,6 +117,22 @@ spec:
             cidr: 0.0.0.0/0
             except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10, __NODE_CIDRS__]
 ---
+# A throwaway pod runs an agent on the request of a stranger (custom.go): no
+# internet, no DNS, no cluster. Only the gateway's internal port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: custom-pods
+  namespace: trustant-users
+spec:
+  podSelector: {matchLabels: {app: trustant-custom}}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: trustant-gateway}}
+          podSelector: {matchLabels: {app: trugw}}
+      ports: [{port: 8082}]
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -125,6 +145,10 @@ spec:
     - from:
         - podSelector: {matchLabels: {app: trugw-proxy}}
       ports: [{port: 8080}]
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: trustant-users}}
+          podSelector: {matchLabels: {app: trustant-custom}}
+      ports: [{port: 8082}]
 ---
 # The accounts. One writer only, hence one replica and Recreate below.
 apiVersion: v1
@@ -143,13 +167,14 @@ metadata:
   namespace: trustant-gateway
 spec:
   selector: {app: trugw}
-  ports: [{port: 8080}]
+  ports: [{name: public, port: 8080}, {name: internal, port: 8082}]
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: trugw
   namespace: trustant-gateway
+  annotations: {trustant.ai/delete-user: "1"} # util/delete-user.sh: this version has its commands
 spec:
   replicas: 1
   strategy: {type: Recreate}
@@ -175,7 +200,8 @@ spec:
           env:
             - {name: DOMAIN, value: "__DOMAIN__"}
             - {name: USER_IMAGE, value: "__USER_IMAGE__"}
-          ports: [{containerPort: 8080}]
+            - {name: STARTERS, value: "__STARTERS__"}
+          ports: [{containerPort: 8080}, {containerPort: 8082}]
           readinessProbe: {httpGet: {path: /healthz, port: 8080}, periodSeconds: 2}
           livenessProbe: {httpGet: {path: /healthz, port: 8080}, periodSeconds: 20, failureThreshold: 5}
           securityContext:
@@ -243,6 +269,7 @@ kind: Deployment
 metadata:
   name: trugw-cleaner
   namespace: openserverless
+  annotations: {trustant.ai/delete-user: "1"} # util/delete-user.sh: this version has its commands
 spec:
   replicas: 1
   revisionHistoryLimit: 2

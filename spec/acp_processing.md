@@ -206,5 +206,5 @@ unaffected: it holds prompts only and is written by its own route. HTTP request
 bodies have no size limit.
 
 The pi defaults quoted here (compaction, retries, tool output) are from the
-documentation of pi 0.80.9; `pi.version` pins 1.10.0, so check them there
+documentation of pi 0.80.9; `pi.version` pins 1.12.0, so check them there
 before relying on a number.

@@ -66,6 +66,13 @@ view.
 - `spec/3-app.md`, `spec/22-mcpserver.md`, `spec/23-browsers.md`,
   `spec/2a-config.md`, `AGENTS.md`.
 
+## Default column (issue #384)
+
+The table is Variable / **Default** / Development / Production. The default is the `NAME=?value` line of `.env.dist`
+([19-import.md](19-import.md#defaults)): `env_get` gives `default_value` and `defaults_editable`, `env_save` takes
+`default_value` (absent: unchanged, `""`: removed). A new variable needs only a default, which becomes its development
+value too. Fixed and imported rows have none. A line under the table says that it is saved in the repository.
+
 ## Verification
 
 - `cd main && go test ./...` and `node --test tests/*.test.mjs`.

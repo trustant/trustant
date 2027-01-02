@@ -20,6 +20,7 @@ package main
 // opens Claude with the connector filled in.
 
 import (
+	"cmp"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -28,6 +29,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -83,16 +85,34 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-// claudeLink opens Claude's own dialog for a new connector, filled in.
-func (g *Gateway) claudeLink() string {
+// linkStarter is the starter a link to the home page names (/?truerp), or "":
+// any other parameter, such as utm_source, is ignored.
+func (g *Gateway) linkStarter(rawQuery string) string {
+	for _, part := range strings.Split(rawQuery, "&") {
+		if name, _, _ := strings.Cut(part, "="); slices.Contains(g.cfg.Starters, name) {
+			return name
+		}
+	}
+	return ""
+}
+
+// claudeLink opens Claude's own dialog for a new connector, filled in. The
+// default starter keeps the plain address.
+func (g *Gateway) claudeLink(starter string) string {
+	endpoint := "/mcp"
+	if starter != "" && starter != g.cfg.Starters[0] {
+		endpoint += "/" + starter
+	}
 	return "https://claude.ai/customize/connectors?" + url.Values{"modal": {"add-custom-connector"},
-		"connectorName": {"Trustant"}, "connectorUrl": {g.cfg.BaseURL + "/mcp"}}.Encode()
+		"connectorName": {"Trustant"}, "connectorUrl": {g.cfg.BaseURL + endpoint}}.Encode()
 }
 
 func (g *Gateway) registerPages(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		http.Redirect(w, r, g.claudeLink(), http.StatusFound)
+		starter := g.linkStarter(r.URL.RawQuery)
+		g.visited(r, "/, starter "+cmp.Or(starter, g.cfg.Starters[0]))
+		http.Redirect(w, r, g.claudeLink(starter), http.StatusFound)
 	})
 	mux.HandleFunc("GET /privacy", func(w http.ResponseWriter, r *http.Request) {
 		g.render(w, http.StatusOK, "privacy.html", pageData{Title: "Privacy Policy"})
@@ -118,6 +138,7 @@ func (g *Gateway) registerPages(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("GET /oauth/authorize", func(w http.ResponseWriter, r *http.Request) {
 		if q, ok := g.authRequestOf(w, r, r.URL.Query()); ok {
+			g.visited(r, "sign-in")
 			g.render(w, http.StatusOK, "connect.html", pageData{Title: "Build for FREE a Full Stack App in Claude", Auth: &q})
 		}
 	})
@@ -190,7 +211,12 @@ func (g *Gateway) handleEmail(w http.ResponseWriter, r *http.Request) {
 		refuse(w, errors.New("accept the terms of use and the privacy policy to continue"))
 		return
 	}
-	id, err := g.startLogin(r.Context(), r.PostForm.Get("email"), clientAddr(r))
+	starter, ok := g.starterOf(r.PostForm.Get("resource"))
+	if !ok {
+		refuse(w, errors.New("this address of the connector is not known: remove the connector and add it again"))
+		return
+	}
+	id, err := g.startLogin(r.Context(), r.PostForm.Get("email"), starter, clientAddr(r))
 	if err != nil {
 		refuse(w, err)
 		return

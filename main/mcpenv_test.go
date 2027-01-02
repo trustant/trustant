@@ -90,6 +90,19 @@ func TestEnvViewGetAndSave(t *testing.T) {
 		t.Errorf("the password was lost: %q", ws.Apps[app].Password)
 	}
 
+	// The default travels both ways, and an absent one is left alone.
+	hello := "hello"
+	if err := envViewSave(app, []envSaveVar{{Name: "GREETING", DefaultValue: &hello}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := envViewSave(app, []envSaveVar{{Name: "GREETING", DevValue: "ciao"}}); err != nil {
+		t.Fatal(err)
+	}
+	out, _ = envViewGet(app)
+	if r := envRow(t, out, "GREETING"); r["default_value"] != "hello" || r["dev_value"] != "ciao" || r["locked"] != nil || out["defaults_editable"] != true {
+		t.Errorf("GREETING: %v", r)
+	}
+
 	for name, vars := range map[string][]envSaveVar{
 		"not a variable name": {{Name: "1BAD", DevValue: "x"}},
 		"there already":       {{Name: "OPS_USER", DevValue: "x"}},

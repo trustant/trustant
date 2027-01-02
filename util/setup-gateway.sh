@@ -131,6 +131,36 @@ jq -e --arg from "${SENDER,,}" \
   'any(.methodResponses[0][1].list[]?.email | ascii_downcase; . == $from or . == "*@" + ($from | split("@")[1]))' \
   <<<"$identities" &>/dev/null || fail "$SENDER is not an identity of this Fastmail account"
 
+# The key of the customizations (https://<domain>/custom), if there is one. Tried
+# with the model the gateway uses; it goes to curl through stdin too.
+ai_setting() { sed -n "s/^$1=//p" main/.env 2>/dev/null | tail -1 | tr -d "\"' \r" || true; }
+AI_KEY="$(ai_setting ANTHROPIC_API_KEY)"
+AI_MODEL="$(ai_setting ANTHROPIC_MODEL)"
+AI_MODEL="${AI_MODEL:-claude-opus-5-6}"
+AI_URL="$(ai_setting ANTHROPIC_BASE_URL)"
+AI_URL="${AI_URL:-https://api.anthropic.com}"
+AI_URL="${AI_URL%/}"
+AI_URL="${AI_URL%/v1}"
+[[ "$AI_KEY" != replace-with-* ]] || AI_KEY=""
+if [[ -z "$AI_KEY" ]]; then
+  warn "no ANTHROPIC_API_KEY in main/.env: https://$DOMAIN/custom will be off"
+else
+  [[ "$AI_KEY" =~ ^[A-Za-z0-9_-]+$ ]] || fail "ANTHROPIC_API_KEY in main/.env is not a key"
+  [[ "$AI_MODEL" =~ ^[A-Za-z0-9._/-]+$ ]] || fail "ANTHROPIC_MODEL in main/.env is not a model"
+  [[ "$AI_URL" =~ ^https://[A-Za-z0-9.:/-]+$ ]] || fail "ANTHROPIC_BASE_URL in main/.env is not an https address"
+  grep -qF "\"$AI_MODEL\":" cmd/trugw/llm.go || fail "the price of $AI_MODEL is not known, so its cost cannot be limited: add it to prices in cmd/trugw/llm.go"
+  echo "Checking the AI: $AI_MODEL at $AI_URL"
+  answer="$(curl -sS --max-time 60 -K - -w '\n%{http_code}' -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' \
+    --data "{\"model\":\"$AI_MODEL\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Say ok\"}]}" \
+    "$AI_URL/v1/messages" <<<"header = \"x-api-key: $AI_KEY\"")" || fail "cannot reach $AI_URL"
+  message="$(jq -r '.error.message // empty' <<<"${answer%$'\n'*}" 2>/dev/null || true)"
+  case "${answer##*$'\n'}" in
+    200) ;;
+    401 | 403 | 404) fail "$AI_URL refuses ANTHROPIC_API_KEY or the model $AI_MODEL: $message" ;;
+    *) warn "$AI_URL does not answer now, customizations will wait: $message" ;;
+  esac
+fi
+
 # root_file <path> <mode>: write stdin there, owned by root, in one step.
 root_file() {
   sudo sh -c 'umask 077; mkdir -p "$(dirname "$1")" && cat >"$1.tmp" && chmod "$2" "$1.tmp" && mv -f "$1.tmp" "$1"' sh "$1" "$2"
@@ -217,8 +247,10 @@ fi
 provisioning="$(kube -n openserverless get secret $TOKEN_SECRET -o 'jsonpath={.data.token}' | base64 -d)"
 [[ -n "$provisioning" ]] || fail "the secret $TOKEN_SECRET has no token"
 
-# The secret is every KEY=value of the settings plus the provisioning token.
-secret="$(sudo cat "$SETTINGS" | PROVISIONING="$provisioning" jq -Rn '
+# The secret is every KEY=value of the settings plus the three of the AI and the
+# provisioning token.
+secret="$({ sudo cat "$SETTINGS" | grep -vE '^(ANTHROPIC_(API_KEY|BASE_URL|MODEL)|CLAUDE_API_KEY|CUSTOM_MODEL)='
+  printf 'ANTHROPIC_API_KEY=%s\nANTHROPIC_BASE_URL=%s\nANTHROPIC_MODEL=%s\n' "$AI_KEY" "$AI_URL" "$AI_MODEL"; } | PROVISIONING="$provisioning" jq -Rn '
   [inputs | select(test("^[A-Z_]+=.")) | capture("^(?<key>[A-Z_]+)=(?<value>.*)$")] | from_entries
   | {apiVersion: "v1", kind: "Secret", metadata: {name: "trugw", namespace: "trustant-gateway"},
      stringData: (. + {PROVISIONING_TOKEN: env.PROVISIONING})}')"
@@ -231,10 +263,14 @@ couchdb_secret="$(kube -n openserverless get statefulset couchdb -o json | jq -r
   '[.spec.template.spec.containers[].env[]? | select(.name == "COUCHDB_USER") | .valueFrom.secretKeyRef.name][0] // empty')"
 [[ -n "$couchdb_secret" ]] || fail "cannot find the CouchDB credentials of OpenServerless"
 
+# What a new app can be made from (https://<domain>/?<name>); the first is the default.
+starters="$(awk '{sub(/#.*/, "")} NF {print $1}' util/starters.txt | paste -sd, -)"
+[[ -n "$starters" ]] || fail "util/starters.txt has no starter"
+
 sum() { sha256sum | cut -c1-16; }
 render() {
   sed -e '/^#/d' -e "s|__DOMAIN__|$DOMAIN|g" -e "s|__DOMAIN_RE__|${DOMAIN//./\\\\.}|g" \
-    -e "s|__NODE_CIDRS__|$node_cidrs|g" -e "s|__USER_IMAGE__|$USER_IMAGE|g" \
+    -e "s|__NODE_CIDRS__|$node_cidrs|g" -e "s|__USER_IMAGE__|$USER_IMAGE|g" -e "s|__STARTERS__|$starters|g" \
     -e "s|__GATEWAY_IMAGE__|$GATEWAY_IMAGE|g" -e "s|__SETTINGS_SUM__|$(sum <<<"$secret")|g" \
     -e "s|__COUCHDB_SECRET__|$couchdb_secret|g" \
     -e "s|__PROXY_SUM__|$(sed -n '/^data:/,/^---/p' cmd/trugw/k8s/proxy.yaml | sum)|g" "$1"

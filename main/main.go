@@ -16,6 +16,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"io/fs"
 	"log"
@@ -43,6 +44,7 @@ var appAgentsMd string
 // The checker is embedded rather than copied from the host. WHY: every app
 // must receive the exact source-contract checker matching this Trustant
 // binary, including its managed-live behavior that does not poll deploy ZIPs.
+//
 //go:embed check_openserverless_actions.sh
 var openserverlessCheckerSh string
 
@@ -69,6 +71,13 @@ func noStoreHTML(next http.Handler) http.Handler {
 }
 
 func main() {
+	if os.Getenv(customizeEnv) == "1" { // a throwaway container: nothing else runs
+		if err := runCustomize(context.Background()); err != nil {
+			log.Fatalf("customize: %s", err)
+		}
+		return
+	}
+
 	auth, err := newAuthManagerFromEnv()
 	appAuth = auth
 	if err != nil {
@@ -188,7 +197,9 @@ func main() {
 
 	if hosted.Enabled {
 		log.Printf("Starting hosted server for %s on :8910", hosted.App)
-		mcpInit.start()
+		if !hosted.Custom || mcpAppExists(hosted.App) {
+			mcpInit.start()
+		}
 		if err := http.ListenAndServe(":8910", hostedHandler()); err != nil {
 			log.Fatal(err)
 		}
