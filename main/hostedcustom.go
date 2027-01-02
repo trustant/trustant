@@ -258,7 +258,7 @@ func (c *customizer) run(ctx context.Context) error {
 	if err := c.closedNetwork(ctx); err != nil {
 		return err
 	}
-	env, err := c.agentEnv()
+	env, err := c.agentEnv(work.Model)
 	if err != nil {
 		return err
 	}
@@ -306,14 +306,20 @@ func (c *customizer) closedNetwork(ctx context.Context) error {
 
 // agentEnv is all the environment of the agent and of the build. The token is the
 // key of the AI for Pi, and opens the npm registry of the gateway.
-func (c *customizer) agentEnv() ([]string, error) {
+func (c *customizer) agentEnv(model string) ([]string, error) {
 	home, agent := filepath.Join(c.dir, "home"), filepath.Join(c.dir, "agent")
 	for _, d := range []string{home, agent} {
 		if err := os.MkdirAll(d, 0700); err != nil {
 			return nil, err
 		}
 	}
-	models, _ := json.Marshal(map[string]any{"providers": map[string]any{"anthropic": map[string]any{"baseUrl": c.url}}})
+	provider := map[string]any{"baseUrl": c.url}
+	if !strings.HasPrefix(model, "claude-") { // Pi knows only those of Anthropic
+		provider["models"] = []any{map[string]any{"id": model, "name": model, "api": "anthropic-messages", "reasoning": true, "input": []string{"text"},
+			"contextWindow": 1000000, "maxTokens": 64000,
+			"compat": map[string]any{"forceAdaptiveThinking": true, "allowEmptySignature": true, "supportsEagerToolInputStreaming": false}}}
+	}
+	models, _ := json.Marshal(map[string]any{"providers": map[string]any{"anthropic": provider}})
 	_, host, _ := strings.Cut(c.url, ":")
 	for path, text := range map[string]string{
 		filepath.Join(agent, "models.json"):   string(models),

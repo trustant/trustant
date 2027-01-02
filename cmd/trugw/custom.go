@@ -173,15 +173,15 @@ type runningRequest struct {
 }
 
 func newCustomizer(g *Gateway) *customizer {
-	if g.cfg.ClaudeKey == "" {
-		log.Print("no CLAUDE_API_KEY: customizations are off")
+	if g.cfg.AIKey == "" {
+		log.Print("no ANTHROPIC_API_KEY: customizations are off")
 		return nil
 	}
 	if !slices.Contains(g.cfg.Starters, customStarter) {
 		log.Printf("%s is not one of the starters: customizations are off", customStarter)
 		return nil
 	}
-	l, err := newLLM(g.cfg.ClaudeKey, g.cfg.CustomModel, g.cfg.ClaudeURL)
+	l, err := newLLM(g.cfg.AIKey, g.cfg.AIModel, g.cfg.AIURL)
 	if err != nil {
 		log.Printf("customizations are off: %v", err)
 		return nil
@@ -234,6 +234,9 @@ func (g *Gateway) customFree(ctx context.Context, email string) (leftover string
 	}
 	return a.Name, nil
 }
+
+// customTries is how many times Pi works on a request, the first included.
+const customTries = 3
 
 // customRoom is the limit of an hour, and the one of the accounts.
 func (g *Gateway) customRoom() error {
@@ -507,7 +510,7 @@ func (c *customizer) stop(email string) bool {
 
 // run does a request, and decides what its error means.
 func (c *customizer) run(ctx context.Context, stop context.CancelCauseFunc, key string, r Request) {
-	ctx, cancel := context.WithTimeoutCause(ctx, 2*(c.g.cfg.CustomTimeout+podStart)+publishTimeout+time.Hour, errors.New("it took too long"))
+	ctx, cancel := context.WithTimeoutCause(ctx, customTries*(c.g.cfg.CustomTimeout+podStart)+publishTimeout+time.Hour, errors.New("it took too long"))
 	defer cancel()
 	j := &llmJob{ctx: ctx, cancel: stop, max: c.g.cfg.CustomMaxCost, cost: r.Cost,
 		save: func(cost float64) { c.change(key, func(r *Request) { r.Cost = cost }) }}
@@ -538,7 +541,7 @@ func (c *customizer) run(ctx context.Context, stop context.CancelCauseFunc, key 
 	// Mails first: a restart in between does the work again, and loses nothing.
 	var refused refusedError
 	mails := []Mail{}
-	end := func(r *Request) { r.State = reqFailed }
+	end, outcome := func(r *Request) { r.State = reqFailed }, "failed"
 	switch {
 	case err == nil:
 		m := customDoneMail(c.g.cfg, r, made)
@@ -547,10 +550,10 @@ func (c *customizer) run(ctx context.Context, stop context.CancelCauseFunc, key 
 			m.To, m.Subject = to, m.Subject+" ("+r.To+")"
 			mails = append(mails, m)
 		}
-		end = func(r *Request) { r.State, r.URL = reqDone, c.g.cfg.appURL(made.account.Name) }
+		end, outcome = func(r *Request) { r.State, r.URL = reqDone, c.g.cfg.appURL(made.account.Name) }, "made "+made.account.Name
 	case errors.As(err, &refused):
 		mails = append(mails, customRefusedMail(c.g.cfg, r, refused.reason))
-		end = func(r *Request) { r.State, r.Message = reqRefused, refused.reason }
+		end, outcome = func(r *Request) { r.State, r.Message = reqRefused, refused.reason }, "refused"
 	default:
 		mails = append(mails, customFailedMail(c.g.cfg, r))
 	}
@@ -571,13 +574,15 @@ func (c *customizer) run(ctx context.Context, stop context.CancelCauseFunc, key 
 	}); serr != nil {
 		log.Printf("customization %s: %v", key[:8], serr)
 	}
+	cost := fmt.Sprintf("$%.4f", j.spent()) // of all its runs
+	log.Printf("customization COST %s: %s, %s", key[:8], cost, outcome)
 	switch {
 	case err == nil:
-		c.release(made) // tells the chat too
+		c.release(made, cost) // tells the chat too
 	case refused.reason != "":
-		c.chat(r, "refused")
+		c.chat(r, "refused\nCost: "+cost)
 	default:
-		c.chat(r, "failed")
+		c.chat(r, "failed\nCost: "+cost)
 	}
 }
 
@@ -672,7 +677,7 @@ func (c *customizer) work(ctx context.Context, j *llmJob, key string, r Request)
 	var done *containerResult
 	var base *appFiles
 	var problems []string
-	for try := range 2 {
+	for try := range customTries {
 		state(reqChanging)
 		work := containerWork{Starter: customStarter, Model: c.llm.model, Seconds: int(c.g.cfg.CustomTimeout.Seconds()), Prompt: agentPrompt(r.Description, problems)}
 		if done != nil {
@@ -691,7 +696,7 @@ func (c *customizer) work(ctx context.Context, j *llmJob, key string, r Request)
 		if len(problems) == 0 {
 			break
 		}
-		log.Printf("customization %s: the review found %d problems", key[:8], len(problems))
+		log.Printf("customization %s: the review found %d problems: %s", key[:8], len(problems), oneLine(strings.Join(problems, "; "), 1500))
 	}
 	if len(problems) > 0 {
 		return made, reviewError{problems}
@@ -744,14 +749,14 @@ func (c *customizer) work(ctx context.Context, j *llmJob, key string, r Request)
 }
 
 // release lets the app go: it is an account like the others.
-func (c *customizer) release(made customApp) {
+func (c *customizer) release(made customApp, cost string) {
 	a := made.account
 	made.hold()
 	log.Printf("created %s", a.Name)
 	c.g.progress(a.Email, stepDone, "")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	if err := notify(ctx, c.g.cfg.NotifyURL, registrationMessage(c.g.cfg, a)); err != nil {
+	if err := notify(ctx, c.g.cfg.NotifyURL, registrationMessage(c.g.cfg, a)+"\nCustomization cost: "+cost); err != nil {
 		log.Printf("registration message for %s not sent: %v", a.Name, err)
 	}
 }

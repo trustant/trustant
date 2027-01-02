@@ -56,6 +56,13 @@ var prices = map[string]price{
 	"claude-opus-5-5":   {4, 20, 0.20, 5, 8},
 	"claude-sonnet-5-6": {2, 10, 0.10, 2.5, 4},
 	"claude-sonnet-5-5": {2, 10, 0.10, 2.5, 4},
+	// Together AI, docs.together.ai/docs/serverless-models and its /v1/models:
+	// writing to the cache costs as the input.
+	"deepseek-ai/DeepSeek-V4.1-Flash-1214": {0.24, 0.96, 0.0048, 0.24, 0.24},
+	"deepseek-ai/DeepSeek-V4.1-Flash-1017": {0.30, 1.20, 0.006, 0.30, 0.30},
+	"zai-org/GLM-5.3":                      {1.26, 3.96, 0.234, 1.26, 1.26},
+	"zai-org/GLM-5.3-Flash":                {0.15, 0.50, 0.03, 0.15, 0.15},
+	"moonshotai/Kimi-K3.1-Pro":             {2, 10, 0.20, 2, 2},
 }
 
 type usage struct {
@@ -68,8 +75,13 @@ type usage struct {
 	} `json:"cache_creation"`
 }
 
-// merge keeps the highest counts: those of a stream only grow.
-func (u *usage) merge(v usage) {
+// merge keeps the highest counts: those of a stream only grow. But the input of
+// the last event replaces that of the first, which for Together has the cached
+// tokens in it.
+func (u *usage) merge(v usage, last bool) {
+	if last && v.Input+v.CacheRead+v.CacheWrite > 0 {
+		u.Input, u.CacheRead, u.CacheWrite = 0, 0, 0
+	}
 	u.Input, u.Output = max(u.Input, v.Input), max(u.Output, v.Output)
 	u.CacheRead, u.CacheWrite = max(u.CacheRead, v.CacheRead), max(u.CacheWrite, v.CacheWrite)
 	u.CacheCreation.Hour = max(u.CacheCreation.Hour, v.CacheCreation.Hour)
@@ -228,23 +240,44 @@ func (l *llm) job(r *http.Request) *llmJob {
 	return l.jobs[hashToken(token)]
 }
 
-// ask is one question of the gateway itself, without tools, whose answer has
-// the form of schema. Anything but a complete answer is an error.
+const answerTool = "answer"
+
+// ask is one question of the gateway itself, whose answer has the form of schema:
+// with structured outputs for Claude; the others do not have them, so their
+// answer is the input of a tool that they must call and that does nothing.
+// Anything but a complete answer is an error.
 func (l *llm) ask(ctx context.Context, j *llmJob, system, question string, schema map[string]any, answer any) error {
 	j.turn.Lock()
 	defer j.turn.Unlock()
+	claude := strings.HasPrefix(l.model, "claude-")
+	bad := errAIAnswer
 	for range 2 {
 		left := j.max - j.spent() - float64(len(system)+len(question))/3*l.price.in/1e6
-		room := min(16000, int64(left/l.price.out*1e6))
+		most := int64(16000)
+		if !claude { // they think longer
+			most = 48000
+		}
+		room := min(most, int64(left/l.price.out*1e6))
 		if room < minOutput {
 			return errCost
 		}
-		resp, err := l.client.Messages.New(ctx, anthropic.MessageNewParams{
+		params := anthropic.MessageNewParams{
 			Model: l.model, MaxTokens: room,
 			System:       []anthropic.TextBlockParam{{Text: system}},
-			OutputConfig: anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffortHigh, Format: anthropic.JSONOutputFormatParam{Schema: schema}},
+			OutputConfig: anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffortHigh},
 			Messages:     []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(question))},
-		})
+		}
+		want := anthropic.StopReasonEndTurn
+		if claude {
+			params.OutputConfig.Format = anthropic.JSONOutputFormatParam{Schema: schema}
+		} else {
+			want = anthropic.StopReasonToolUse
+			params.Thinking = anthropic.ThinkingConfigParamUnion{OfAdaptive: &anthropic.ThinkingConfigAdaptiveParam{}}
+			params.Tools = []anthropic.ToolUnionParam{{OfTool: &anthropic.ToolParam{Name: answerTool, Description: anthropic.String("Gives your answer. Call it once."),
+				InputSchema: anthropic.ToolInputSchemaParam{Properties: schema["properties"], Required: schema["required"].([]string), ExtraFields: map[string]any{"additionalProperties": false}}}}}
+			params.ToolChoice = anthropic.ToolChoiceParamOfTool(answerTool)
+		}
+		resp, err := l.client.Messages.New(ctx, params, option.WithRequestTimeout(15*time.Minute))
 		if err != nil {
 			var api *anthropic.Error
 			if errors.As(err, &api) {
@@ -263,23 +296,40 @@ func (l *llm) ask(ctx context.Context, j *llmJob, system, question string, schem
 		if resp.StopReason == anthropic.StopReasonSchemaEnforcementFailed {
 			continue
 		}
-		if resp.StopReason != anthropic.StopReasonEndTurn { // refusal, max_tokens...
-			return fmt.Errorf("%w: it stopped with %s", errAIAnswer, resp.StopReason)
+		if resp.StopReason != want { // refusal, max_tokens...
+			bad = fmt.Errorf("%w: it stopped with %s", errAIAnswer, resp.StopReason)
+			log.Printf("AI: %v, %d tokens", bad, u.Output)
+			if !claude && resp.StopReason != anthropic.StopReasonRefusal {
+				continue
+			}
+			return bad
 		}
 		var text strings.Builder
 		for _, block := range resp.Content {
-			if t, ok := block.AsAny().(anthropic.TextBlock); ok {
-				text.WriteString(t.Text)
+			switch b := block.AsAny().(type) {
+			case anthropic.TextBlock:
+				if claude {
+					text.WriteString(b.Text)
+				}
+			case anthropic.ToolUseBlock:
+				if b.Name == answerTool {
+					text.Write(b.Input)
+				}
 			}
 		}
 		dec := json.NewDecoder(strings.NewReader(text.String()))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(answer); err != nil {
-			return fmt.Errorf("%w: %v", errAIAnswer, err)
+			bad = fmt.Errorf("%w: %v", errAIAnswer, err)
+			log.Printf("AI: %v, %d tokens", bad, u.Output)
+			if !claude { // nothing makes its answer follow the schema: once more
+				continue
+			}
+			return bad
 		}
 		return nil
 	}
-	return errAIAnswer
+	return bad
 }
 
 // ---------------------------------------------------------------------------
@@ -391,8 +441,8 @@ func relay(w http.ResponseWriter, from io.Reader, stream bool) (u usage, sent in
 				Message struct{ Usage usage }
 			}
 			if json.Unmarshal(data, &ev) == nil {
-				u.merge(ev.Usage)
-				u.merge(ev.Message.Usage)
+				u.merge(ev.Usage, true)
+				u.merge(ev.Message.Usage, false)
 				complete = complete || ev.Type == "message_stop"
 			}
 		}

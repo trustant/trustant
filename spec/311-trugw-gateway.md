@@ -271,7 +271,7 @@ so do its errors when k3s or OpenServerless is missing.
    - Other settings (`MAIL_NOTIFY`, `IDLE`, `MAX_ACCOUNTS`, `MAX_PODS`,
      `SIGNUPS_PER_ADDRESS`, `SIGNUPS_PER_HOUR`, `POD_CPU`, `POD_MEMORY`, and the `CUSTOM_*` of #392) can be added by hand to
      `/etc/trustant/gateway.env`; a new run applies them.
-   - The key of the AI for the customizations is `CLAUDE_API_KEY` of `main/.env`: checked with one small call, then stored in the gateway's Secret.
+   - The AI of the customizations is in `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL` and `ANTHROPIC_API_KEY` of `main/.env`: checked with one small call, then stored in the gateway's Secret.
      Without it the installation goes on and `/custom` answers 503.
 5. **Proxy**: applies `cmd/trugw/k8s/proxy.yaml`, modelled on `trulicense/proxy.go`: the
    same nginx settings (websockets, 1 GB bodies, no buffering, 600 s timeouts), Service and

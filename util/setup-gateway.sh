@@ -133,23 +133,31 @@ jq -e --arg from "${SENDER,,}" \
 
 # The key of the customizations (https://<domain>/custom), if there is one. Tried
 # with the model the gateway uses; it goes to curl through stdin too.
-MODEL="$(setting CUSTOM_MODEL)"
-MODEL="${MODEL:-claude-opus-5-6}"
-CLAUDE_KEY="$(sed -n 's/^CLAUDE_API_KEY=//p' main/.env 2>/dev/null | tail -1 | tr -d "\"' \r" || true)"
-[[ "$CLAUDE_KEY" != replace-with-* ]] || CLAUDE_KEY=""
-if [[ -z "$CLAUDE_KEY" ]]; then
-  warn "no CLAUDE_API_KEY in main/.env: https://$DOMAIN/custom will be off"
+ai_setting() { sed -n "s/^$1=//p" main/.env 2>/dev/null | tail -1 | tr -d "\"' \r" || true; }
+AI_KEY="$(ai_setting ANTHROPIC_API_KEY)"
+AI_MODEL="$(ai_setting ANTHROPIC_MODEL)"
+AI_MODEL="${AI_MODEL:-claude-opus-5-6}"
+AI_URL="$(ai_setting ANTHROPIC_BASE_URL)"
+AI_URL="${AI_URL:-https://api.anthropic.com}"
+AI_URL="${AI_URL%/}"
+AI_URL="${AI_URL%/v1}"
+[[ "$AI_KEY" != replace-with-* ]] || AI_KEY=""
+if [[ -z "$AI_KEY" ]]; then
+  warn "no ANTHROPIC_API_KEY in main/.env: https://$DOMAIN/custom will be off"
 else
-  [[ "$CLAUDE_KEY" =~ ^[A-Za-z0-9_-]+$ ]] || fail "CLAUDE_API_KEY in main/.env is not a key"
-  echo "Checking the Anthropic API"
+  [[ "$AI_KEY" =~ ^[A-Za-z0-9_-]+$ ]] || fail "ANTHROPIC_API_KEY in main/.env is not a key"
+  [[ "$AI_MODEL" =~ ^[A-Za-z0-9._/-]+$ ]] || fail "ANTHROPIC_MODEL in main/.env is not a model"
+  [[ "$AI_URL" =~ ^https://[A-Za-z0-9.:/-]+$ ]] || fail "ANTHROPIC_BASE_URL in main/.env is not an https address"
+  grep -qF "\"$AI_MODEL\":" cmd/trugw/llm.go || fail "the price of $AI_MODEL is not known, so its cost cannot be limited: add it to prices in cmd/trugw/llm.go"
+  echo "Checking the AI: $AI_MODEL at $AI_URL"
   answer="$(curl -sS --max-time 60 -K - -w '\n%{http_code}' -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' \
-    --data "{\"model\":\"$MODEL\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Say ok\"}]}" \
-    https://api.anthropic.com/v1/messages <<<"header = \"x-api-key: $CLAUDE_KEY\"")" || fail "cannot reach the Anthropic API"
+    --data "{\"model\":\"$AI_MODEL\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Say ok\"}]}" \
+    "$AI_URL/v1/messages" <<<"header = \"x-api-key: $AI_KEY\"")" || fail "cannot reach $AI_URL"
   message="$(jq -r '.error.message // empty' <<<"${answer%$'\n'*}" 2>/dev/null || true)"
   case "${answer##*$'\n'}" in
     200) ;;
-    401 | 403 | 404) fail "the Anthropic API refuses CLAUDE_API_KEY or the model $MODEL: $message" ;;
-    *) warn "the Anthropic API does not answer now, customizations will wait: $message" ;;
+    401 | 403 | 404) fail "$AI_URL refuses ANTHROPIC_API_KEY or the model $AI_MODEL: $message" ;;
+    *) warn "$AI_URL does not answer now, customizations will wait: $message" ;;
   esac
 fi
 
@@ -239,9 +247,10 @@ fi
 provisioning="$(kube -n openserverless get secret $TOKEN_SECRET -o 'jsonpath={.data.token}' | base64 -d)"
 [[ -n "$provisioning" ]] || fail "the secret $TOKEN_SECRET has no token"
 
-# The secret is every KEY=value of the settings plus the key of the AI and the
+# The secret is every KEY=value of the settings plus the three of the AI and the
 # provisioning token.
-secret="$({ sudo cat "$SETTINGS" | grep -v '^CLAUDE_API_KEY='; printf 'CLAUDE_API_KEY=%s\n' "$CLAUDE_KEY"; } | PROVISIONING="$provisioning" jq -Rn '
+secret="$({ sudo cat "$SETTINGS" | grep -vE '^(ANTHROPIC_(API_KEY|BASE_URL|MODEL)|CLAUDE_API_KEY|CUSTOM_MODEL)='
+  printf 'ANTHROPIC_API_KEY=%s\nANTHROPIC_BASE_URL=%s\nANTHROPIC_MODEL=%s\n' "$AI_KEY" "$AI_URL" "$AI_MODEL"; } | PROVISIONING="$provisioning" jq -Rn '
   [inputs | select(test("^[A-Z_]+=.")) | capture("^(?<key>[A-Z_]+)=(?<value>.*)$")] | from_entries
   | {apiVersion: "v1", kind: "Secret", metadata: {name: "trugw", namespace: "trustant-gateway"},
      stringData: (. + {PROVISIONING_TOKEN: env.PROVISIONING})}')"

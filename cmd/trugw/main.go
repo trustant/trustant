@@ -68,14 +68,13 @@ type Config struct {
 	Starters          []string // names of the starters in starterOrg; the first is the default
 
 	// Customizations (custom.go); off without the key.
-	ClaudeKey, CustomModel string
-	ClaudeURL              string
-	GatewayHost            string // of this server, for the throwaway pods
-	CustomJobs             int
-	CustomCopy             string // gets a copy of the mail with the finished app; empty: nobody
-	CustomPerHour          int
-	CustomMaxCost          float64 // dollars, for one request
-	CustomTimeout          time.Duration
+	AIKey, AIModel, AIURL string // Anthropic, or who has its API
+	GatewayHost           string // of this server, for the throwaway pods
+	CustomJobs            int
+	CustomCopy            string // gets a copy of the mail with the finished app; empty: nobody
+	CustomPerHour         int
+	CustomMaxCost         float64 // dollars, for one request
+	CustomTimeout         time.Duration
 }
 
 const (
@@ -133,8 +132,8 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		NotifyURL:   str("NOTIFY_URL", "https://trustant.ai/v1/notify"),
 		MaxAccounts: num("MAX_ACCOUNTS", 100), MaxPods: num("MAX_PODS", 20),
 		SignupsPerAddr: num("SIGNUPS_PER_ADDRESS", 3), SignupsPerHour: num("SIGNUPS_PER_HOUR", 20),
-		Idle:      dur("IDLE", 30*time.Minute),
-		ClaudeKey: strings.TrimSpace(getenv("CLAUDE_API_KEY")), CustomModel: str("CUSTOM_MODEL", "claude-opus-5-6"), ClaudeURL: str("CLAUDE_URL", anthropicURL),
+		Idle:  dur("IDLE", 30*time.Minute),
+		AIKey: strings.TrimSpace(getenv("ANTHROPIC_API_KEY")), AIModel: str("ANTHROPIC_MODEL", "claude-opus-5-6"), AIURL: strings.TrimSuffix(strings.TrimRight(str("ANTHROPIC_BASE_URL", anthropicURL), "/"), "/v1"),
 		GatewayHost: str("GATEWAY_HOST", "trugw.trustant-gateway.svc.cluster.local"),
 		CustomJobs:  num("CUSTOM_JOBS", 2), CustomPerHour: num("CUSTOM_PER_HOUR", 3), CustomCopy: str("CUSTOM_COPY", "info@nuvolaris.io"), CustomMaxCost: float64(num("CUSTOM_MAX_COST", 2)),
 		CustomTimeout: dur("CUSTOM_TIMEOUT", 30*time.Minute),

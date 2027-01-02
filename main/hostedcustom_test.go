@@ -345,12 +345,17 @@ func TestHostedCustomIsClosed(t *testing.T) {
 	}
 }
 
-func TestClaudeKeyLeavesTheEnvironment(t *testing.T) {
+func TestGatewayAILeavesTheEnvironment(t *testing.T) {
 	saved := aiEnv
 	t.Cleanup(func() { aiEnv = saved })
-	t.Setenv("CLAUDE_API_KEY", "sk-ant-x")
+	names := []string{"ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL"}
+	for _, n := range names {
+		t.Setenv(n, "x")
+	}
 	captureAIEnv()
-	if v, ok := os.LookupEnv("CLAUDE_API_KEY"); ok {
-		t.Errorf("still there: %q", v)
+	for _, n := range names {
+		if v, ok := os.LookupEnv(n); ok {
+			t.Errorf("%s is still there: %q", n, v)
+		}
 	}
 }

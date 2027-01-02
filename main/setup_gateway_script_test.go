@@ -62,7 +62,7 @@ else cat >"$BOX/cron.new"; mv "$BOX/cron.new" "$BOX/cron"; fi`,
 esac
 cat >>"$BOX/curl.stdin"
 case "$*" in
-  *api.anthropic.com*) printf '{"error":{"message":"from Anthropic"}}\n%s' "${CLAUDE_STATUS:-200}" ;;
+  */v1/messages*) printf '{"error":{"message":"from the AI"}}\n%s' "${AI_STATUS:-200}" ;;
   *Identity/get*) echo '{"methodResponses":[["Identity/get",{"list":[{"email":"noreply@trustant.ai"},{"email":"*@example.org"}]},"0"]]}' ;;
   *) [ -n "$FM_REFUSED" ] || echo "{\"apiUrl\":\"https://api.fastmail.com/jmap/api/\",\"accounts\":{\"a\":{\"isReadOnly\":${FM_READONLY:-false}}},\"primaryAccounts\":{\"urn:ietf:params:jmap:mail\":\"a\",\"urn:ietf:params:jmap:submission\":\"a\"}}" ;;
 esac`,
@@ -116,6 +116,7 @@ func (b gwBox) setup(args ...string) (string, bool) {
 // PATH of the root helpers replaced.
 func gwScript(b gwBox, path string) string {
 	b.t.Helper()
+	b.write("repo/cmd/trugw/llm.go", "\"claude-opus-5-6\": {},\n\"some/model-1.2\": {},\n")
 	b.write("repo/util/starters.txt", "# the first is the default\ntrureact\n\ntruerp # another\n")
 	for _, name := range []string{"util/setup-gateway.sh", "util/gateway/firewall", "util/gateway/renew-cert",
 		"cmd/trugw/k8s/gateway.yaml", "cmd/trugw/k8s/proxy.yaml"} {
@@ -340,32 +341,42 @@ echo "a: cloud DISABLED by the agent, connection 12345678"
 	}
 }
 
-func TestSetupGatewayClaudeKey(t *testing.T) {
+func TestSetupGatewayAIKey(t *testing.T) {
 	const key = "sk-ant-s3cret-key"
 	b := newGWBox(t)
-	for _, env := range []string{"", "CLAUDE_API_KEY=replace-with-claude\n"} {
+	for _, env := range []string{"", "ANTHROPIC_BASE_URL=\nANTHROPIC_MODEL=\nANTHROPIC_API_KEY=\n"} {
 		b.write("repo/main/.env", env)
 		os.Remove(filepath.Join(b.dir, "applied"))
-		if out, ok := b.setup(gwArgs...); !ok || !strings.Contains(out, "will be off") || strings.Contains(b.read("applied"), `"CLAUDE_API_KEY"`) {
+		if out, ok := b.setup(gwArgs...); !ok || !strings.Contains(out, "will be off") || strings.Contains(b.read("applied"), `"ANTHROPIC_API_KEY"`) {
 			t.Fatalf("without a key the rest must be installed:\n%s", out)
 		}
 	}
-	b.write("repo/main/.env", "X=1\nCLAUDE_API_KEY=\""+key+"\"\n")
+	b.write("repo/main/.env", "X=1\nANTHROPIC_API_KEY=\""+key+"\"\n")
 	out, ok := b.setup(gwArgs...)
 	if !ok || strings.Contains(out, key) || strings.Contains(b.read("calls"), key) {
 		t.Fatalf("the key must never be printed or be a command argument:\n%s", out)
 	}
-	if !strings.Contains(b.read("applied"), `"CLAUDE_API_KEY": "`+key+`"`) || !strings.Contains(b.read("curl.stdin"), key) {
+	if !strings.Contains(b.read("applied"), `"ANTHROPIC_API_KEY": "`+key+`"`) || !strings.Contains(b.read("curl.stdin"), key) {
 		t.Error("the key must be tried and reach the gateway's Secret")
 	}
 	if !strings.Contains(b.read("calls"), "claude-opus-5-6") {
 		t.Error("the key must be tried with the model of the gateway")
 	}
-	b.env = append(b.env, "CLAUDE_STATUS=401")
-	if out, ok := b.setup(gwArgs...); ok || !strings.Contains(out, "refuses CLAUDE_API_KEY") {
+	b.write("repo/main/.env", "ANTHROPIC_BASE_URL=https://ai.example.com/v1/\nANTHROPIC_MODEL=some/model-1.2\nANTHROPIC_API_KEY="+key+"\n")
+	if out, ok := b.setup(gwArgs...); !ok || !strings.Contains(b.read("calls"), "https://ai.example.com/v1/messages") ||
+		!strings.Contains(b.read("applied"), `"ANTHROPIC_BASE_URL": "https://ai.example.com"`) || !strings.Contains(b.read("applied"), `"ANTHROPIC_MODEL": "some/model-1.2"`) {
+		t.Errorf("another AI:\n%s", out)
+	}
+	b.write("repo/main/.env", "ANTHROPIC_MODEL=unknown\nANTHROPIC_API_KEY="+key+"\n")
+	if out, ok := b.setup(gwArgs...); ok || !strings.Contains(out, "price of unknown") {
+		t.Errorf("a model without a price must stop the script:\n%s", out)
+	}
+	b.write("repo/main/.env", "ANTHROPIC_API_KEY="+key+"\n")
+	b.env = append(b.env, "AI_STATUS=401")
+	if out, ok := b.setup(gwArgs...); ok || !strings.Contains(out, "refuses ANTHROPIC_API_KEY") {
 		t.Errorf("a refused key must stop the script:\n%s", out)
 	}
-	b.env = append(b.env, "CLAUDE_STATUS=402")
+	b.env = append(b.env, "AI_STATUS=402")
 	if out, ok := b.setup(gwArgs...); !ok || !strings.Contains(out, "will wait") {
 		t.Errorf("no credit is only a warning:\n%s", out)
 	}

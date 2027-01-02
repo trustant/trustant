@@ -397,6 +397,6 @@ func customNotice(cfg Config, r Request, a Account, bill string, err error) Mail
 
 func noCreditNotice(cfg Config) Mail {
 	return operatorMail(cfg, "Trustant customizations are stopped: the AI has no credit", fmt.Sprintf(
-		"The Anthropic API refuses the calls of %s: no credit, a spend limit reached, or a key that is not valid. New customizations are refused, and the ones already activated wait up to 3 days.\n\nAdd credit, or change CLAUDE_API_KEY in main/.env and run util/setup-gateway.sh again. They start again by themselves within 15 minutes.\n",
+		"The AI refuses the calls of %s: no credit, a spend limit reached, or a key that is not valid. New customizations are refused, and the ones already activated wait up to 3 days.\n\nAdd credit, or change ANTHROPIC_API_KEY in main/.env and run util/setup-gateway.sh again. They start again by themselves within 15 minutes.\n",
 		cfg.Domain))
 }

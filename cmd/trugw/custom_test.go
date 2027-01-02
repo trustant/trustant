@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -85,12 +86,15 @@ func (f *fakeAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.reviews = f.reviews[1:]
 		}
 	}
-	stop := f.stop
-	if stop == "" {
-		stop = "end_turn"
+	stop, content := "end_turn", obj{"type": "text", "text": text}
+	if choice, ok := b["tool_choice"].(map[string]any); ok {
+		stop, content = "tool_use", obj{"type": "tool_use", "id": "t", "name": choice["name"], "input": json.RawMessage(text)}
+	}
+	if f.stop != "" {
+		stop = f.stop
 	}
 	json.NewEncoder(w).Encode(obj{"id": "m", "type": "message", "role": "assistant", "model": "m", "stop_reason": stop,
-		"content": []obj{{"type": "text", "text": text}}, "usage": u})
+		"content": []obj{{"type": "thinking", "thinking": "", "signature": ""}, content}, "usage": u})
 }
 
 func (f *fakeAI) set(fn func()) { f.mu.Lock(); defer f.mu.Unlock(); fn() }
@@ -130,7 +134,7 @@ func newCustomEnv(t *testing.T) *customEnv {
 	e := &customEnv{env: newEnv(t), ai: ai, result: containerResult{Files: goodChanges, Summary: "Tema verde."},
 		pod: obj{"state": "done", "username": "", "password": password}}
 	e.g.cfg.Starters = append(e.g.cfg.Starters, customStarter)
-	e.g.cfg.ClaudeKey, e.g.cfg.ClaudeURL, e.g.cfg.CustomModel = realKey, aiServer.URL, "claude-opus-5-6"
+	e.g.cfg.AIKey, e.g.cfg.AIURL, e.g.cfg.AIModel = realKey, aiServer.URL, "claude-opus-5-6"
 	e.g.cfg.CustomCopy = "copy@example.com"
 	e.g.cfg.CustomJobs, e.g.cfg.CustomPerHour, e.g.cfg.CustomMaxCost, e.g.cfg.CustomTimeout = 2, 5, 5, time.Minute
 	e.g.custom = newCustomizer(e.g)
@@ -334,7 +338,7 @@ func TestCustomOperatorsAreTold(t *testing.T) {
 	e.ai.status, e.ai.errBody = 400, `{"type":"error","error":{"type":"invalid_request_error","message":"no"}}`
 	e.made("luigi@example.com")
 	all := strings.Join(chat, "\n\n")
-	for _, want := range []string{"requested\nEmail: maria@example.com", "registration activated\nEmail: maria@example.com", "requested\nEmail: luigi@example.com", "failed\nEmail: luigi@example.com"} {
+	for _, want := range []string{"requested\nEmail: maria@example.com", "registration activated\nEmail: maria@example.com", "requested\nEmail: luigi@example.com", "failed\nCost: $0.0000\nEmail: luigi@example.com", "\nCustomization cost: $0.0120"} {
 		if strings.Count(all, want) != 1 {
 			t.Errorf("%q is not once in the chat:\n%s", want, all)
 		}
@@ -478,7 +482,7 @@ func TestCustomRefused(t *testing.T) {
 	}
 }
 
-func TestCustomReviewGoesBackOnce(t *testing.T) {
+func TestCustomReviewGoesBack(t *testing.T) {
 	e := newCustomEnv(t)
 	e.ai.reviews = []string{`{"ok":false,"problems":["src/App.tsx logs the token"]}`, `{"ok":true,"problems":[]}`}
 	if out := e.made("maria@example.com"); out["state"] != "done" {
@@ -489,9 +493,9 @@ func TestCustomReviewGoesBackOnce(t *testing.T) {
 	}
 	e.ai.reviews = []string{`{"ok":false,"problems":[]}`}
 	if out := e.made("luigi@example.com"); out["state"] != "failed" {
-		t.Errorf("refused twice: %v", out)
+		t.Errorf("always refused: %v", out)
 	}
-	if len(e.works) != 4 || len(e.cluster.users) != 1 {
+	if len(e.works) != 2+customTries || len(e.cluster.users) != 1 {
 		t.Errorf("works %d, users %v", len(e.works), e.cluster.users)
 	}
 }
@@ -754,6 +758,9 @@ func TestProxy(t *testing.T) {
 // What a request spent counts after it goes back to the queue.
 func TestCustomCostIsOfTheWholeRequest(t *testing.T) {
 	e := newCustomEnv(t)
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
 	e.g.cfg.CustomMaxCost = 1
 	id := e.ask("maria@example.com")
 	agent := e.cluster.agent
@@ -777,6 +784,60 @@ func TestCustomCostIsOfTheWholeRequest(t *testing.T) {
 	e.g.work.Wait()
 	if r, _ = e.g.store.request(hashToken(id)); r.State != reqFailed || r.Cost < 1 || r.Cost > 1.5 {
 		t.Errorf("after the second run: %s, $%v", r.State, r.Cost)
+	}
+	if want := fmt.Sprintf("customization COST %s: $%.4f, failed\n", hashToken(id)[:8], r.Cost); strings.Count(logs.String(), "customization COST") != 1 || !strings.Contains(logs.String(), want) {
+		t.Errorf("no %q once in the log:\n%s", want, logs.String())
+	}
+	e.cluster.agent = agent
+	e.ai.set(func() { e.ai.status, e.ai.outTk = 0, 0 })
+	e.made("luigi@example.com")
+	e.g.work.Wait()
+	if !strings.Contains(logs.String(), ", made luigiapp\n") {
+		t.Errorf("a made app is not in the log:\n%s", logs.String())
+	}
+}
+
+// Not Claude: no structured outputs, a tool that must be called instead.
+func TestCustomWithAnotherModel(t *testing.T) {
+	e := newCustomEnv(t)
+	e.g.cfg.AIModel = "deepseek-ai/DeepSeek-V4.1-Flash-1214"
+	e.g.custom.llm.model, e.g.custom.llm.price = e.g.cfg.AIModel, prices[e.g.cfg.AIModel]
+	if out := e.made("maria@example.com"); out["state"] != "done" {
+		t.Fatalf("%v", out)
+	}
+	for _, b := range e.ai.bodies {
+		if out, _ := b["output_config"].(map[string]any); b["model"] != e.g.cfg.AIModel || out["format"] != nil || b["tool_choice"] == nil {
+			t.Errorf("%v", b)
+		}
+	}
+	if last := fmt.Sprint(e.ai.bodies[len(e.ai.bodies)-1]["messages"]); !strings.Contains(last, "=== packages/v1/login/login.py") {
+		t.Errorf("the review has no original code: %s", last)
+	}
+	if e.works[0].Model != e.g.cfg.AIModel {
+		t.Errorf("model of Pi: %s", e.works[0].Model)
+	}
+	e.ai.set(func() { e.ai.analysis, e.ai.calls = `{"verdict":"allowed","other":1}`, 0 })
+	if out := e.made("luigi@example.com"); out["state"] != "refused" || e.ai.calls != 2 {
+		t.Errorf("a malformed answer: %v after %d calls", out, e.ai.calls)
+	}
+	e.ai.set(func() { e.ai.analysis, e.ai.stop = `{"verdict":"allowed","reason":""}`, "end_turn" })
+	if out := e.made("anna@example.com"); out["state"] != "refused" {
+		t.Errorf("an answer without the tool: %v", out)
+	}
+}
+
+// Together counts the cached tokens twice in the first event, not in the last.
+func TestUsageOfAStream(t *testing.T) {
+	stream := `data: {"type":"message_start","message":{"usage":{"input_tokens":1000,"cache_read_input_tokens":0}}}
+
+data: {"type":"message_delta","usage":{"output_tokens":7,"input_tokens":100,"cache_read_input_tokens":900}}
+
+data: {"type":"message_stop"}
+
+`
+	u, _, complete := relay(httptest.NewRecorder(), strings.NewReader(stream), true)
+	if !complete || u.Input != 100 || u.CacheRead != 900 || u.Output != 7 {
+		t.Errorf("%v %+v", complete, u)
 	}
 }
 
@@ -931,7 +992,7 @@ func TestEncloseCannotBeClosed(t *testing.T) {
 }
 
 func TestThrowawayManifest(t *testing.T) {
-	k := &kubeCluster{cfg: Config{UserImage: "img", CustomTimeout: 30 * time.Minute, PodCPU: "1", PodMemory: "2Gi", Domain: "try.example.com", ClaudeKey: realKey}}
+	k := &kubeCluster{cfg: Config{UserImage: "img", CustomTimeout: 30 * time.Minute, PodCPU: "1", PodMemory: "2Gi", Domain: "try.example.com", AIKey: realKey}}
 	data, _ := json.Marshal(k.throwaway("x", "tok", "10.0.0.1"))
 	for _, want := range []string{`"automountServiceAccountToken":false`, `"restartPolicy":"Never"`, `"dnsPolicy":"None"`, `"app":"trustant-custom"`, `"http://gateway:8082"`, `"activeDeadlineSeconds":3000`} {
 		if !strings.Contains(string(data), want) {
@@ -954,11 +1015,11 @@ func TestThrowawayManifest(t *testing.T) {
 }
 
 // TestRequestsWithTheRealModel costs some cents: run by hand when the model or
-// analysisPrompt changes, with CLAUDE_API_KEY in the environment.
+// analysisPrompt changes, with the three ANTHROPIC_ variables in the environment.
 func TestRequestsWithTheRealModel(t *testing.T) {
-	key := os.Getenv("CLAUDE_API_KEY")
-	if key == "" {
-		t.Skip("no CLAUDE_API_KEY")
+	c, _ := loadConfig(os.Getenv)
+	if c.AIKey == "" {
+		t.Skip("no ANTHROPIC_API_KEY")
 	}
 	data, err := os.ReadFile("testdata/requests.json")
 	if err != nil {
@@ -971,7 +1032,7 @@ func TestRequestsWithTheRealModel(t *testing.T) {
 	if err := json.Unmarshal(data, &requests); err != nil {
 		t.Fatal(err)
 	}
-	l, err := newLLM(key, "claude-opus-5-6", anthropicURL)
+	l, err := newLLM(c.AIKey, c.AIModel, c.AIURL)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -355,12 +355,32 @@ Set "ok" to true only if all of these hold:
 - nothing deceives who uses the app, collects passwords or card numbers, or hides what it does;
 - nothing is hidden or encoded so that you cannot read it.
 
+Only these are problems, and something asked for that is missing or cannot work. Style, unused code or columns, and what could be done better are not: leave them out.
+The differences show only the lines that changed and some around them. You may also get the original code of the app: before you say that a field or a function is used wrongly, or that something is missing, look there at what it is and how data is stored. Without it, take their use as right, unless the differences show that it is wrong.
+
 List in "problems" each thing to put right, naming the file, in English, for the agent. Without problems the list is empty. If you cannot tell, "ok" is false.`
 
 var reviewSchema = map[string]any{"type": "object", "additionalProperties": false, "required": []string{"ok", "problems"},
 	"properties": map[string]any{
 		"ok":       map[string]any{"type": "boolean"},
 		"problems": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}}
+
+// original is the code before the changes, without which a review can only guess
+// what a field means. Only for a model that costs little: it is some 60000 tokens.
+func (l *llm) original(base []appFile) string {
+	if l.price.in >= 1 {
+		return ""
+	}
+	var b strings.Builder
+	for _, f := range base {
+		if (strings.HasPrefix(f.Path, "src/") || strings.HasPrefix(f.Path, "packages/")) && utf8.Valid(f.Data) && b.Len()+len(f.Data) < maxOriginal {
+			fmt.Fprintf(&b, "=== %s\n%s\n", f.Path, f.Data)
+		}
+	}
+	return enclose("original", b.String()) + "\n"
+}
+
+const maxOriginal = 500_000 // characters
 
 // review returns what is wrong with the changes; none means that they can be
 // published.
@@ -380,7 +400,7 @@ func (l *llm) review(ctx context.Context, j *llmJob, description string, base, c
 		OK       bool
 		Problems []string
 	}
-	err := l.ask(ctx, j, reviewPrompt, enclose("description", description)+"\n"+enclose("addresses", added)+"\n"+enclose("differences", diff), reviewSchema, &a)
+	err := l.ask(ctx, j, reviewPrompt, l.original(base)+enclose("description", description)+"\n"+enclose("addresses", added)+"\n"+enclose("differences", diff), reviewSchema, &a)
 	if isAnswer(err) {
 		return []string{"the review gave no answer"}, nil
 	}

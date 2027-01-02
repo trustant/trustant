@@ -1124,7 +1124,7 @@ func TestPages(t *testing.T) {
 		}
 	}
 	resp, body = e.get(e.srv.Client(), e.srv.URL+"/privacy")
-	for _, want := range []string{"<h1>Privacy Policy</h1>", "Last updated: January 2027", "12. The Trustant test service", "sent to <b>Anthropic</b>", "Your Rights (GDPR)", "privacy@nuvolaris.io"} {
+	for _, want := range []string{"<h1>Privacy Policy</h1>", "Last updated: January 2027", "12. The Trustant test service", "sent to <b>Together AI</b>", "Your Rights (GDPR)", "privacy@nuvolaris.io"} {
 		if resp.StatusCode != 200 || !strings.Contains(body, want) {
 			t.Errorf("the privacy policy (%d) lacks %q", resp.StatusCode, want)
 		}
