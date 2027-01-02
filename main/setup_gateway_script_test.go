@@ -62,6 +62,7 @@ else cat >"$BOX/cron.new"; mv "$BOX/cron.new" "$BOX/cron"; fi`,
 esac
 cat >>"$BOX/curl.stdin"
 case "$*" in
+  *api.anthropic.com*) printf '{"error":{"message":"from Anthropic"}}\n%s' "${CLAUDE_STATUS:-200}" ;;
   *Identity/get*) echo '{"methodResponses":[["Identity/get",{"list":[{"email":"noreply@trustant.ai"},{"email":"*@example.org"}]},"0"]]}' ;;
   *) [ -n "$FM_REFUSED" ] || echo "{\"apiUrl\":\"https://api.fastmail.com/jmap/api/\",\"accounts\":{\"a\":{\"isReadOnly\":${FM_READONLY:-false}}},\"primaryAccounts\":{\"urn:ietf:params:jmap:mail\":\"a\",\"urn:ietf:params:jmap:submission\":\"a\"}}" ;;
 esac`,
@@ -336,5 +337,36 @@ echo "a: cloud DISABLED by the agent, connection 12345678"
 	want := "k3s kubectl -n trustant-gateway logs deployment/trugw --tail=200\nk3s kubectl -n trustant-gateway logs deployment/trugw --tail=-1\n"
 	if string(args) != want {
 		t.Errorf("kubectl calls:\n%s", args)
+	}
+}
+
+func TestSetupGatewayClaudeKey(t *testing.T) {
+	const key = "sk-ant-s3cret-key"
+	b := newGWBox(t)
+	for _, env := range []string{"", "CLAUDE_API_KEY=replace-with-claude\n"} {
+		b.write("repo/main/.env", env)
+		os.Remove(filepath.Join(b.dir, "applied"))
+		if out, ok := b.setup(gwArgs...); !ok || !strings.Contains(out, "will be off") || strings.Contains(b.read("applied"), `"CLAUDE_API_KEY"`) {
+			t.Fatalf("without a key the rest must be installed:\n%s", out)
+		}
+	}
+	b.write("repo/main/.env", "X=1\nCLAUDE_API_KEY=\""+key+"\"\n")
+	out, ok := b.setup(gwArgs...)
+	if !ok || strings.Contains(out, key) || strings.Contains(b.read("calls"), key) {
+		t.Fatalf("the key must never be printed or be a command argument:\n%s", out)
+	}
+	if !strings.Contains(b.read("applied"), `"CLAUDE_API_KEY": "`+key+`"`) || !strings.Contains(b.read("curl.stdin"), key) {
+		t.Error("the key must be tried and reach the gateway's Secret")
+	}
+	if !strings.Contains(b.read("calls"), "claude-opus-5-6") {
+		t.Error("the key must be tried with the model of the gateway")
+	}
+	b.env = append(b.env, "CLAUDE_STATUS=401")
+	if out, ok := b.setup(gwArgs...); ok || !strings.Contains(out, "refuses CLAUDE_API_KEY") {
+		t.Errorf("a refused key must stop the script:\n%s", out)
+	}
+	b.env = append(b.env, "CLAUDE_STATUS=402")
+	if out, ok := b.setup(gwArgs...); !ok || !strings.Contains(out, "will wait") {
+		t.Errorf("no credit is only a warning:\n%s", out)
 	}
 }

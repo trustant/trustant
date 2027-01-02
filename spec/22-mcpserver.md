@@ -378,6 +378,9 @@ With `TRUSTANT_HOSTED=1` the server is the pod of one user behind the public gat
 - The tools of §3a, §3b and the publish view (§7a) are not registered, and the instructions do not name them.
 - The workbench view (§6a) has no PUBLISH tab: the server lists it in `window.TRUSTANT_HIDDEN_TABS` of the shell page, and `view_page {id: "publish"}` is refused. The other tabs are unchanged, ENV included: a save redeploys the functions. `app_publish` deploys with the development values; the production ones are not used.
 - `app_publish` takes no arguments and opens no view: it runs `ops ide deploy` as the app's user and returns `{app, state, url}`. After 200 s it answers `state: "running"` and `publish_status` gives the result. A failed frontend build (`build process exited with code N`) is a failed publish.
+- **Customizations** (`hostedcustom.go`, [392-custom-request.md](392-custom-request.md)). With `TRUSTANT_HOSTED_CUSTOM=1` the first start waits for the customized sources, which the gateway sends to
+  `POST /custom` with the pod's token; then the app gets its own `USERNAME` and `PASSWORD`, is published and its login tried; `GET /custom` says how it goes. With `TRUSTANT_CUSTOMIZE=1` the program is
+  not a server: it runs Pi once on a copy of the starter, sends the result to the gateway and ends.
 
 ## 8. Instructions and resources
 

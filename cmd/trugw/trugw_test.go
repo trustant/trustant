@@ -59,6 +59,9 @@ type fakeCluster struct {
 	failDel  int // deletions that fail before one works
 	failList bool
 	cleaned  []string
+	custom   http.HandlerFunc         // /custom of a pod, behind its token
+	agent    func(name, token string) // what a throwaway pod does
+	throws   map[string]bool          // the throwaway pods there are
 }
 
 func newFakeCluster(t *testing.T) *fakeCluster {
@@ -139,6 +142,10 @@ func (f *fakeCluster) CreatePod(_ context.Context, a Account, _ string) error {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		if r.URL.Path == "/custom" && a.Custom {
+			f.custom(w, r)
+			return
+		}
 		h.ServeHTTP(w, r)
 	}))
 	return nil
@@ -177,6 +184,39 @@ func (f *fakeCluster) PodURL(name string) string {
 		return s.URL
 	}
 	return "http://127.0.0.1:1"
+}
+
+func (f *fakeCluster) CreateThrowaway(_ context.Context, name, token string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.throws == nil {
+		f.throws = map[string]bool{}
+	}
+	f.throws[name] = true
+	go f.agent(name, token)
+	return nil
+}
+
+func (f *fakeCluster) ThrowawayEnded(_ context.Context, name string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return !f.throws[name], nil
+}
+
+func (f *fakeCluster) DeleteThrowaway(_ context.Context, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.throws, name)
+	return nil
+}
+
+func (f *fakeCluster) Throwaways(context.Context) (names []string, _ error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for n := range f.throws {
+		names = append(names, n)
+	}
+	return names, nil
 }
 
 type fakeMail struct {
@@ -1084,7 +1124,7 @@ func TestPages(t *testing.T) {
 		}
 	}
 	resp, body = e.get(e.srv.Client(), e.srv.URL+"/privacy")
-	for _, want := range []string{"<h1>Privacy Policy</h1>", "Last updated: August 2026", "Your Rights (GDPR)", "privacy@nuvolaris.io"} {
+	for _, want := range []string{"<h1>Privacy Policy</h1>", "Last updated: January 2027", "12. The Trustant test service", "sent to <b>Anthropic</b>", "Your Rights (GDPR)", "privacy@nuvolaris.io"} {
 		if resp.StatusCode != 200 || !strings.Contains(body, want) {
 			t.Errorf("the privacy policy (%d) lacks %q", resp.StatusCode, want)
 		}

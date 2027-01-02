@@ -219,52 +219,68 @@ func codeMail(cfg Config, email, code string) Mail {
 
 const noRequest = "If you did not ask for this code, ignore this email, and never give the code to anybody."
 
-// codeHTML has the look of the mails of the website (cloudflare/shop/mail.js
-// there): mail clients drop <style>, so one 600 px table with inline styles.
+// mailBox is a framed part of a mail; its content is HTML.
+func mailBox(inner string) string {
+	return `<tr><td style="padding:0 40px 32px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fbf7f4;border:1px solid #efe6df;border-radius:12px;">` +
+		`<tr><td style="padding:18px 20px;font-size:14px;line-height:1.6;color:` + mailInk + `;">` + inner + `</td></tr></table></td></tr>`
+}
+
+const (
+	mailOrange = "#f26a21"
+	mailInk    = "#1f2328"
+	mailMuted  = "#6b7178"
+)
+
+const keepBoxHTML = `<strong style="font-size:18px;">` + freeDays + `</strong><p style="margin:8px 0 0;font-size:16px;line-height:1.6;"><a href="` + devKitURL + `" style="color:` + mailOrange + `;font-weight:700;">` + buyKit + `</a> (€99/year) to keep the app and additionally get to:</p>` +
+	`<ul style="margin:8px 0 0;padding-left:20px;font-size:16px;line-height:1.6;"><li>Build multiple apps on your machine</li><li>Use local AI to build apps</li><li>Package your apps to publish them on your own servers</li></ul><p style="margin:8px 0 0;">` + keepApp + `</p>`
+
+func codeBoxHTML(code string) string {
+	return `<tr><td align="center" style="padding:0 40px 32px;">
+      <div style="display:inline-block;background:#fbf7f4;border:2px solid ` + mailOrange + `;border-radius:12px;padding:14px 20px 14px 32px;font-family:'SFMono-Regular',Menlo,Consolas,monospace;font-size:36px;font-weight:700;letter-spacing:12px;color:` + mailInk + `;">` + html.EscapeString(code) + `</div>
+    </td></tr>
+    `
+}
+
 func codeHTML(code, terms string) string {
-	const (
-		orange = "#f26a21"
-		ink    = "#1f2328"
-		muted  = "#6b7178"
-	)
 	step := func(n, text string) string {
-		return `<tr><td valign="top" style="padding:0 12px 8px 0;color:` + orange + `;font-weight:700;">` + n + `</td><td style="padding:0 0 8px;">` + text + `</td></tr>`
+		return `<tr><td valign="top" style="padding:0 12px 8px 0;color:` + mailOrange + `;font-weight:700;">` + n + `</td><td style="padding:0 0 8px;">` + text + `</td></tr>`
 	}
-	box := func(inner string) string {
-		return `<tr><td style="padding:0 40px 32px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fbf7f4;border:1px solid #efe6df;border-radius:12px;">` +
-			`<tr><td style="padding:18px 20px;font-size:14px;line-height:1.6;color:` + ink + `;">` + inner + `</td></tr></table></td></tr>`
-	}
+	return mailHTML("Your Trustant activation code", "Enter the code to connect Trustant to Claude.", "Your activation code",
+		"Enter it in the page where you connect Trustant. It is valid for 15 minutes.", codeBoxHTML(code)+
+			mailBox(`<table role="presentation" cellpadding="0" cellspacing="0" style="font-size:16px;line-height:1.6;color:`+mailInk+`;">`+
+				step("1", "Enter the code")+
+				step("2", "When your app is ready, confirm: you go back to Claude")+
+				step("3", "In a new chat, ask: <strong>Show Trustant app</strong>")+
+				step("4", "Then build what you want")+`</table>`)+`
+    `+mailBox(keepBoxHTML), terms, noRequest)
+}
+
+// mailHTML has the look of the mails of the website (cloudflare/shop/mail.js
+// there): mail clients drop <style>, so one 600 px table with inline styles.
+// All but the table rows of body is text.
+func mailHTML(title, preview, heading, intro, body, terms, closing string) string {
 	e := html.EscapeString
 	return `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your Trustant activation code</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>` + e(title) + `</title></head>
 <body style="margin:0;padding:0;background:#f3efeb;">
-<div style="display:none;max-height:0;overflow:hidden;">Enter the code to connect Trustant to Claude.</div>
+<div style="display:none;max-height:0;overflow:hidden;">` + e(preview) + `</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3efeb;">
 <tr><td align="center" style="padding:32px 12px;">
   <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:16px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;">
     <tr><td align="center" style="background:#17120f;padding:32px 24px;">
       <img src="https://trustant.ai/img/logo-trustant-ai-white.png" width="240" alt="Trustant" style="display:block;border:0;width:240px;height:auto;color:#ffffff;">
     </td></tr>
-    <tr><td style="height:4px;background:` + orange + `;font-size:0;line-height:0;">&nbsp;</td></tr>
-    <tr><td style="padding:40px 40px 8px;color:` + ink + `;">
+    <tr><td style="height:4px;background:` + mailOrange + `;font-size:0;line-height:0;">&nbsp;</td></tr>
+    <tr><td style="padding:40px 40px 8px;color:` + mailInk + `;">
       <p style="margin:0 0 16px;font-size:16px;">Hello,</p>
-      <h1 style="margin:0 0 16px;font-size:26px;line-height:1.25;font-weight:700;">Your activation code</h1>
-      <p style="margin:0 0 28px;font-size:16px;line-height:1.6;color:` + muted + `;">Enter it in the page where you connect Trustant. It is valid for 15 minutes.</p>
+      <h1 style="margin:0 0 16px;font-size:26px;line-height:1.25;font-weight:700;">` + e(heading) + `</h1>
+      <p style="margin:0 0 28px;font-size:16px;line-height:1.6;color:` + mailMuted + `;">` + e(intro) + `</p>
     </td></tr>
-    <tr><td align="center" style="padding:0 40px 32px;">
-      <div style="display:inline-block;background:#fbf7f4;border:2px solid ` + orange + `;border-radius:12px;padding:14px 20px 14px 32px;font-family:'SFMono-Regular',Menlo,Consolas,monospace;font-size:36px;font-weight:700;letter-spacing:12px;color:` + ink + `;">` + e(code) + `</div>
-    </td></tr>
-    ` + box(`<table role="presentation" cellpadding="0" cellspacing="0" style="font-size:16px;line-height:1.6;color:`+ink+`;">`+
-		step("1", "Enter the code")+
-		step("2", "When your app is ready, confirm: you go back to Claude")+
-		step("3", "In a new chat, ask: <strong>Show Trustant app</strong>")+
-		step("4", "Then build what you want")+`</table>`) + `
-    ` + box(`<strong style="font-size:18px;">`+freeDays+`</strong><p style="margin:8px 0 0;font-size:16px;line-height:1.6;"><a href="`+devKitURL+`" style="color:`+orange+`;font-weight:700;">`+buyKit+`</a> (€99/year) to keep the app and additionally get to:</p>`+
-		`<ul style="margin:8px 0 0;padding-left:20px;font-size:16px;line-height:1.6;"><li>Build multiple apps on your machine</li><li>Use local AI to build apps</li><li>Package your apps to publish them on your own servers</li></ul><p style="margin:8px 0 0;">`+keepApp+`</p>`) + `
-    <tr><td style="padding:0 40px 40px;font-size:14px;line-height:1.6;color:` + muted + `;"><strong style="color:` + ink + `;">` + e(testWarning) + `</strong> <a href="` + e(terms) + `" style="color:` + orange + `;">Terms of use</a>.<br>` + noRequest + `</td></tr>
-    <tr><td style="padding:20px 40px;border-top:1px solid #eeeeee;font-size:12px;line-height:1.6;color:` + muted + `;">
-      Trustant by Nuvolaris &middot; <a href="https://trustant.ai" style="color:` + muted + `;">trustant.ai</a>
+    ` + body + `
+    <tr><td style="padding:0 40px 40px;font-size:14px;line-height:1.6;color:` + mailMuted + `;"><strong style="color:` + mailInk + `;">` + e(testWarning) + `</strong> <a href="` + e(terms) + `" style="color:` + mailOrange + `;">Terms of use</a>.<br>` + e(closing) + `</td></tr>
+    <tr><td style="padding:20px 40px;border-top:1px solid #eeeeee;font-size:12px;line-height:1.6;color:` + mailMuted + `;">
+      Trustant by Nuvolaris &middot; <a href="https://trustant.ai" style="color:` + mailMuted + `;">trustant.ai</a>
     </td></tr>
   </table>
 </td></tr>
@@ -289,4 +305,87 @@ func fullNotice(cfg Config) Mail {
 	return operatorMail(cfg, "Trustant is full: nobody can register", fmt.Sprintf(
 		"%s has %d accounts, its maximum, and refuses new registrations.\n\nRemove some users, on the server:\nutil/delete-user.sh <name>\n\nor raise MAX_ACCOUNTS in /etc/trustant/gateway.env and run util/setup-gateway.sh again.\n",
 		cfg.Domain, cfg.MaxAccounts))
+}
+
+// ---------------------------------------------------------------------------
+// Customizations (custom.go)
+// ---------------------------------------------------------------------------
+
+const (
+	customFooter = "You get this email because this address asked for a customized app."
+	sendAgain    = "You can send a new request with this same email."
+)
+
+// mailText is the text form of a mail of ours.
+func mailText(cfg Config, body, closing string) string {
+	return body + "\n\n--\n" + testWarning + "\nTerms of use: " + cfg.BaseURL + "/terms\n" + closing + "\n\nTrustant by Nuvolaris\n"
+}
+
+func customCodeMail(cfg Config, email, code string) Mail {
+	const intro = "Enter it in the page where you described your app. It is valid for 15 minutes. Then we customize the app and mail you its address: you can close the page."
+	return Mail{To: email, Subject: code + " is your Trustant activation code",
+		Text: mailText(cfg, "Your Trustant activation code is: "+code+"\n\n"+intro, noRequest),
+		HTML: mailHTML("Your Trustant activation code", "Enter the code to have your app customized.", "Your activation code", intro, codeBoxHTML(code), cfg.BaseURL+"/terms", noRequest)}
+}
+
+// customDoneMail is the only place where the password is.
+func customDoneMail(cfg Config, r Request, made customApp) Mail {
+	link := cfg.appURL(made.account.Name)
+	const intro = "We customized the app as you asked, and published it."
+	const next = "To change it again, connect Trustant to Claude with this same email: "
+	e := html.EscapeString
+	summary, summaryHTML := "", ""
+	if made.summary != "" {
+		summary = "What was done: " + made.summary + "\n\n"
+		summaryHTML = mailBox(`<strong>What was done</strong><br>` + e(made.summary))
+	}
+	return Mail{To: r.To, Subject: "Your customized app is ready",
+		Text: mailText(cfg, intro+"\n\nAddress: "+link+"\nUser name: "+made.username+"\nPassword: "+made.password+"\n\n"+summary+
+			next+cfg.BaseURL+"\n\n"+freeDays+". "+buyKit+" (€99/year): "+devKitURL+"\n"+keepApp, customFooter),
+		HTML: mailHTML("Your customized app is ready", "The address and the credentials of your app.", "Your app is ready", intro,
+			mailBox(`<p style="margin:0 0 12px;font-size:18px;"><a href="`+e(link)+`" style="color:`+mailOrange+`;font-weight:700;">`+e(link)+`</a></p>`+
+				`<span style="font-size:16px;">User name: <strong>`+e(made.username)+`</strong><br>Password: <strong>`+e(made.password)+`</strong></span>`)+
+				summaryHTML+mailBox(e(next)+`<a href="`+e(cfg.BaseURL)+`" style="color:`+mailOrange+`;">`+e(cfg.Domain)+`</a>`)+mailBox(keepBoxHTML),
+			cfg.BaseURL+"/terms", customFooter)}
+}
+
+func customRefusedMail(cfg Config, r Request, reason string) Mail {
+	const intro = "We cannot make the customization you asked for."
+	return Mail{To: r.To, Subject: "Your app was not customized",
+		Text: mailText(cfg, intro+"\n\n"+reason+"\n\n"+sendAgain, customFooter),
+		HTML: mailHTML("Your app was not customized", intro, "Your request was refused", intro, mailBox(html.EscapeString(reason)+"<br><br>"+sendAgain), cfg.BaseURL+"/terms", customFooter)}
+}
+
+func customFailedMail(cfg Config, r Request) Mail {
+	const intro = "Something went wrong, and the app you asked for could not be made."
+	return Mail{To: r.To, Subject: "Your app was not customized",
+		Text: mailText(cfg, intro+" "+sendAgain, customFooter),
+		HTML: mailHTML("Your app was not customized", intro, "Your app could not be made", intro, mailBox(sendAgain), cfg.BaseURL+"/terms", customFooter)}
+}
+
+// customNotice tells the operators how a request ended, with its description:
+// abuse shows there. Never the password.
+func customNotice(cfg Config, r Request, a Account, bill string, err error) Mail {
+	outcome, app := "done", ""
+	if err != nil {
+		outcome = err.Error()
+	} else {
+		app = fmt.Sprintf("User name: %s\nApplication: %s\n\nTo back it up and remove it, on the server:\nutil/delete-user.sh %s\n\n", a.Name, cfg.appURL(a.Name), a.Name)
+	}
+	subject := "Trustant customization failed"
+	var refused refusedError
+	switch {
+	case err == nil:
+		subject = "New Trustant customization: " + a.Name
+	case errors.As(err, &refused):
+		subject = "Trustant customization refused"
+	}
+	return operatorMail(cfg, subject, fmt.Sprintf("Customization on %s\n\nEmail: %s\nRequested: %s\nOutcome: %s\nAI: %s\n%s\nDescription:\n%s\n",
+		cfg.Domain, r.To, r.Activated.UTC().Format(whenFormat), outcome, bill, app, r.Description))
+}
+
+func noCreditNotice(cfg Config) Mail {
+	return operatorMail(cfg, "Trustant customizations are stopped: the AI has no credit", fmt.Sprintf(
+		"The Anthropic API refuses the calls of %s: no credit, a spend limit reached, or a key that is not valid. New customizations are refused, and the ones already activated wait up to 3 days.\n\nAdd credit, or change CLAUDE_API_KEY in main/.env and run util/setup-gateway.sh again. They start again by themselves within 15 minutes.\n",
+		cfg.Domain))
 }

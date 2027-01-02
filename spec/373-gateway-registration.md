@@ -11,7 +11,8 @@ replaced by this one at the user's request.)
 
 ## Before release (yours)
 
-The privacy policy is a page of the gateway, `/privacy` (`pages/privacy.html`): the text of the Nuvolaris policy, August 2026.
+The privacy policy is a page of the gateway, `/privacy` (`pages/privacy.html`): the text of the Nuvolaris policy, August 2026, with a section 12 on this
+service, January 2027 (#392).
 
 ## Flow
 
@@ -74,7 +75,7 @@ time if the terms are broken; kept while a Developer Kit subscription (€99/yea
 
 - From the part of the email before the @: lowercase, letters and digits, starting with a letter, padded with `app` to the
   6 characters minimum as today, cut at 16. If taken, append the first free of 1, 2, 3, 4…
-- **One app per email.** An email is stored and compared in its normal form: lower case, without `+<tag>`, and for Gmail
+- **One app per email**, whether it comes from Claude or from a customization ([392-custom-request.md](392-custom-request.md)), whose app its owner opens from Claude with the same email. An email is stored and compared in its normal form: lower case, without `+<tag>`, and for Gmail
   (`@googlemail.com` becomes `@gmail.com`) without the dots before the `@`. Accounts stored before are normalised when the
   gateway starts; the `spec.email` of a `WhiskUser` object is normalised when compared. The activation code is mailed to
   the address as typed.
@@ -109,7 +110,7 @@ util/delete-user.sh <name>
   codes, rotating refresh tokens, only the callbacks of Claude, ChatGPT and the user's own machine. An access token lasts one hour,
   a refresh token 180 days from its last use. Only hashes of the tokens are stored. Removing a user stops them at once, but for the notice above.
 - **A sign-in** (`login`, `accounts.go`) lives in memory under a random id that only its page knows, sent only in request bodies. It
-  lasts one hour, its code 15 minutes and 5 tries. It is used once. After a gateway restart the page says to enter the email
+  lasts one hour, its code 15 minutes and 5 tries (the same check as the customizations of #392). It is used once. After a gateway restart the page says to enter the email
   again.
 - **Endpoints of the page**: `POST /connect/email`, `/connect/code`, `/connect/progress`, `/connect/confirm`, same origin only: the users'
   published pages are on subdomains. `/connect/confirm` validates the OAuth request again.

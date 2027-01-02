@@ -432,7 +432,7 @@ setup does nothing for these, but they are covered when an app is launched.
 ## Upstream Pi setup contract (#71)
 
 This section supersedes earlier nested-Pi-build instructions. Clean `trudev`
-setup installs the exact upstream Pi `1.10.0` package set from
+setup installs the exact upstream Pi `1.12.0` package set from
 `trustant-acp/pi.version` only after matching every entry in
 `trustant-acp/pi.integrity`. It must not initialize or build a Pi source fork,
 consume locally staged Pi tarballs, or rely on host npm caches. The nested

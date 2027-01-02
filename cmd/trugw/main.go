@@ -66,6 +66,15 @@ type Config struct {
 	CleanerURL        string
 	Idle              time.Duration
 	Starters          []string // names of the starters in starterOrg; the first is the default
+
+	// Customizations (custom.go); off without the key.
+	ClaudeKey, CustomModel string
+	ClaudeURL              string
+	GatewayHost            string // of this server, for the throwaway pods
+	CustomJobs             int
+	CustomPerDay           int
+	CustomMaxCost          float64 // dollars, for one request
+	CustomTimeout          time.Duration
 }
 
 const (
@@ -123,7 +132,11 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		NotifyURL:   str("NOTIFY_URL", "https://trustant.ai/v1/notify"),
 		MaxAccounts: num("MAX_ACCOUNTS", 100), MaxPods: num("MAX_PODS", 20),
 		SignupsPerAddr: num("SIGNUPS_PER_ADDRESS", 3), SignupsPerHour: num("SIGNUPS_PER_HOUR", 20),
-		Idle: dur("IDLE", 30*time.Minute),
+		Idle:      dur("IDLE", 30*time.Minute),
+		ClaudeKey: strings.TrimSpace(getenv("CLAUDE_API_KEY")), CustomModel: str("CUSTOM_MODEL", "claude-opus-5-6"), ClaudeURL: str("CLAUDE_URL", anthropicURL),
+		GatewayHost: str("GATEWAY_HOST", "trugw.trustant-gateway.svc.cluster.local"),
+		CustomJobs:  num("CUSTOM_JOBS", 2), CustomPerDay: num("CUSTOM_PER_DAY", 5), CustomMaxCost: float64(num("CUSTOM_MAX_COST", 5)),
+		CustomTimeout: dur("CUSTOM_TIMEOUT", 30*time.Minute),
 	}
 	c.CleanerURL = str("CLEANER_URL", "http://trugw-cleaner."+c.OpsNamespace+".svc.cluster.local:8080")
 	c.BaseURL = "https://" + c.Domain
@@ -154,6 +167,8 @@ type Gateway struct {
 	accesses  *limiter // notified per hour
 	lookupTXT func(ctx context.Context, name string) ([]string, error)
 
+	custom *customizer // nil when it is off
+
 	disabled disabledSet // the connections that use Trustant Desktop instead
 
 	removal sync.Mutex // held while a user is being deleted
@@ -166,11 +181,13 @@ type Gateway struct {
 }
 
 func newGateway(cfg Config, store *Store, cluster Cluster, mail Mailer, now func() time.Time) *Gateway {
-	return &Gateway{cfg: cfg, store: store, cluster: cluster, mail: mail, now: now,
+	g := &Gateway{cfg: cfg, store: store, cluster: cluster, mail: mail, now: now,
 		pods:    newPodManager(cluster, cfg.MaxPods, cfg.Idle, now),
 		signups: newLimiter(time.Hour), mails: newLimiter(time.Hour),
 		accesses: newLimiter(time.Hour), lookupTXT: net.DefaultResolver.LookupTXT,
 		logins: map[string]*login{}, codes: map[string]authCode{}}
+	g.custom = newCustomizer(g)
+	return g
 }
 
 func bearer(r *http.Request) string {
@@ -218,6 +235,13 @@ func (g *Gateway) handler() http.Handler {
 		mux.HandleFunc("POST "+p, open(h))
 		mux.HandleFunc("OPTIONS "+p, open(nil))
 	}
+
+	// mobifatt calls these from its own address.
+	for p, h := range map[string]http.HandlerFunc{"POST /custom": g.handleCustom, "POST /custom/{id}/activate": g.handleActivate, "GET /custom/{id}": g.handleCustomState} {
+		mux.HandleFunc(p, open(h))
+	}
+	mux.HandleFunc("OPTIONS /custom", open(nil))
+	mux.HandleFunc("OPTIONS /custom/", open(nil))
 
 	verifier := func(_ context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
 		if expires, ok := g.goneToken(token); ok {
@@ -314,6 +338,7 @@ func main() {
 	}
 	go func() {
 		g.cleanup(true)
+		g.custom.resume(ctx)
 		tick := time.NewTicker(time.Minute)
 		defer tick.Stop()
 		for {
@@ -321,6 +346,7 @@ func main() {
 			case <-tick.C:
 				g.pods.stopIdle(ctx)
 				g.cleanup(false)
+				g.custom.start()
 				g.disabled.prune(g.now())
 			case <-ctx.Done():
 				return
@@ -329,5 +355,8 @@ func main() {
 	}()
 	log.Printf("trugw for %s on :8080", cfg.Domain)
 	go serve(ctx, localAddr, g.localHandler())
+	if g.custom != nil {
+		go serve(ctx, internalAddr, g.custom.internalHandler())
+	}
 	serve(ctx, ":8080", g.handler())
 }

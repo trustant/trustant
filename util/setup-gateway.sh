@@ -131,6 +131,28 @@ jq -e --arg from "${SENDER,,}" \
   'any(.methodResponses[0][1].list[]?.email | ascii_downcase; . == $from or . == "*@" + ($from | split("@")[1]))' \
   <<<"$identities" &>/dev/null || fail "$SENDER is not an identity of this Fastmail account"
 
+# The key of the customizations (https://<domain>/custom), if there is one. Tried
+# with the model the gateway uses; it goes to curl through stdin too.
+MODEL="$(setting CUSTOM_MODEL)"
+MODEL="${MODEL:-claude-opus-5-6}"
+CLAUDE_KEY="$(sed -n 's/^CLAUDE_API_KEY=//p' main/.env 2>/dev/null | tail -1 | tr -d "\"' \r" || true)"
+[[ "$CLAUDE_KEY" != replace-with-* ]] || CLAUDE_KEY=""
+if [[ -z "$CLAUDE_KEY" ]]; then
+  warn "no CLAUDE_API_KEY in main/.env: https://$DOMAIN/custom will be off"
+else
+  [[ "$CLAUDE_KEY" =~ ^[A-Za-z0-9_-]+$ ]] || fail "CLAUDE_API_KEY in main/.env is not a key"
+  echo "Checking the Anthropic API"
+  answer="$(curl -sS --max-time 60 -K - -w '\n%{http_code}' -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' \
+    --data "{\"model\":\"$MODEL\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Say ok\"}]}" \
+    https://api.anthropic.com/v1/messages <<<"header = \"x-api-key: $CLAUDE_KEY\"")" || fail "cannot reach the Anthropic API"
+  message="$(jq -r '.error.message // empty' <<<"${answer%$'\n'*}" 2>/dev/null || true)"
+  case "${answer##*$'\n'}" in
+    200) ;;
+    401 | 403 | 404) fail "the Anthropic API refuses CLAUDE_API_KEY or the model $MODEL: $message" ;;
+    *) warn "the Anthropic API does not answer now, customizations will wait: $message" ;;
+  esac
+fi
+
 # root_file <path> <mode>: write stdin there, owned by root, in one step.
 root_file() {
   sudo sh -c 'umask 077; mkdir -p "$(dirname "$1")" && cat >"$1.tmp" && chmod "$2" "$1.tmp" && mv -f "$1.tmp" "$1"' sh "$1" "$2"
@@ -217,8 +239,9 @@ fi
 provisioning="$(kube -n openserverless get secret $TOKEN_SECRET -o 'jsonpath={.data.token}' | base64 -d)"
 [[ -n "$provisioning" ]] || fail "the secret $TOKEN_SECRET has no token"
 
-# The secret is every KEY=value of the settings plus the provisioning token.
-secret="$(sudo cat "$SETTINGS" | PROVISIONING="$provisioning" jq -Rn '
+# The secret is every KEY=value of the settings plus the key of the AI and the
+# provisioning token.
+secret="$({ sudo cat "$SETTINGS" | grep -v '^CLAUDE_API_KEY='; printf 'CLAUDE_API_KEY=%s\n' "$CLAUDE_KEY"; } | PROVISIONING="$provisioning" jq -Rn '
   [inputs | select(test("^[A-Z_]+=.")) | capture("^(?<key>[A-Z_]+)=(?<value>.*)$")] | from_entries
   | {apiVersion: "v1", kind: "Secret", metadata: {name: "trugw", namespace: "trustant-gateway"},
      stringData: (. + {PROVISIONING_TOKEN: env.PROVISIONING})}')"

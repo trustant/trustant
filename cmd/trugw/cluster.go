@@ -55,6 +55,14 @@ type Cluster interface {
 	Ready(ctx context.Context, name string) (bool, error)
 	Running(ctx context.Context) ([]string, error)
 	PodURL(name string) string
+
+	// A throwaway pod runs the agent of one request (custom.go): it has no
+	// volume, no secret but its token, and reaches only the gateway's port 8082.
+	CreateThrowaway(ctx context.Context, name, token string) error
+	// ThrowawayEnded tells whether its container ended, or cannot start.
+	ThrowawayEnded(ctx context.Context, name string) (bool, error)
+	DeleteThrowaway(ctx context.Context, name string) error
+	Throwaways(ctx context.Context) ([]string, error)
 }
 
 const serviceAccountDir = "/var/run/secrets/kubernetes.io/serviceaccount"
@@ -300,6 +308,8 @@ type obj = map[string]any
 
 const userLabel = "trustant.ai/user"
 
+var startTrustant = []string{"tini", "--", "bash", "-c", `export PATH="$HOME/.local/bin:$(ls -d $HOME/.ops/linux-*/bin | head -1):$PATH"; exec /usr/local/bin/trustant`}
+
 func podName(name string) string { return "u-" + name }
 
 func (k *kubeCluster) PodURL(name string) string {
@@ -321,16 +331,21 @@ func (k *kubeCluster) manifests(a Account, opsPassword, traefikIP string) []stru
 	labels := obj{"app": "trustant-user", userLabel: a.Name}
 	meta := obj{"name": podName(a.Name), "labels": labels}
 	d := k.cfg.OpsDomain
+	settings := obj{
+		"TRUSTANT_HOSTED": "1", "TRUSTANT_HOSTED_APP": a.Name, "TRUSTANT_HOSTED_PASSWORD": opsPassword,
+		"TRUSTANT_HOSTED_TOKEN": a.PodToken, "TRUSTANT_PUBLIC_URL": k.cfg.appURL(a.Name),
+		"TRUSTANT_HOSTED_STARTER": starterOrg + "/" + a.starter(),
+		"OPS_APIHOST":             "http://" + d}
+	if a.Custom {
+		settings["TRUSTANT_HOSTED_CUSTOM"] = "1"
+		settings["npm_config_ignore_scripts"] = "true" // its packages were chosen by an agent
+	}
 	type item = struct {
 		kind string
 		body obj
 	}
 	return []item{
-		{"secrets", obj{"apiVersion": "v1", "kind": "Secret", "metadata": meta, "stringData": obj{
-			"TRUSTANT_HOSTED": "1", "TRUSTANT_HOSTED_APP": a.Name, "TRUSTANT_HOSTED_PASSWORD": opsPassword,
-			"TRUSTANT_HOSTED_TOKEN": a.PodToken, "TRUSTANT_PUBLIC_URL": k.cfg.appURL(a.Name),
-			"TRUSTANT_HOSTED_STARTER": starterOrg + "/" + a.starter(),
-			"OPS_APIHOST":             "http://" + d}}},
+		{"secrets", obj{"apiVersion": "v1", "kind": "Secret", "metadata": meta, "stringData": settings}},
 		{"persistentvolumeclaims", obj{"apiVersion": "v1", "kind": "PersistentVolumeClaim", "metadata": meta, "spec": obj{
 			"accessModes": []string{"ReadWriteOnce"}, "resources": obj{"requests": obj{"storage": "2Gi"}}}}},
 		{"services", obj{"apiVersion": "v1", "kind": "Service", "metadata": meta, "spec": obj{
@@ -348,7 +363,7 @@ func (k *kubeCluster) manifests(a Account, opsPassword, traefikIP string) []stru
 					"seccompProfile": obj{"type": "RuntimeDefault"}},
 				"containers": []obj{{
 					"name": "trustant", "image": k.cfg.UserImage, "imagePullPolicy": "IfNotPresent",
-					"command":    []string{"tini", "--", "bash", "-c", `export PATH="$HOME/.local/bin:$(ls -d $HOME/.ops/linux-*/bin | head -1):$PATH"; exec /usr/local/bin/trustant`},
+					"command":    startTrustant,
 					"workingDir": "/home/trustant", "env": []obj{{"name": "HOME", "value": "/home/trustant"}},
 					"envFrom":         []obj{{"secretRef": obj{"name": podName(a.Name)}}},
 					"ports":           []obj{{"containerPort": 8910}},
@@ -453,6 +468,70 @@ func (k *kubeCluster) Running(ctx context.Context) ([]string, error) {
 	for _, d := range list.Items {
 		if user := d.Metadata.Labels[userLabel]; user != "" && d.Spec.Replicas > 0 {
 			names = append(names, user)
+		}
+	}
+	return names, nil
+}
+
+// ---------------------------------------------------------------------------
+// Throwaway pods
+// ---------------------------------------------------------------------------
+
+const throwawayLabel = "trustant-custom" // the network policies go by it
+
+func (k *kubeCluster) throwaway(name, token, gatewayIP string) obj {
+	return obj{"apiVersion": "v1", "kind": "Pod",
+		"metadata": obj{"name": "c-" + name, "labels": obj{"app": throwawayLabel}},
+		"spec": obj{
+			"automountServiceAccountToken": false, "enableServiceLinks": false, "restartPolicy": "Never",
+			"terminationGracePeriodSeconds": 1, "activeDeadlineSeconds": int((k.cfg.CustomTimeout + 20*time.Minute).Seconds()),
+			"hostAliases": []obj{{"ip": gatewayIP, "hostnames": []string{"gateway"}}},
+			"dnsPolicy":   "None", "dnsConfig": obj{"nameservers": []string{"127.0.0.1"}}, // no DNS: names are a way out
+			"securityContext": obj{"runAsNonRoot": true, "runAsUser": 769, "runAsGroup": 769, "seccompProfile": obj{"type": "RuntimeDefault"}},
+			"containers": []obj{{
+				"name": "trustant", "image": k.cfg.UserImage, "imagePullPolicy": "IfNotPresent",
+				"command": startTrustant, "workingDir": "/home/trustant",
+				"env": []obj{{"name": "HOME", "value": "/home/trustant"}, {"name": "TRUSTANT_CUSTOMIZE", "value": "1"},
+					{"name": "TRUSTANT_CUSTOMIZE_URL", "value": "http://gateway" + internalAddr}, {"name": "TRUSTANT_CUSTOMIZE_TOKEN", "value": token}},
+				"securityContext": obj{"allowPrivilegeEscalation": false, "capabilities": obj{"drop": []string{"ALL"}}},
+				"resources": obj{"requests": obj{"cpu": "50m", "memory": "256Mi"},
+					"limits": obj{"cpu": k.cfg.PodCPU, "memory": k.cfg.PodMemory, "ephemeral-storage": "4Gi"}},
+			}},
+		}}
+}
+
+func (k *kubeCluster) CreateThrowaway(ctx context.Context, name, token string) error {
+	ips, err := net.DefaultResolver.LookupIP(ctx, "ip4", k.cfg.GatewayHost)
+	if err != nil || len(ips) == 0 {
+		return fmt.Errorf("cannot resolve %s: %v", k.cfg.GatewayHost, err)
+	}
+	return k.do(ctx, http.MethodPost, k.collection("pods"), "", k.throwaway(name, token, ips[0].String()), nil)
+}
+
+func (k *kubeCluster) ThrowawayEnded(ctx context.Context, name string) (bool, error) {
+	var pod struct{ Status struct{ Phase string } }
+	err := k.do(ctx, http.MethodGet, k.collection("pods")+"/c-"+name, "", nil, &pod)
+	if kubeStatus(err) == http.StatusNotFound {
+		return true, nil
+	}
+	return pod.Status.Phase == "Succeeded" || pod.Status.Phase == "Failed", err
+}
+
+func (k *kubeCluster) DeleteThrowaway(ctx context.Context, name string) error {
+	return k.deleteAndWait(ctx, k.collection("pods")+"/c-"+name)
+}
+
+func (k *kubeCluster) Throwaways(ctx context.Context) ([]string, error) {
+	var list struct {
+		Items []struct{ Metadata struct{ Name string } }
+	}
+	if err := k.do(ctx, http.MethodGet, k.collection("pods")+"?labelSelector=app%3D"+throwawayLabel, "", nil, &list); err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, p := range list.Items {
+		if name, ok := strings.CutPrefix(p.Metadata.Name, "c-"); ok {
+			names = append(names, name)
 		}
 	}
 	return names, nil

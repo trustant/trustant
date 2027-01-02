@@ -48,6 +48,7 @@ type Account struct {
 	Created  time.Time `json:"created"`
 	Starter  string    `json:"starter,omitempty"` // what the app was made from; empty in old accounts
 	Terms    time.Time `json:"terms,omitzero"`    // when terms and privacy policy were accepted
+	Custom   bool      `json:"custom,omitempty"`  // made by a request (custom.go)
 }
 
 func (a Account) starter() string {
@@ -71,6 +72,7 @@ type state struct {
 	ClientKey string              `json:"client_key"` // signs the OAuth client ids
 	Accounts  map[string]*Account `json:"accounts"`
 	Tokens    map[string]*Token   `json:"tokens"`
+	Requests  map[string]*Request `json:"requests,omitempty"` // customizations, by the hash of their id
 }
 
 type Store struct {
@@ -97,6 +99,9 @@ func openStore(path string, now func() time.Time) (*Store, error) {
 	}
 	if st.s.Tokens == nil {
 		st.s.Tokens = map[string]*Token{}
+	}
+	if st.s.Requests == nil {
+		st.s.Requests = map[string]*Request{}
 	}
 	if st.s.ClientKey == "" {
 		st.s.ClientKey = randomToken()
@@ -285,6 +290,11 @@ func (st *Store) prune() error {
 		for k, t := range s.Tokens {
 			if now.After(t.Expires) || (!t.Rotated.IsZero() && now.Sub(t.Rotated) > 24*time.Hour) {
 				delete(s.Tokens, k)
+			}
+		}
+		for k, r := range s.Requests {
+			if r.expired(now) {
+				delete(s.Requests, k)
 			}
 		}
 		return nil

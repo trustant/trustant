@@ -249,21 +249,11 @@ func (g *Gateway) startLogin(ctx context.Context, to, starter, addr string) (str
 			return "", errEmailTaken
 		}
 	}
+	code, err := g.sendCode(ctx, to, addr, codeMail)
+	if err != nil {
+		return "", err
+	}
 	now := g.now()
-	if addr != "" && !g.mails.take("addr "+addr, 10, now) {
-		return "", errors.New("too many codes sent to your network: try again in an hour")
-	}
-	if !g.mails.take("to "+email, 5, now) {
-		return "", errors.New("we already sent you several codes: look in the spam folder, or try again in an hour")
-	}
-	if !g.mails.take("all", 200, now) {
-		return "", errors.New("too many people are connecting now: try again in an hour")
-	}
-	code := randomCode()
-	if err := g.mail.Send(ctx, codeMail(g.cfg, to, code)); err != nil {
-		log.Printf("a code was not sent: %v", err)
-		return "", errors.New("the email could not be sent: try again in a few minutes")
-	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	for id, l := range g.logins {
@@ -274,6 +264,41 @@ func (g *Gateway) startLogin(ctx context.Context, to, starter, addr string) (str
 	id := randomToken()
 	g.logins[id] = &login{email: email, starter: starter, code: hashToken(id + code), step: stepCode, at: now}
 	return id, nil
+}
+
+// tooMany is the error of a limit.
+type tooMany string
+
+func (e tooMany) Error() string { return string(e) }
+
+// sendCode mails a new code, within the limits.
+func (g *Gateway) sendCode(ctx context.Context, to, addr string, mail func(cfg Config, to, code string) Mail) (string, error) {
+	now := g.now()
+	if addr != "" && !g.mails.take("addr "+addr, 10, now) {
+		return "", tooMany("too many codes sent to your network: try again in an hour")
+	}
+	if !g.mails.take("to "+normalEmail(to), 5, now) {
+		return "", tooMany("we already sent you several codes: look in the spam folder, or try again in an hour")
+	}
+	if !g.mails.take("all", 200, now) {
+		return "", tooMany("too many people are connecting now: try again in an hour")
+	}
+	code := randomCode()
+	if err := g.mail.Send(ctx, mail(g.cfg, to, code)); err != nil {
+		log.Printf("a code was not sent: %v", err)
+		return "", errors.New("the email could not be sent: try again in a few minutes")
+	}
+	return code, nil
+}
+
+// onlyDigits drops what people put around and inside a code.
+func onlyDigits(code string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, code)
 }
 
 // randomCode is 6 digits, each one as likely.
@@ -288,12 +313,7 @@ func randomCode() string {
 // proveLogin checks the code and starts the creation of the app, unless there
 // is one. Called again on a proven login it tries a failed creation again.
 func (g *Gateway) proveLogin(id, code, addr string) error {
-	code = strings.Map(func(r rune) rune {
-		if r >= '0' && r <= '9' {
-			return r
-		}
-		return -1
-	}, code)
+	code = onlyDigits(code)
 	g.mu.Lock()
 	l := g.logins[id]
 	if l == nil || g.now().Sub(l.at) > loginTTL {
@@ -383,6 +403,26 @@ func (g *Gateway) register(email, starter, addr string) error {
 		g.follow(a)
 		return nil
 	}
+	if g.store.customizing(email) {
+		return errCustomizing
+	}
+	account, taken, err := g.reserve(email, starter, addr, false)
+	if errors.Is(err, errEmailTaken) { // the same person, on two pages
+		if a, ok := g.store.byEmail(email); ok {
+			g.follow(a)
+			return nil
+		}
+	}
+	if err != nil {
+		return err
+	}
+	g.background(func() { g.create(account, taken) })
+	return nil
+}
+
+// reserve makes the account of a new app, still without its user and its pod.
+// A customization has its own limits.
+func (g *Gateway) reserve(email, starter, addr string, custom bool) (account Account, taken map[string]bool, err error) {
 	// Taken names are the users in the cluster. Any user with our name found
 	// later is ours, so a failed creation may delete it.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -390,9 +430,9 @@ func (g *Gateway) register(email, starter, addr string) error {
 	users, err := g.cluster.Users(ctx)
 	if err != nil {
 		log.Printf("listing the users: %v", err)
-		return errUnavailable
+		return account, nil, errUnavailable
 	}
-	taken := map[string]bool{}
+	taken = map[string]bool{}
 	for _, u := range users {
 		taken[u.Name] = true
 	}
@@ -400,41 +440,36 @@ func (g *Gateway) register(email, starter, addr string) error {
 	// account above would be it) means no second app.
 	if owner := emailOwner(users, email); owner != "" {
 		log.Printf("registering refused: the user %s already has this email", owner)
-		return errEmailTaken
+		return account, nil, errEmailTaken
 	}
 	now := g.now()
-	if addr != "" && !g.signups.take("addr "+addr, g.cfg.SignupsPerAddr, now) {
-		return errors.New("too many apps created from your network: try again in an hour")
+	if addr != "" && !custom && !g.signups.take("addr "+addr, g.cfg.SignupsPerAddr, now) {
+		return account, nil, tooMany("too many apps created from your network: try again in an hour")
 	}
-	if !g.signups.take("all", g.cfg.SignupsPerHour, now) {
-		return errors.New("too many people are registering now: try again in an hour")
+	if !custom && !g.signups.take("all", g.cfg.SignupsPerHour, now) {
+		return account, nil, tooMany("too many people are registering now: try again in an hour")
 	}
-	a := &Account{Email: email, Starter: starter, PodToken: randomToken(), State: stateCreating, Created: now, Terms: now}
+	a := &Account{Email: email, Starter: starter, PodToken: randomToken(), State: stateCreating, Created: now, Terms: now, Custom: custom}
 	for {
 		if a.Name, err = g.freeName(email, taken); err != nil {
-			return errUnavailable
+			return account, nil, errUnavailable
 		}
 		if err = g.store.reserve(a, g.cfg.MaxAccounts); !errors.Is(err, errNameTaken) {
 			break // else somebody took it in the meantime: the next one
 		}
 	}
-	if errors.Is(err, errEmailTaken) { // the same person, on two pages
-		if a, ok := g.store.byEmail(email); ok {
-			g.follow(a)
-			return nil
-		}
+	if errors.Is(err, errEmailTaken) {
+		return account, nil, err
 	}
 	g.noticeFull(errors.Is(err, errFull))
 	if errors.Is(err, errFull) {
-		return err
+		return account, nil, err
 	}
 	if err != nil {
 		log.Printf("registering: %v", err)
-		return errUnavailable
+		return account, nil, errUnavailable
 	}
-	account := *a
-	g.background(func() { g.create(account, taken) })
-	return nil
+	return *a, taken, nil
 }
 
 func (g *Gateway) background(fn func()) {
@@ -479,9 +514,9 @@ func (g *Gateway) noticeFull(full bool) {
 	}
 }
 
-func (g *Gateway) create(a Account, taken map[string]bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), provisionTimeout)
-	defer cancel()
+// provision makes the user and the pod, stopped, of a reserved account, whose
+// name can change. After an error undo is needed.
+func (g *Gateway) provision(ctx context.Context, a Account, taken map[string]bool) (Account, error) {
 	opsPassword := randomToken()
 	err := g.cluster.CreateUser(ctx, a.Name, a.Email, opsPassword)
 	for tries := 1; errors.Is(err, errNameTaken) && tries < nameTries; tries++ {
@@ -503,13 +538,29 @@ func (g *Gateway) create(a Account, taken map[string]bool) {
 		if err := g.store.drop(a.Name); err != nil {
 			log.Printf("%s: %v", a.Name, err)
 		}
-		g.progress(a.Email, stepFailed, createFailed)
-		return
+		return a, err
 	}
 	if err == nil {
 		g.progress(a.Email, stepApp, "")
 		err = g.cluster.CreatePod(ctx, a, opsPassword)
 	}
+	return a, err
+}
+
+// undo removes what provision made.
+func (g *Gateway) undo(a Account) {
+	if err := g.store.setState(a.Name, stateRemoving, stateCreating); err == nil {
+		g.remove(a.Name)
+	} else if !errors.Is(err, errNoAccount) {
+		log.Printf("%s: %v", a.Name, err)
+	}
+	g.progress(a.Email, stepFailed, createFailed)
+}
+
+func (g *Gateway) create(a Account, taken map[string]bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), provisionTimeout)
+	defer cancel()
+	a, err := g.provision(ctx, a, taken)
 	if err == nil {
 		if release, werr := g.pods.acquire(ctx, a.Name, true); werr != nil {
 			log.Printf("%s: not started now: %v", a.Name, werr) // it starts at the first request
@@ -520,12 +571,7 @@ func (g *Gateway) create(a Account, taken map[string]bool) {
 	}
 	if err != nil {
 		log.Printf("creating %s failed: %v", a.Name, err)
-		if err := g.store.setState(a.Name, stateRemoving, stateCreating); err != nil {
-			log.Printf("%s: %v", a.Name, err)
-		} else {
-			g.remove(a.Name)
-		}
-		g.progress(a.Email, stepFailed, createFailed)
+		g.undo(a)
 		return
 	}
 	log.Printf("created %s", a.Name)
@@ -606,6 +652,14 @@ func (g *Gateway) forget(ctx context.Context, name string) error {
 	}
 	a, ok := g.store.account(name)
 	if !ok {
+		return nil
+	}
+	if a.State == stateCreating && g.custom.stop(a.Email) { // its request ends as failed, and removes the rest
+		if _, ok := g.store.account(name); !ok {
+			return nil
+		}
+	}
+	if a, ok = g.store.account(name); !ok {
 		return nil
 	}
 	if a.State != stateRemoving {

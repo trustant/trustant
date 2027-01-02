@@ -57,6 +57,7 @@ type hostedConfig struct {
 	Token     string // bearer the gateway uses for this pod
 	PublicURL string // https://<user>.<domain>
 	Starter   string // owner/repository the app is made from
+	Custom    bool   // the app comes customized from the gateway (hostedcustom.go)
 }
 
 var hosted hostedConfig
@@ -70,7 +71,7 @@ func loadHostedConfig(getenv func(string) string) (hostedConfig, error) {
 	}
 	c := hostedConfig{Enabled: true, App: getenv(hostedAppEnv), Password: getenv(hostedPasswordEnv),
 		Token: getenv(hostedTokenEnv), PublicURL: strings.TrimRight(getenv(hostedURLEnv), "/"),
-		Starter: strings.TrimSpace(getenv(hostedStarterEnv))}
+		Starter: strings.TrimSpace(getenv(hostedStarterEnv)), Custom: getenv(hostedCustomEnv) == "1"}
 	if c.Starter == "" { // a pod made before the choice of the starter
 		c.Starter = mcpDefaultStarter
 	}
@@ -98,6 +99,9 @@ func hostedHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/mcp", handleMCP)
 	mux.HandleFunc("/api/v1/init", handleMCPInit)
+	if hosted.Custom {
+		mux.HandleFunc("/custom", handleHostedCustom)
+	}
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	return mux
 }
@@ -117,6 +121,9 @@ var hostedStarterHost = "https://github.com/"
 // createHostedApp clones the starter of this pod into the workspace. Unlike
 // /api/repo it creates no user: the gateway did.
 func createHostedApp(ctx context.Context) error {
+	if hosted.Custom { // never the starter as it is
+		return errCustomWaiting
+	}
 	dest := filepath.Join(WorkspaceDir, "workspace", hosted.App)
 	tmp := dest + ".tmp" // an interrupted clone must not look like an app
 	if err := os.RemoveAll(tmp); err != nil {
@@ -178,6 +185,7 @@ const hostedRemovalText = "This is a server for testing only: the app, its data 
 
 var (
 	frontendBuildExit = regexp.MustCompile(`build process exited with code (\S+)`)
+	setupErrors       = regexp.MustCompile(`(?m)^error in \S+`) // ops ide setup goes on all the same
 	uploadErrors      = regexp.MustCompile(`(?m)^\|\s*ERRORS\s*:\s*(\d+)`)
 )
 
@@ -210,6 +218,9 @@ func hostedPublish(ctx context.Context, hooks *apiHooks) (*mcpAPIResult, error) 
 	}
 	if err == nil {
 		err = checkPublishOutput(out)
+	}
+	if err == nil && hosted.Custom && setupErrors.MatchString(out) {
+		err = errors.New("the setup of the data failed")
 	}
 	if err != nil {
 		return nil, fmt.Errorf("publishing failed: %v\n%s", err, tailLines(out, 40))

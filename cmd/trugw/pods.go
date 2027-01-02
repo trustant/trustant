@@ -49,6 +49,7 @@ type podManager struct {
 	wakeFor time.Duration
 	now     func() time.Time
 	pods    map[string]*podUse // the running (or starting) ones
+	others  int                // throwaway ones, which count in max
 }
 
 func newPodManager(c Cluster, max int, idle time.Duration, now func() time.Time) *podManager {
@@ -75,6 +76,23 @@ func (m *podManager) running(name string) bool {
 	return m.pods[name] != nil
 }
 
+// takePlace keeps room for a throwaway pod, if there is; givePlace ends it.
+func (m *podManager) takePlace() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.pods)+m.others >= m.max {
+		return false
+	}
+	m.others++
+	return true
+}
+
+func (m *podManager) givePlace() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.others--
+}
+
 // warm asks for a pod to start without waiting for it.
 func (m *podManager) warm(ctx context.Context, name string) error {
 	m.mu.Lock()
@@ -87,7 +105,7 @@ func (m *podManager) claimLocked(ctx context.Context, name string) (*podUse, err
 	if p := m.pods[name]; p != nil {
 		return p, nil
 	}
-	if len(m.pods) >= m.max {
+	if len(m.pods)+m.others >= m.max {
 		return nil, errNoRoom
 	}
 	if err := m.cluster.Scale(ctx, name, 1); err != nil {

@@ -41,6 +41,7 @@ func captureAIEnv() {
 		os.Unsetenv(name)
 		return value
 	}
+	take("CLAUDE_API_KEY") // of the gateway's customizations (spec/392-custom-request.md): not for this server
 	aiEnv = aiEnvSettings{
 		BaseURL: strings.TrimRight(take("AI_BASE_URL"), "/"),
 		APIKey:  take("AI_API_KEY"),
