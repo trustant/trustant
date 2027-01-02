@@ -176,7 +176,7 @@ What remains possible: while Pi works it can be led to use the token for other q
 
 ### Docs
 
-`spec/311-trugw-gateway.md`, `spec/373-gateway-registration.md`, `spec/22-mcpserver.md` §7c, `AGENTS.md`, the terms (no stealing of secrets, no damage), and the privacy page (`/privacy`): a copy of
+`spec/311-trugw-gateway.md`, `spec/373-gateway-registration.md`, `spec/22-mcpserver.md` §7c, `AGENTS.md`, the terms (no stealing of secrets, no damage; free hosting for 30 days instead of 7, also in the pages, the mails and the tools' texts), and the privacy page (`/privacy`): a copy of
 Nuvolaris's policy, whose section 12 covers this service: what it processes, the automatic analysis and Anthropic, who receives the data, how long they are kept, the rights.
 
 ## Not included
