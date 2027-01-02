@@ -67,7 +67,7 @@ tokens reach nobody's app meanwhile, not even that of a new user with the same n
 
 ## Terms page (`/terms`)
 
-A normal full page. First the text above about the 7 free days and the subscription, then the rules: test use only; no harm, hacking or illegal purposes; removed after 7 days without notice, or at any
+A normal full page. First the text above about the 7 free days and the subscription, then the rules: development, testing and demonstration only; at most 1 GB, over it the app can be suspended and the data in excess removed without notice (text only: nothing measures it); no backups with free hosting; GDPR compliance is up to the user; no harm, hacking or illegal purposes; removed after 7 days without notice, or at any
 time if the terms are broken; kept while a Developer Kit subscription (€99/year) bought with the same email is active; we may contact you.
 
 ## Names

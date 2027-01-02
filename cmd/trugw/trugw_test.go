@@ -1090,7 +1090,7 @@ func TestPages(t *testing.T) {
 		}
 	}
 	resp, body = e.get(e.srv.Client(), e.srv.URL+"/terms")
-	for _, want := range []string{"test use only", "hacking", "illegal purpose", "without notice", "free of charge for 7 days", "Build multiple apps on your machine", "Use local AI to build apps", "Package your apps", "€99/year", "connected to that email", "as long as your subscription is active", devKitURL, "contact you"} {
+	for _, want := range []string{"development, testing and demonstration only", "at most 1 GB", "data in excess removed without notice", "includes no backups", "compliance with the GDPR", "hacking", "illegal purpose", "without notice", "free of charge for 7 days", "Build multiple apps on your machine", "Use local AI to build apps", "Package your apps", "€99/year", "connected to that email", "as long as your subscription is active", devKitURL, "contact you"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the terms lack %q", want)
 		}
