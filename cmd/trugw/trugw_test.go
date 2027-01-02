@@ -240,6 +240,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	e.g = newGateway(cfg, store, e.cluster, e.mail, e.clock.now)
+	e.g.lookupTXT = func(context.Context, string) ([]string, error) { return nil, errors.New("no DNS in the tests") }
 	h = e.g.handler()
 	t.Cleanup(func() { e.g.work.Wait(); e.srv.Close() })
 	return e
@@ -1221,6 +1222,9 @@ func TestNotifyRegistration(t *testing.T) {
 		var body struct{ Input string }
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || r.Method != http.MethodPost {
 			t.Errorf("%s %v", r.Method, err)
+		}
+		if strings.HasPrefix(body.Input, "Trustant access") { // access_test.go
+			return
 		}
 		got = append(got, body.Input)
 		w.WriteHeader(status)

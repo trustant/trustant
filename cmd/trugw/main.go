@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -150,6 +151,9 @@ type Gateway struct {
 	signups *limiter // per hour
 	mails   *limiter // codes sent per hour
 
+	accesses  *limiter // notified per hour
+	lookupTXT func(ctx context.Context, name string) ([]string, error)
+
 	disabled disabledSet // the connections that use Trustant Desktop instead
 
 	removal sync.Mutex // held while a user is being deleted
@@ -164,7 +168,9 @@ type Gateway struct {
 func newGateway(cfg Config, store *Store, cluster Cluster, mail Mailer, now func() time.Time) *Gateway {
 	return &Gateway{cfg: cfg, store: store, cluster: cluster, mail: mail, now: now,
 		pods:    newPodManager(cluster, cfg.MaxPods, cfg.Idle, now),
-		signups: newLimiter(time.Hour), mails: newLimiter(time.Hour), logins: map[string]*login{}, codes: map[string]authCode{}}
+		signups: newLimiter(time.Hour), mails: newLimiter(time.Hour),
+		accesses: newLimiter(time.Hour), lookupTXT: net.DefaultResolver.LookupTXT,
+		logins: map[string]*login{}, codes: map[string]authCode{}}
 }
 
 func bearer(r *http.Request) string {

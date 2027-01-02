@@ -101,6 +101,7 @@ util/delete-user.sh <name>
 - The registration notice to `MAIL_NOTIFY` contains name, email, starter, app address and the removal command.
 - When a registration is activated (right code, app created) the gateway also calls the website's notify function (`NOTIFY_URL`,
   default `https://trustant.ai/v1/notify`), which writes email, name, starter and app address to the operators' chat. A failure is only logged.
+  The accesses are notified in the same way ([390-access-notification.md](390-access-notification.md)).
 
 ## How it works
 

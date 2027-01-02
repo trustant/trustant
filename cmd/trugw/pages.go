@@ -20,6 +20,7 @@ package main
 // opens Claude with the connector filled in.
 
 import (
+	"cmp"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -109,7 +110,9 @@ func (g *Gateway) claudeLink(starter string) string {
 func (g *Gateway) registerPages(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		http.Redirect(w, r, g.claudeLink(g.linkStarter(r.URL.RawQuery)), http.StatusFound)
+		starter := g.linkStarter(r.URL.RawQuery)
+		g.visited(r, "/, starter "+cmp.Or(starter, g.cfg.Starters[0]))
+		http.Redirect(w, r, g.claudeLink(starter), http.StatusFound)
 	})
 	mux.HandleFunc("GET /privacy", func(w http.ResponseWriter, r *http.Request) {
 		g.render(w, http.StatusOK, "privacy.html", pageData{Title: "Privacy Policy"})
@@ -135,6 +138,7 @@ func (g *Gateway) registerPages(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("GET /oauth/authorize", func(w http.ResponseWriter, r *http.Request) {
 		if q, ok := g.authRequestOf(w, r, r.URL.Query()); ok {
+			g.visited(r, "sign-in")
 			g.render(w, http.StatusOK, "connect.html", pageData{Title: "Build for FREE a Full Stack App in Claude", Auth: &q})
 		}
 	})

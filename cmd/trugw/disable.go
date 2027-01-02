@@ -118,6 +118,7 @@ func (g *Gateway) handleSwitch(w http.ResponseWriter, r *http.Request, user stri
 	case req.Method == "initialize" || req.Method == "server/discover": // a new connection
 		g.disabled.remove(key)
 		log.Printf("%s: new connection, cloud ENABLED", user)
+		g.connected(r, user)
 		return false
 	case req.Method == "tools/call" && req.Params.Name == disableTool && len(req.ID) > 0:
 		g.disabled.add(key, g.now())
