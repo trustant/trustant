@@ -102,7 +102,7 @@ Secret; after a change, run it again. The other settings are optional, in `/etc/
 | `CUSTOM_COPY` (`info@nuvolaris.io`) | gets a copy of the mail with the finished app |
 | `CUSTOM_JOBS` (2) | requests worked on together; the others wait in the queue |
 | `CUSTOM_TIMEOUT` (30m) | longest run of Pi |
-| `CUSTOM_MAX_COST` (1) | most dollars for one request, analysis, review and runs after a restart or a wait included; over it the request fails. Pi can spend 85% of it, the rest is for the review. Counted from the tokens of each answer and the prices of the model, cached ones included; with a model whose price is not known the API is off |
+| `CUSTOM_MAX_COST` (2) | most dollars for one request, analysis, review and runs after a restart or a wait included; over it the request fails. Pi can spend 85% of it, the rest is for the review. Counted from the tokens of each answer and the prices of the model, cached ones included; with a model whose price is not known the API is off |
 | `CUSTOM_PER_HOUR` (5) | activated requests in the last hour, of everybody together, refused and failed ones included; over it, 429 |
 
 Pi is updated from 1.10.0 to **1.12.0**, the first that knows `claude-opus-5-6`. Anthropic keeps what that model receives for 30 days: the organization of the key must allow it.
