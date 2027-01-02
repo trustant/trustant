@@ -99,8 +99,8 @@ Secret; after a change, run it again. The other settings are optional, in `/etc/
 | `CUSTOM_MODEL` (`claude-opus-5-6`) | the model of Pi, the analysis and the review |
 | `CUSTOM_JOBS` (2) | requests worked on together; the others wait in the queue |
 | `CUSTOM_TIMEOUT` (30m) | longest run of Pi |
-| `CUSTOM_MAX_COST` (5) | most dollars for one request, from the tokens of each answer and the prices of the model, cached ones included; with a model whose price is not known the API is off |
-| `CUSTOM_PER_DAY` (5) | activated requests in the last 24 hours, of everybody together, refused and failed ones included; over it, 429 |
+| `CUSTOM_MAX_COST` (1) | most dollars for one request, analysis, review and runs after a restart or a wait included; over it the request fails. Pi can spend 85% of it, the rest is for the review. Counted from the tokens of each answer and the prices of the model, cached ones included; with a model whose price is not known the API is off |
+| `CUSTOM_PER_HOUR` (5) | activated requests in the last hour, of everybody together, refused and failed ones included; over it, 429 |
 
 Pi is updated from 1.10.0 to **1.12.0**, the first that knows `claude-opus-5-6`. Anthropic keeps what that model receives for 30 days: the organization of the key must allow it.
 
@@ -138,7 +138,8 @@ What remains possible: while Pi works it can be led to use the token for other q
 - `store.go`: requests are kept in `state.json`, so a restart of the gateway loses none: one in the queue stays there, one in progress starts again
   from the analysis, after removing what was half made. The code and the tokens are stored as hashes. The description is deleted when the request ends, the rest after 7 days. The account becomes active, and can be used from Claude, in the same step that ends the request.
 - `llm.go`, new: the calls of the gateway to Anthropic, the proxy for Pi on `:8082`, the cost of each request, and the read-only npm registry. Repeated JSON keys are refused, and the answer is limited to the tokens the
-  request can still pay.
+  request can still pay, after the input: what repeats the call before at the price of the cache, the rest in full. If the cache turns out not to hold it, that one call can pass the maximum; a call
+  that without the cache could alone cost more than the maximum is refused.
 - `cluster.go`: creates, follows and deletes the throwaway container (a pod without volume, secrets or service account token). Leftover ones are deleted when the gateway starts.
 - `pods.go`: the app's container is held until the app is published, so idleness does not stop it. Throwaway ones count in `MAX_PODS`.
 - `mail.go`: the code mail for a request (today's talks about Claude), the success, the refusal and the failure mail. The operators' notice has the description, to spot abuse.

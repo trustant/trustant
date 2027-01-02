@@ -102,6 +102,7 @@ type Request struct {
 	Ended       time.Time `json:"ended,omitzero"`
 	NotBefore   time.Time `json:"not_before,omitzero"`
 	Busy        int       `json:"busy,omitempty"` // times the AI did not answer
+	Cost        float64   `json:"cost,omitempty"` // dollars spent, by the runs before a restart too
 }
 
 func (r *Request) ended() bool { return !r.Ended.IsZero() }
@@ -234,18 +235,18 @@ func (g *Gateway) customFree(ctx context.Context, email string) (leftover string
 	return a.Name, nil
 }
 
-// customRoom is the limit of a day, and the one of the accounts.
+// customRoom is the limit of an hour, and the one of the accounts.
 func (g *Gateway) customRoom() error {
-	day := 0
+	recent := 0
 	g.store.mu.Lock()
 	for _, r := range g.store.s.Requests {
-		if !r.Activated.IsZero() && g.now().Sub(r.Activated) < 24*time.Hour {
-			day++
+		if !r.Activated.IsZero() && g.now().Sub(r.Activated) < time.Hour {
+			recent++
 		}
 	}
 	g.store.mu.Unlock()
-	if day >= g.cfg.CustomPerDay {
-		return tooMany("there were too many customizations today: try again tomorrow")
+	if recent >= g.cfg.CustomPerHour {
+		return tooMany("there were too many customizations in the last hour: try again later")
 	}
 	live := 0
 	for _, a := range g.store.accounts() {
@@ -507,14 +508,15 @@ func (c *customizer) stop(email string) bool {
 func (c *customizer) run(ctx context.Context, stop context.CancelCauseFunc, key string, r Request) {
 	ctx, cancel := context.WithTimeoutCause(ctx, 2*(c.g.cfg.CustomTimeout+podStart)+publishTimeout+time.Hour, errors.New("it took too long"))
 	defer cancel()
-	j := &llmJob{ctx: ctx, cancel: stop, max: c.g.cfg.CustomMaxCost}
+	j := &llmJob{ctx: ctx, cancel: stop, max: c.g.cfg.CustomMaxCost, cost: r.Cost,
+		save: func(cost float64) { c.change(key, func(r *Request) { r.Cost = cost }) }}
 	made, err := c.work(ctx, j, key, r)
 	// What stopped the work says more than the error it caused.
 	if cause := context.Cause(ctx); err != nil && cause != nil {
 		err = cause
 	}
 	log.Printf("customization %s: %s, error: %v", key[:8], j.bill(), err)
-	c.credit(!errors.Is(err, errNoCredit), j.spent() > 0)
+	c.credit(!errors.Is(err, errNoCredit), j.spent() > r.Cost)
 
 	again := time.Time{}
 	switch now := c.g.now(); {

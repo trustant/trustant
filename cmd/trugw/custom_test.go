@@ -50,6 +50,7 @@ type fakeAI struct {
 	bodies          []map[string]any
 	headers         []http.Header
 	inTokens, outTk int
+	cached          int
 }
 
 func (f *fakeAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +68,7 @@ func (f *fakeAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, f.errBody)
 		return
 	}
-	u := obj{"input_tokens": f.inTokens, "output_tokens": f.outTk}
+	u := obj{"input_tokens": f.inTokens, "output_tokens": f.outTk, "cache_read_input_tokens": f.cached}
 	if b["stream"] == true {
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, ev := range []obj{{"type": "message_start", "message": obj{"usage": u}}, {"type": "message_delta", "usage": obj{"output_tokens": f.outTk}}, {"type": "message_stop"}} {
@@ -129,7 +130,7 @@ func newCustomEnv(t *testing.T) *customEnv {
 		pod: obj{"state": "done", "username": "", "password": password}}
 	e.g.cfg.Starters = append(e.g.cfg.Starters, customStarter)
 	e.g.cfg.ClaudeKey, e.g.cfg.ClaudeURL, e.g.cfg.CustomModel = realKey, aiServer.URL, "claude-opus-5-6"
-	e.g.cfg.CustomJobs, e.g.cfg.CustomPerDay, e.g.cfg.CustomMaxCost, e.g.cfg.CustomTimeout = 2, 5, 5, time.Minute
+	e.g.cfg.CustomJobs, e.g.cfg.CustomPerHour, e.g.cfg.CustomMaxCost, e.g.cfg.CustomTimeout = 2, 5, 5, time.Minute
 	e.g.custom = newCustomizer(e.g)
 	e.g.custom.poll = time.Millisecond
 	e.internal = httptest.NewServer(e.g.custom.internalHandler())
@@ -423,7 +424,7 @@ func TestCustomCodes(t *testing.T) {
 
 func TestCustomLimits(t *testing.T) {
 	e := newCustomEnv(t)
-	e.g.cfg.CustomPerDay = 1
+	e.g.cfg.CustomPerHour = 1
 	e.made("first@example.com")
 	if status, _ := e.call("POST", "/custom", obj{"email": "second@example.com", "description": okAsk, "accept_terms": true}); status != 429 {
 		t.Errorf("limit of a day: %d", status)
@@ -741,12 +742,41 @@ func TestProxy(t *testing.T) {
 	}
 }
 
+// What a request spent counts after it goes back to the queue.
+func TestCustomCostIsOfTheWholeRequest(t *testing.T) {
+	e := newCustomEnv(t)
+	e.g.cfg.CustomMaxCost = 1
+	id := e.ask("maria@example.com")
+	agent := e.cluster.agent
+	e.cluster.agent = func(name, token string) {
+		e.ai.set(func() { e.ai.outTk = 30000 }) // $0.60
+		e.inside("POST", "/v1/messages", token, obj{"max_tokens": 128000, "messages": []any{}})
+		e.ai.set(func() { e.ai.status, e.ai.errBody = 402, `{"error":{"type":"billing_error"}}` })
+		e.inside("POST", "/v1/messages", token, obj{"max_tokens": 10, "messages": []any{}})
+		<-time.After(50 * time.Millisecond)
+		agent(name, token)
+	}
+	e.activate("maria@example.com", id)
+	e.g.work.Wait()
+	r, _ := e.g.store.request(hashToken(id))
+	if r.State != reqQueued || r.Cost < 0.6 || r.Cost > 0.7 {
+		t.Fatalf("after the first run: %s, $%v", r.State, r.Cost)
+	}
+	e.ai.set(func() { e.ai.status, e.ai.outTk = 0, 30000 })
+	e.clock.add(creditRetry + time.Second)
+	e.g.custom.start()
+	e.g.work.Wait()
+	if r, _ = e.g.store.request(hashToken(id)); r.State != reqFailed || r.Cost < 1 || r.Cost > 1.5 {
+		t.Errorf("after the second run: %s, $%v", r.State, r.Cost)
+	}
+}
+
 func TestProxyCost(t *testing.T) {
 	e := newCustomEnv(t)
 	token, _, j := proxyJob(e, 0.1)
 	body := obj{"max_tokens": 128000, "messages": []obj{}, "stream": true}
 	e.inside("POST", "/v1/messages", token, body)
-	if got := e.ai.bodies[0]["max_tokens"].(float64); got >= 5001 || got < 4900 {
+	if got := e.ai.bodies[0]["max_tokens"].(float64); got >= 4251 || got < 4150 {
 		t.Errorf("max_tokens %v: more than is left", got)
 	}
 	e.ai.outTk = 5000
@@ -758,6 +788,37 @@ func TestProxyCost(t *testing.T) {
 	u := usage{Input: 1e6, Output: 1e6, CacheRead: 1e6, CacheWrite: 1e6}
 	if got := p.cost(u); got != 4+20+0.2+5 {
 		t.Errorf("cost %v", got)
+	}
+}
+
+// A long conversation is paid once, then read from the cache: the limit must
+// not count it in full at each call.
+func TestProxyCostWithTheCache(t *testing.T) {
+	e := newCustomEnv(t)
+	token, _, j := proxyJob(e, 1)
+	long := []obj{{"role": "user", "content": strings.Repeat("x", 240000)}} // up to 80000 tokens: $0.64 written
+	call := func(more ...obj) float64 {
+		t.Helper()
+		e.ai.bodies = nil
+		if status, body := e.inside("POST", "/v1/messages", token, obj{"max_tokens": 128000, "system": "s", "messages": append(long, more...)}); status != 200 {
+			t.Fatalf("%d %s", status, body)
+		}
+		return e.ai.bodies[0]["max_tokens"].(float64)
+	}
+	e.ai.cached = 1000
+	if got := call(); got < 10000 || got > 10500 {
+		t.Errorf("first call: %v tokens", got)
+	}
+	if got := call(obj{"role": "user", "content": "y"}); got < 41000 || got > 41800 {
+		t.Errorf("second call: %v tokens", got)
+	}
+	j.lastAt = time.Now().Add(-5 * time.Minute)
+	if got := call(obj{"role": "user", "content": "y"}); got > 10500 {
+		t.Errorf("the cache is over: %v tokens", got)
+	}
+	long[0]["content"] = strings.Repeat("x", 700000)
+	if status, _ := e.inside("POST", "/v1/messages", token, obj{"max_tokens": 10, "messages": long}); status != 400 || context.Cause(j.ctx) != errCost {
+		t.Errorf("a call that alone could cost more than the request: %d", status)
 	}
 }
 

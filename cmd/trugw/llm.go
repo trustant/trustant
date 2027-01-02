@@ -31,6 +31,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -133,7 +134,10 @@ type llmJob struct {
 	ctx    context.Context
 	cancel context.CancelCauseFunc
 	max    float64
-	turn   sync.Mutex // one call at a time: the next one knows what is left
+	save   func(cost float64) // keeps what is spent over a restart; may be nil
+	turn   sync.Mutex         // one call at a time: the next one knows what is left
+	last   []byte             // the call before, if its prefix is in the cache; under turn
+	lastAt time.Time
 
 	mu            sync.Mutex
 	cost          float64
@@ -146,6 +150,9 @@ func (j *llmJob) spend(c float64) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.cost += c
+	if j.save != nil {
+		j.save(j.cost)
+	}
 }
 
 func (l *llm) charge(j *llmJob, u usage) {
@@ -154,6 +161,33 @@ func (l *llm) charge(j *llmJob, u usage) {
 	defer j.mu.Unlock()
 	j.input += u.Input + u.CacheRead + u.CacheWrite
 	j.cached += u.CacheRead
+}
+
+// reserve is the part of the maximum that Pi cannot spend: the review needs it.
+const reserve = 0.15
+
+// cacheOrder gives the parts of a call in the order of the cache, whatever the
+// order of the JSON keys (Pi has the messages first).
+func cacheOrder(raw []byte) []byte {
+	var b struct{ Tools, System, Messages json.RawMessage }
+	if json.Unmarshal(raw, &b) != nil {
+		return raw // refused later
+	}
+	return slices.Concat(b.Tools, b.System, b.Messages)
+}
+
+// inputCost is the most the input of a call can cost, at about 3 characters a
+// token. What repeats the call before is read from the cache, which lasts 5
+// minutes; the rest is written to it. full is without the cache.
+func (l *llm) inputCost(j *llmJob, raw []byte) (likely, full float64) {
+	same := 0
+	if time.Since(j.lastAt) < 4*time.Minute {
+		for same < min(len(raw), len(j.last)) && raw[same] == j.last[same] {
+			same++
+		}
+	}
+	dollars := func(chars int, price float64) float64 { return float64(chars) / 3 * price / 1e6 }
+	return dollars(same, l.price.cacheRead) + dollars(len(raw)-same, l.price.cacheWrite1h), dollars(len(raw), l.price.cacheWrite)
 }
 
 // bill is for the operators.
@@ -200,11 +234,13 @@ func (l *llm) ask(ctx context.Context, j *llmJob, system, question string, schem
 	j.turn.Lock()
 	defer j.turn.Unlock()
 	for range 2 {
-		if j.spent() >= j.max {
+		left := j.max - j.spent() - float64(len(system)+len(question))/3*l.price.in/1e6
+		room := min(16000, int64(left/l.price.out*1e6))
+		if room < minOutput {
 			return errCost
 		}
 		resp, err := l.client.Messages.New(ctx, anthropic.MessageNewParams{
-			Model: l.model, MaxTokens: 16000,
+			Model: l.model, MaxTokens: room,
 			System:       []anthropic.TextBlockParam{{Text: system}},
 			OutputConfig: anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffortHigh, Format: anthropic.JSONOutputFormatParam{Schema: schema}},
 			Messages:     []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(question))},
@@ -269,9 +305,12 @@ func (l *llm) handleMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	j.turn.Lock()
 	defer j.turn.Unlock()
-	// The most the input can cost: about 3 characters a token, all written to the cache.
-	input := float64(len(raw)) / 3 * l.price.cacheWrite1h / 1e6
-	left := j.max - j.spent() - input
+	prompt := cacheOrder(raw)
+	input, full := l.inputCost(j, prompt)
+	left := j.max*(1-reserve) - j.spent() - input
+	if full > j.max { // without the cache, this call alone could cost more than the request
+		left = 0
+	}
 	body, err := filterMessages(raw, l.model, int64(left/l.price.out*1e6))
 	if err != nil {
 		if errors.Is(err, errCost) {
@@ -320,11 +359,15 @@ func (l *llm) handleMessages(w http.ResponseWriter, r *http.Request) {
 	u, sent, complete := relay(w, resp.Body, strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream"))
 	if !complete { // cut short: what was generated is charged all the same
 		if u.Input+u.CacheRead+u.CacheWrite == 0 {
-			j.spend(input)
+			j.spend(full)
 		}
 		u.Output = max(u.Output, sent/3)
 	}
 	l.charge(j, u)
+	j.last, j.lastAt = nil, time.Now()
+	if u.CacheRead+u.CacheWrite > 0 {
+		j.last = prompt
+	}
 }
 
 // relay copies an answer, and reads in it what it used.

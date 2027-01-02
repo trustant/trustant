@@ -72,7 +72,7 @@ type Config struct {
 	ClaudeURL              string
 	GatewayHost            string // of this server, for the throwaway pods
 	CustomJobs             int
-	CustomPerDay           int
+	CustomPerHour          int
 	CustomMaxCost          float64 // dollars, for one request
 	CustomTimeout          time.Duration
 }
@@ -135,7 +135,7 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		Idle:      dur("IDLE", 30*time.Minute),
 		ClaudeKey: strings.TrimSpace(getenv("CLAUDE_API_KEY")), CustomModel: str("CUSTOM_MODEL", "claude-opus-5-6"), ClaudeURL: str("CLAUDE_URL", anthropicURL),
 		GatewayHost: str("GATEWAY_HOST", "trugw.trustant-gateway.svc.cluster.local"),
-		CustomJobs:  num("CUSTOM_JOBS", 2), CustomPerDay: num("CUSTOM_PER_DAY", 5), CustomMaxCost: float64(num("CUSTOM_MAX_COST", 5)),
+		CustomJobs:  num("CUSTOM_JOBS", 2), CustomPerHour: num("CUSTOM_PER_HOUR", 5), CustomMaxCost: float64(num("CUSTOM_MAX_COST", 1)),
 		CustomTimeout: dur("CUSTOM_TIMEOUT", 30*time.Minute),
 	}
 	c.CleanerURL = str("CLEANER_URL", "http://trugw-cleaner."+c.OpsNamespace+".svc.cluster.local:8080")
