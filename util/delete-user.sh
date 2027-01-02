@@ -27,7 +27,7 @@ usage() {
   cat <<'USAGE'
 Usage: ./util/delete-user.sh [<name> [-y]]
 
-  <name>  back up the app in backup/<name>-<timestamp>.tar.gz, then remove the user
+  <name>  back up the app in backup/users/<name>-<timestamp>.tar.gz, then remove the user
   -y      do not ask for confirmation
   -h      show this help
 
@@ -115,7 +115,7 @@ list_users() {
     printf '%-20s  %-20s  %-9s  %s\n' "$n" "$t" "$(age "$t")" "${what:-none}"
   done < <(sort -k2 <<<"$live")
 
-  # An account in the removing state is a name resting, not a leftover.
+  # An account in the removing state is still being removed by the gateway.
   what="$(
     {
       jq -r '.items[] | "\(.metadata.labels["trustant.ai/user"]) \({Deployment: "container", PersistentVolumeClaim: "volume"}[.kind] // (.kind | ascii_downcase))"' <<<"$objects"
@@ -155,8 +155,8 @@ app="u-$name"
 deployment=false volume=false user=false saved=false
 if found users get deployment "$app"; then deployment=true; fi
 if found users get pvc "$app"; then volume=true; fi
-if found ops get whisksuser "$name"; then user=true; fi
-if compgen -G "backup/$name-[0-9]*.tar.gz" >/dev/null; then saved=true; fi
+if found ops get whisksusers "$name"; then user=true; fi
+if compgen -G "backup/users/$name-[0-9]*.tar.gz" >/dev/null; then saved=true; fi
 
 backup=false
 if $volume; then
@@ -167,7 +167,7 @@ fi
 
 $user || echo "The OpenServerless user $name is already gone: only its leftovers are removed."
 echo "This removes the user $name: account, app, database, Redis, Milvus, buckets and published page."
-if $backup; then echo "The files of the app are saved first in backup/. Its data is not."
+if $backup; then echo "The files of the app are saved first in backup/users/. Its data is not."
 else echo "There are no files left to back up."; fi
 if ! $yes; then
   read -r -p "Type $name to go on: " answer || true
@@ -213,8 +213,10 @@ if $backup; then
     else echo "$app does not start: reading its volume."; fi
   fi
   umask 077
-  mkdir -p backup
-  file="backup/$name-$(date +%Y%m%d-%H%M%S).tar.gz"
+  # backup can be a link to a disk where only root can write.
+  mkdir -p backup/users 2>/dev/null || sudo install -d -m 700 -o "$(id -u)" -g "$(id -g)" backup/users \
+    || fail "cannot create backup/users. Nothing was deleted"
+  file="backup/users/$name-$(date +%Y%m%d-%H%M%S).tar.gz"
   trap 'rm -f "$file.part" "$file.list"' EXIT
   echo "Backing up in $file..."
   status=0
@@ -235,9 +237,43 @@ if $backup; then
   echo "Saved $file ($(du -h "$file" | cut -f1))"
 fi
 
+# Deletes what the user has in OpenWhisk through its API, so that the controller
+# also forgets its cached copies: a new user with the same name finds nothing.
+delete_functions() {
+  local ip auth kind list path status
+  ip="$(ops get service controller -o 'jsonpath={.spec.clusterIP}:{.spec.ports[0].port}')" && [[ "$ip" == ?*:?* ]] || return 1
+  auth="$(ops get whisksusers "$name" -o 'jsonpath={.spec.auth}')" && [[ -n "$auth" ]] || return 1
+  # The credentials go to curl on stdin, never on its command line.
+  whisk() { curl -sS -g -m 60 -K - -w '\n%{http_code}' "$@" <<<"user = \"$auth\""; }
+  for kind in rules triggers actions packages; do
+    # 200 is the most a list can have: again until it is empty.
+    for _ in {1..50}; do
+      list="$(whisk "http://$ip/api/v1/namespaces/_/$kind?limit=200")" || return 1
+      status="${list##*$'\n'}"
+      if [[ "$status" == 401 ]]; then echo "OpenWhisk does not know $name: no functions to delete."; return 0; fi
+      [[ "$status" == 200 ]] || { echo "listing the $kind: HTTP $status" >&2; return 1; }
+      # An action in a package has the namespace "<name>/<package>".
+      list="$(jq -r '.[] | ((.namespace | split("/")[1:]) + [.name]) | map(@uri) | join("/")' <<<"${list%$'\n'*}")" || return 1
+      [[ -n "$list" ]] || continue 2
+      while read -r path; do
+        status="$(whisk -o /dev/null -X DELETE "http://$ip/api/v1/namespaces/_/$kind/$path")" || return 1
+        status="${status##*$'\n'}"
+        [[ "$status" == 200 || "$status" == 404 ]] || { echo "deleting $kind/$path: HTTP $status" >&2; return 1; }
+        echo "  $kind/$path"
+      done <<<"$list"
+    done
+    echo "the $kind are still there" >&2
+    return 1
+  done
+}
+
 again="Run util/delete-user.sh $name again to go on"
+if $user; then
+  echo "Removing the functions..."
+  delete_functions || fail "the functions were not removed. $again"
+fi
 echo "Removing the OpenServerless user and its data..."
-ops delete whisksuser "$name" --ignore-not-found --timeout=300s || fail "the user was not removed. $again"
+ops delete whisksusers "$name" --ignore-not-found --timeout=300s || fail "the user was not removed. $again"
 echo "Removing the container and its volume..."
 users delete deployment "$app" --ignore-not-found --cascade=foreground --timeout=180s || fail "the container was not removed. $again"
 users delete service,secret,pvc "$app" --ignore-not-found --timeout=180s || fail "the volume was not removed. $again"
@@ -253,4 +289,4 @@ left+=" $(grep -E "/$name(-|\$)" <<<"$others" || true)"
 left+=" $(postgres "select 'database ' || datname from pg_database where datname in ('$name', '${name}_ferretdb')")" || fail "$unchecked"
 left="$(xargs <<<"$left")"
 [[ -z "$left" ]] || fail "still there: $left"
-echo "$name was removed. The email can register again now, the name $name is free in 10 minutes."
+echo "$name was removed. The email and the name can be used again now."

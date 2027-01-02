@@ -76,12 +76,12 @@ time if the terms are broken; kept while a Developer Kit subscription (€99/yea
   6 characters minimum as today, cut at 16. If taken, append the first free of 1, 2, 3, 4…
 - **One app per email.** An email is stored and compared in its normal form: lower case, without `+<tag>`, and for Gmail
   (`@googlemail.com` becomes `@gmail.com`) without the dots before the `@`. Accounts stored before are normalised when the
-  gateway starts; the `spec.email` of a `whisksusers` object is normalised when compared. The activation code is mailed to
+  gateway starts; the `spec.email` of a `WhiskUser` object is normalised when compared. The activation code is mailed to
   the address as typed.
-- The email of a known account signs in to its app. When no account is known but a `whisksusers` object already has that
+- The email of a known account signs in to its app. When no account is known but a `WhiskUser` object already has that
   email, **no activation code is sent**: the page says "there is already an account with this email", and the log names the
   user. The same check is repeated before the app is created.
-- Taken means: an existing `whisksusers` object, an account being created, or a reserved name. If OpenServerless still
+- Taken means: an existing `WhiskUser` object, an account being created, or a reserved name. If OpenServerless still
   answers 409, the next number is tried. `used_names` is dropped.
 
 ## Removal by hand
@@ -91,8 +91,8 @@ util/delete-user.sh <name>
 ```
 
 - The script (#386, [386-delete-user.md](386-delete-user.md)) saves the app's files in `backup/`, then deletes the user, the pod and its volume,
-  the leftovers and the account: access refused, email free at once, name free after 10 minutes. **The gateway removes nobody by
-  itself**: a `whisksuser` deleted with `kubectl` alone leaves everything else, until the script is run.
+  the leftovers and the account: access refused, email free at once, name free at once. **The gateway removes nobody by
+  itself**: a `WhiskUser` deleted with `kubectl` alone leaves everything else, until the script is run.
 - **Leftovers**: deleting the object leaves the user's functions, activations and a deleted-user mark in CouchDB, and
   OpenServerless then refuses the name. This implements the cleaner planned in spec 311 §1a: `trugw cleaner`, same image,
   own deployment in `openserverless`, holding the CouchDB credentials, with the single operation "clean `<name>`". It
@@ -128,9 +128,9 @@ util/delete-user.sh <name>
 
 ## Notes
 
-- **A removed name rests 10 minutes** before it is free: OpenWhisk's controller caches functions for some minutes, and a
-  new user with the same name could meet the old ones. The email is free at once.
-- **A failed creation** is undone in the same way, so trying again at once gives the next number.
+- **A removed name is free at once**, like the email (it rested 10 minutes until #386). `util/delete-user.sh` first
+  deletes the functions through OpenWhisk's API, so that the controller does not keep them in its cache.
+- **A failed creation** is undone in the same way, so trying again gives the same name.
 - **Reserved names** are exact names. Until #311 every name containing `trustant` was refused.
 - The CouchDB databases have the prefix `openserverless_`; the CouchDB secret has a hash in its name, so
   `setup-gateway.sh` reads it from the CouchDB StatefulSet at each run.

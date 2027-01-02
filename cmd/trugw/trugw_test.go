@@ -891,8 +891,8 @@ func TestUndoOnFailure(t *testing.T) {
 	if e.cluster.users["maria1"] || len(e.mail.to("info@example.com")) != 0 {
 		t.Fatal("a failed creation must leave no user and no notice")
 	}
-	// Trying again at once works on the same page with no code, though the old
-	// name still rests.
+	// Trying again at once works on the same page with no code, and with the
+	// same name.
 	id := e.proven("maria1@example.com")
 	e.cluster.failPod = false
 	if err := e.g.proveLogin(id, "", ""); err != nil {
@@ -902,12 +902,10 @@ func TestUndoOnFailure(t *testing.T) {
 	if step, _ := e.g.loginStatus(id); step != stepDone {
 		t.Fatal(step)
 	}
-	if a, _ := e.g.store.byEmail("maria1@example.com"); a.Name != "maria12" {
+	if a, _ := e.g.store.byEmail("maria1@example.com"); a.Name != "maria1" {
 		t.Error(a.Name)
 	}
-	e.clock.add(nameRest)
-	e.g.cleanup(false)
-	if !e.g.store.nameFree("maria1") || len(e.g.store.accounts()) != 1 {
+	if len(e.g.store.accounts()) != 1 {
 		t.Error("the failed account must go")
 	}
 }
@@ -944,11 +942,9 @@ func TestForget(t *testing.T) {
 		t.Fatal("refused, yet removed")
 	}
 	tk := e.tokens("maria1")
-	if err := forget("maria1"); err != nil {
-		t.Fatal(err)
-	}
-	if err := forget("maria1"); err != nil {
-		t.Errorf("a second time is fine: %v", err)
+	e.cluster.failDel = 1
+	if forget("maria1") == nil {
+		t.Error("a removal that failed must be told")
 	}
 	if err := forget("nobody1"); err != nil {
 		t.Errorf("no account is fine: %v", err)
@@ -956,8 +952,6 @@ func TestForget(t *testing.T) {
 	if _, ok := e.g.store.byEmail("maria1@example.com"); ok {
 		t.Error("the email must be free at once")
 	}
-	e.cluster.failDel = 1
-	minute()
 	// The app is out of reach at once, and the user is told why.
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "1"}, nil).Connect(ctx,
 		&mcp.StreamableClientTransport{Endpoint: e.srv.URL + "/mcp", HTTPClient: &http.Client{Transport: addBearer{e.srv.Client().Transport, tk.Access}}}, nil)
@@ -982,23 +976,26 @@ func TestForget(t *testing.T) {
 	if len(e.cluster.cleaned) != 0 {
 		t.Error("cleaned after a failure")
 	}
-	minute()
+	if e.g.store.nameFree("maria1") {
+		t.Error("the name is not free before everything is deleted")
+	}
+	if err := forget("maria1"); err != nil {
+		t.Errorf("a second time goes on: %v", err)
+	}
+	if err := forget("maria1"); err != nil {
+		t.Errorf("once done it is fine: %v", err)
+	}
 	if len(e.cluster.pods) != 1 || !slices.Contains(e.cluster.cleaned, "maria1") {
 		t.Error("a failed removal must be tried again")
 	}
-	if e.g.store.nameFree("maria1") {
-		t.Error("the name must rest")
-	}
-	e.clock.add(nameRest)
-	minute()
-	e.account("maria1") // the same email and name again
+	e.account("maria1") // at once, the same email and name again
 	if s, _ := e.token(refresh); s != 400 {
 		t.Error("the tokens of the old user must not reach the new one")
 	}
 	if _, _, ok := e.g.tokenUser(tk.Access); ok {
 		t.Error("the old access token must not reach the new user")
 	}
-	e.clock.add(accessTTL)
+	e.clock.add(accessTTL + time.Second)
 	if s := e.tokenStatus(tk.Access, http.MethodPost, initialize); s != 401 {
 		t.Errorf("then the agent asks to connect again: %d", s)
 	}
@@ -1019,7 +1016,7 @@ func TestRestart(t *testing.T) {
 	}
 	g := newGateway(e.g.cfg, again, e.cluster, e.mail, e.clock.now)
 	g.cleanup(true)
-	if a, _ := again.account("halfway1"); a.State != stateRemoving || e.cluster.users["halfway1"] {
+	if a, _ := again.account("halfway1"); a.Name != "" || e.cluster.users["halfway1"] {
 		t.Error("a creation left by a restart must be undone")
 	}
 	if a, _, ok := g.tokenUser(tk.Access); !ok || a.Name != "maria1" {
@@ -1701,6 +1698,7 @@ func TestStarters(t *testing.T) {
 		json.Unmarshal([]byte(body), &progress)
 		return id, progress
 	}
+	e.g.pods.max = 10 // three users, in any order
 	for email, c := range map[string][2]string{"erpuser@example.com": {"/mcp/truerp", "truerp"}, "reactuser@example.com": {"/mcp", "trureact"}, "nouser@example.com": {"", "trureact"}} {
 		_, p := connect(email, c[0])
 		if a, _ := e.g.store.byEmail(email); a.Starter != c[1] || p["step"] != stepDone || p["message"] != "" {

@@ -47,6 +47,22 @@ func newDeleteUserBox(t *testing.T) deleteUserBox {
 	b.write("util/delete-user.sh", string(script))
 	b.write("bin/sudo", "#!/bin/bash\nexec \"$@\"\n")
 	b.write("bin/sleep", "#!/bin/bash\n")
+	// The API of OpenWhisk: a file for each thing the user has.
+	b.write("bin/curl", `#!/bin/bash
+grep -qx 'user = "id:key"' || { echo "no credentials" >&2; exit 1; }
+[ -z "$UNKNOWN" ] || { printf '{}\n401'; exit; }
+url="${!#}" path="${url#http://10.0.0.1:3233/api/v1/namespaces/_/}"
+case "$*" in
+  *"-X DELETE"*) [ "$FAIL" != functions ] || { printf '\n500'; exit; }
+    echo "$path" >>"$BOX/deleted"; rm "$BOX/whisk/$path"; printf '\n200' ;;
+  *) kind="${path%%\?*}"; mkdir -p "$BOX/whisk/$kind"; cd "$BOX/whisk/$kind"
+    find . -type f | sort | sed 's#^./##' | jq -Rnc '[inputs | split("/") | {namespace: (["maria1"] + .[:-1] | join("/")), name: .[-1]}]'
+    printf '\n200' ;;
+esac
+`)
+	for _, f := range []string{"rules/r", "triggers/t", "actions/hello", "actions/v1/login", "packages/v1"} {
+		b.write("whisk/"+f, "")
+	}
 	b.write("bin/k3s", `#!/bin/bash
 shift # kubectl
 [ "$1 $2" != "get pv" ] || { echo "$BOX/app"; exit; }
@@ -55,6 +71,8 @@ call() { echo "$1" >>"$BOX/calls"; [ "$FAIL" != "$1" ] || { echo "$1 refused" >&
 case "$*" in
   "get whisksusers -o json") cat "$BOX/list/users" ;;
   "get deployments,pvc,services,secrets "*) cat "$BOX/list/objects" ;;
+  "get service controller "*) echo 10.0.0.1:3233 ;;
+  "get whisksusers maria1 -o jsonpath"*) echo id:key ;;
   "get pvc trugw "*) echo pv-0 ;;
   "exec statefulset/couchdb "*) [ -z "$COUCH_DOWN" ] || exit 1; cat "$BOX/list/couchdb" ;;
   "exec pod/pg-0 "*datistemplate*) cat "$BOX/list/databases" ;;
@@ -72,20 +90,21 @@ case "$*" in
       empty) tar -cz -C "$BOX/app" --exclude=HEAD workspace ;;
       *) tar -cz -C "$BOX/app" workspace ;;
     esac ;;
-  "delete whisksuser maria1 "*) call user; rm -f "$BOX/objects/whisksuser" ;;
+  "delete whisksusers maria1 "*) [ ! -e "$BOX/whisk/packages/v1" ] || [ ! -e "$BOX/objects/whisksusers" ] || [ -n "$UNKNOWN" ] || { echo "functions still there" >&2; exit 1; }
+    call user; rm -f "$BOX/objects/whisksusers" ;;
   "delete deployment u-maria1 "*) call container; rm -f "$BOX/objects/deployment" ;;
   "delete service,secret,pvc u-maria1 "*) call volume; rm -f "$BOX/objects/pvc" ;;
   "exec deployment/trugw-cleaner -- /trugw clean maria1") call clean ;;
   "exec deployment/trugw -- /trugw forget maria1") call forget ;;
   "get deployments,pods,"*) echo "$LEFT" ;;
-  "get whisksusers,ingresses"*) echo whisksuser/maria12; echo ingress/maria12-static-ingress ;;
+  "get whisksusers,ingresses"*) echo whiskuser.openserverless.org/maria12; echo ingress/maria12-static-ingress ;;
   "get pods -l app=openserverless-postgres"*) echo pod/pg-0 ;;
   "exec pod/pg-0 "*) ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 `)
 	b.write("app/workspace/workspace/maria1/HEAD", "ref: refs/heads/main\n")
-	for _, o := range []string{"deployment", "pvc", "whisksuser"} {
+	for _, o := range []string{"deployment", "pvc", "whisksusers"} {
 		b.write("objects/"+o, "")
 	}
 	return b
@@ -115,7 +134,7 @@ func (b deleteUserBox) run(input string, env []string, args ...string) (string, 
 }
 
 func (b deleteUserBox) backups() []string {
-	files, _ := filepath.Glob(filepath.Join(b.dir, "backup", "*"))
+	files, _ := filepath.Glob(filepath.Join(b.dir, "backup", "users", "*"))
 	return files
 }
 
@@ -126,6 +145,9 @@ func TestDeleteUserBacksUpThenRemoves(t *testing.T) {
 	out, ok, calls := b.run("maria1\n", nil, "maria1")
 	if !ok || calls != "start backup "+removalSteps {
 		t.Fatalf("calls %q\n%s", calls, out)
+	}
+	if got, _ := os.ReadFile(filepath.Join(b.dir, "deleted")); string(got) != "rules/r\ntriggers/t\nactions/hello\nactions/v1/login\npackages/v1\n" {
+		t.Errorf("functions deleted: %q", got)
 	}
 	files := b.backups()
 	if len(files) != 1 || !regexp.MustCompile(`^maria1-\d{8}-\d{6}\.tar\.gz$`).MatchString(filepath.Base(files[0])) {
@@ -172,6 +194,18 @@ func TestDeleteUserDeletesNothingWithoutABackup(t *testing.T) {
 	}
 }
 
+func TestDeleteUserDeletesTheFunctionsFirst(t *testing.T) {
+	b := newDeleteUserBox(t)
+	if out, ok, calls := b.run("", []string{"FAIL=functions"}, "maria1", "-y"); ok || calls != "start backup" || !strings.Contains(out, "again to go on") {
+		t.Errorf("calls %q\n%s", calls, out)
+	}
+	// A user without an account in OpenWhisk has no functions.
+	b = newDeleteUserBox(t)
+	if out, ok, calls := b.run("", []string{"UNKNOWN=1"}, "maria1", "-y"); !ok || calls != "start backup "+removalSteps {
+		t.Errorf("calls %q\n%s", calls, out)
+	}
+}
+
 func TestDeleteUserGoesOnAfterAFailure(t *testing.T) {
 	b := newDeleteUserBox(t)
 	if out, ok, _ := b.run("", []string{"FAIL=volume"}, "maria1", "-y"); ok || !strings.Contains(out, "again to go on") {
@@ -194,11 +228,11 @@ func TestDeleteUserRemovesTheLeftoversOfADeletedUser(t *testing.T) {
 		calls   string
 		backups int
 	}{
-		"container there":         {[]string{"whisksuser"}, nil, "start backup " + removalSteps, 1},
-		"volume only":             {[]string{"whisksuser", "deployment"}, nil, removalSteps, 1},
-		"container does not run":  {[]string{"whisksuser"}, []string{"BROKEN=1"}, "start " + removalSteps, 1},
-		"no app was ever made":    {[]string{"whisksuser"}, []string{"ARCHIVE=noapp"}, "start backup " + removalSteps, 0},
-		"CouchDB or account only": {[]string{"whisksuser", "deployment", "pvc"}, nil, removalSteps, 0},
+		"container there":         {[]string{"whisksusers"}, nil, "start backup " + removalSteps, 1},
+		"volume only":             {[]string{"whisksusers", "deployment"}, nil, removalSteps, 1},
+		"container does not run":  {[]string{"whisksusers"}, []string{"BROKEN=1"}, "start " + removalSteps, 1},
+		"no app was ever made":    {[]string{"whisksusers"}, []string{"ARCHIVE=noapp"}, "start backup " + removalSteps, 0},
+		"CouchDB or account only": {[]string{"whisksusers", "deployment", "pvc"}, nil, removalSteps, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newDeleteUserBox(t)

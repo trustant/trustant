@@ -38,9 +38,6 @@ import (
 
 const (
 	provisionTimeout = 5 * time.Minute
-	// OpenWhisk caches functions for minutes: a name is given again only when
-	// what the controller remembers of the old user has expired.
-	nameRest = 10 * time.Minute
 	// Names OpenServerless may refuse in a row before we give up.
 	nameTries = 20
 )
@@ -545,9 +542,12 @@ func (g *Gateway) create(a Account, taken map[string]bool) {
 // Removal
 // ---------------------------------------------------------------------------
 
-// remove deletes what is left of an account in the removing state. The cleanup
-// job calls it again until everything worked and the name has rested.
+// remove deletes what is left of an account in the removing state, then frees
+// its name. The cleanup job calls it again until everything worked. One at a
+// time: a second one, late, would delete a new user that took the name.
 func (g *Gateway) remove(name string) {
+	g.removal.Lock()
+	defer g.removal.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), provisionTimeout)
 	defer cancel()
 	a, ok := g.store.account(name)
@@ -564,9 +564,6 @@ func (g *Gateway) remove(name string) {
 	}
 	if err != nil {
 		log.Printf("removing %s failed, trying again later: %v", name, err)
-		return
-	}
-	if g.now().Sub(a.Removing) < nameRest {
 		return
 	}
 	if err := g.store.drop(name); err != nil {
@@ -597,8 +594,8 @@ func (g *Gateway) cleanup(starting bool) {
 }
 
 // forget is the last step of util/delete-user.sh, when everything else of the
-// user is gone: nobody gets in any more, the email is free at once, and cleanup
-// drops the account when the name has rested. Fine when already done.
+// user is gone: nobody gets in any more, and the email and the name are free at
+// once. Fine when already done; if something fails cleanup goes on with it.
 func (g *Gateway) forget(ctx context.Context, name string) error {
 	users, err := g.cluster.Users(ctx)
 	if err != nil {
@@ -608,13 +605,19 @@ func (g *Gateway) forget(ctx context.Context, name string) error {
 		return errUserExists
 	}
 	a, ok := g.store.account(name)
-	if !ok || a.State == stateRemoving {
+	if !ok {
 		return nil
 	}
-	if err := g.store.setState(name, stateRemoving, stateActive); err != nil {
-		return err
+	if a.State != stateRemoving {
+		if err := g.store.setState(name, stateRemoving, stateActive); err != nil {
+			return err
+		}
+		log.Printf("%s: removed by the operator", name)
 	}
-	log.Printf("%s: removed by the operator, the name is free in %s", name, nameRest)
+	g.remove(name)
+	if a, ok := g.store.account(name); ok && a.State == stateRemoving {
+		return errors.New("something of the user could not be removed: see the log of the gateway")
+	}
 	return nil
 }
 

@@ -152,6 +152,8 @@ type Gateway struct {
 
 	disabled disabledSet // the connections that use Trustant Desktop instead
 
+	removal sync.Mutex // held while a user is being deleted
+
 	mu     sync.Mutex
 	logins map[string]*login // sign-ins in progress, by the id their page has
 	codes  map[string]authCode
